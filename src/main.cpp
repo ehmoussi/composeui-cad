@@ -6,6 +6,12 @@
 #include <STEPControl_Reader.hxx>
 #include <TopoDS_Shape.hxx>
 
+#include <Aspect_DisplayConnection.hxx>
+#include <OpenGl_GraphicDriver.hxx>
+#include <V3d_Viewer.hxx>
+#include <V3d_View.hxx>
+#include <Xw_Window.hxx>
+
 namespace nb = nanobind;
 
 class Model
@@ -15,6 +21,32 @@ public:
 
 private:
   TopoDS_Shape _shape;
+};
+
+class Viewer
+{
+public:
+  explicit Viewer(unsigned long window_id)
+  {
+    _display = new Aspect_DisplayConnection();
+    _driver = new OpenGl_GraphicDriver(_display);
+    _viewer = new V3d_Viewer(_driver);
+    _view = _viewer->CreateView();
+    _window = new Xw_Window(_display, window_id);
+    _view->SetWindow(_window);
+  }
+
+  void redraw()
+  {
+    _view->Redraw();
+  }
+
+private:
+  Handle(Aspect_DisplayConnection) _display;
+  Handle(OpenGl_GraphicDriver) _driver;
+  Handle(V3d_Viewer) _viewer;
+  Handle(V3d_View) _view;
+  Handle(Xw_Window) _window;
 };
 
 Model check_step_path(const std::string &path)
@@ -44,6 +76,10 @@ NB_MODULE(_core, m)
   m.doc() = "composeui-cad module";
 
   nb::class_<Model>(m, "Model");
+
+  nb::class_<Viewer>(m, "Viewer")
+      .def(nb::init<unsigned long>())
+      .def("redraw", &Viewer::redraw);
 
   m.def("check_step_path", &check_step_path, R"pbdoc(
       Read and check a STEP file.

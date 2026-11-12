@@ -40,8 +40,10 @@ build-backend = "scikit_build_core.build"
 dev = [
     "mypy>=1.19.1",
     "nanobind>=2.15.0",
+    "pyside6>=6.10.3",
     "pytest>=8.4.2",
     "pytest-cov>=7.1.0",
+    "qtpy>=2.4.3",
     "ruff>=0.17.4",
 ]
 

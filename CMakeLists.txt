@@ -10,6 +10,15 @@ find_package(OpenCASCADE CONFIG REQUIRED)
 nanobind_add_module(_core src/main.cpp)
 
 target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
-target_link_libraries(_core PRIVATE TKernel TKXSBase TKDESTEP)
+target_link_libraries(_core PRIVATE
+    TKernel
+    # step
+    TKXSBase
+    TKDESTEP
+    # viewer/opengl
+    TKService
+    TKV3d
+    TKOpenGl
+)
 
 install(TARGETS _core DESTINATION ${SKBUILD_PROJECT_NAME})
