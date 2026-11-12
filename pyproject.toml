@@ -9,6 +9,9 @@ authors = [
 requires-python = ">=3.9"
 dependencies = ["typing-extensions>=4.16.0"]
 
+[project.optional-dependencies]
+qt = ["qtpy>=2.4.3", "pyside6>=6.10.3"]
+
 [tool.scikit-build]
 minimum-version = "build-system.requires"
 build-dir = "build/{wheel_tag}"
@@ -43,6 +46,7 @@ dev = [
     "pyside6>=6.10.3",
     "pytest>=8.4.2",
     "pytest-cov>=7.1.0",
+    "pytest-qt>=4.5.0",
     "qtpy>=2.4.3",
     "ruff>=0.17.4",
 ]
@@ -62,6 +66,7 @@ preset = "default"
 include = ["tests"]
 extraPaths = ["src"]
 pythonVersion = "3.9"
+defineConstant = { PYQT5 = false, PYSIDE2 = false, PYQT6 = false, PYSIDE6 = true }
 
 [tool.ty.environment]
 python-version = "3.9"
@@ -78,6 +83,8 @@ exclude_also = [
     "raise NotImplementedError",
     "if __name__ == .__main__.:",
 ]
+omit = ["src/composeui_cad/_version.py"]
+
 
 [tool.ruff]
 line-length = 100

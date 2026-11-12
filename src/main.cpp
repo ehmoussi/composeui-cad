@@ -52,6 +52,7 @@ public:
   void display(const Model &model)
   {
     Handle(AIS_Shape) object = new AIS_Shape(model.shape());
+    _context->SetDisplayMode(object, AIS_Shaded, false);
     _context->Display(object, false);
     _view->FitAll();
   }
@@ -78,6 +79,18 @@ public:
   void pan(int dx, int dy)
   {
     _view->Pan(dx, dy);
+  }
+
+  void fit_all()
+  {
+    _view->FitAll();
+  }
+
+  bool select_at(int x, int y)
+  {
+    _context->MoveTo(x, y, _view, false);
+    _context->SelectDetected();
+    return _context->NbSelected() > 0;
   }
 
   void redraw()
@@ -135,6 +148,8 @@ NB_MODULE(_core, m)
       .def("rotate", &Viewer::rotate)
       .def("zoom", &Viewer::zoom)
       .def("pan", &Viewer::pan)
+      .def("fit_all", &Viewer::fit_all)
+      .def("select_at", &Viewer::select_at)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 
