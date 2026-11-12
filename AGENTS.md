@@ -42,13 +42,20 @@ installing it or linking it to the Python extension. Pass additional CMake optio
 the Python extension.
 
 The Makefile contains inherited targets that are not currently ready to use: `make check`
-depends on a nonexistent `translations` target; `make mypy` refers to a nonexistent
-`tests` package and uses `composeui-cad` as a package name; `make test` expects a `tests/`
-directory and pytest-xdist, neither of which is present; and the other type checker targets
-refer to undefined dependency groups. Consequently, `make all` is also not a reliable
-check. Verify and update these targets when setting up the corresponding workflows. Avoid
+depends on a nonexistent `translations` target, and the other type checker targets refer to
+undefined dependency groups. Consequently, `make all` is also not a reliable check. Verify and
+update these targets when setting up the corresponding workflows. Avoid
 `make clean` without inspecting it first: it removes build artifacts and searches the entire
 working tree, including downloaded dependencies.
+
+`make test` runs tests under Xvfb with Qt's X11 backend and software OpenGL. It requires
+`xvfb-run`, Xauth, X11 and GLX support, and an installed OCCT. It prepends the OCCT installation's
+`lib` directory to `LD_LIBRARY_PATH`. To use an existing X11 display, run
+`make test TEST_RUNNER=`. The configured 100% coverage threshold remains in force.
+
+`.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and smoke-test a wheel,
+and run `make test`. Its Xvfb tests and 100% coverage requirement have not yet been verified on a
+GitHub Actions runner.
 
 ## Project layout
 

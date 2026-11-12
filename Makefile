@@ -56,8 +56,12 @@ lint: format check_fix
 mypy:
 	uv run --locked --all-extras mypy \
 		--config-file pyproject.toml \
-		--package composeui-cad \
+		--package composeui_cad \
 		--package tests \
+		--always-false=PYQT5 \
+		--always-false=PYSIDE2 \
+		--always-false=PYQT6 \
+		--always-true=PYSIDE6 \
 		--show-traceback
 
 # Tests import every backend and Playwright; static checks need their packages, not Chromium.
@@ -79,10 +83,14 @@ ty:
 .PHONY: check
 check: lint mypy translations
 
+TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
+PYTEST_ARGS ?= --cov=src --cov-report=term-missing:skip-covered
+
 .PHONY: test
-# in parallel, a worker per CPU (pytest-xdist)
 test:
-	QT_QPA_PLATFORM=offscreen uv run pytest tests -n auto --cov=src --cov-report=term-missing:skip-covered
+	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+		LD_LIBRARY_PATH="$(OCCT_INSTALL_PREFIX)/lib$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
+		uv run pytest tests $(PYTEST_ARGS)
 
 .PHONY: clean
 clean:

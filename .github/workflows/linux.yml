@@ -1,0 +1,59 @@
+name: Linux
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build g++ curl \
+            libfreetype6-dev libfontconfig1-dev \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libx11-dev libxext-dev libxi-dev libxmu-dev libxrender-dev libxt-dev \
+            tcl-dev tk-dev \
+            xvfb xauth libgl1-mesa-dri \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
+
+      - name: Build and install OCCT
+        run: make install-occt
+
+      - name: Install project dependencies
+        run: uv sync --locked --group dev --extra qt
+
+      - name: Build and repair wheel
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/vendors/occt-install/lib
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/unrepaired"
+          uvx --with 'patchelf>=0.14.5' auditwheel repair \
+            "$RUNNER_TEMP"/unrepaired/*.whl -w "$RUNNER_TEMP/repaired"
+
+      - name: Check installed wheel
+        run: |
+          uv venv --python 3.9 "$RUNNER_TEMP/wheel-test"
+          uv pip install --python "$RUNNER_TEMP/wheel-test/bin/python" "$RUNNER_TEMP"/repaired/*.whl
+          cd "$RUNNER_TEMP"
+          env -u LD_LIBRARY_PATH -u PYTHONPATH "$RUNNER_TEMP/wheel-test/bin/python" -I -c \
+            'import sys; from composeui_cad import Model, check_step_path; assert isinstance(check_step_path(sys.argv[1]), Model)' \
+            "$GITHUB_WORKSPACE/tests/data/step/screw.step"
+
+      - name: Run tests
+        run: make test
