@@ -12,12 +12,19 @@
 #include <V3d_View.hxx>
 #include <Xw_Window.hxx>
 
+#include <AIS_InteractiveContext.hxx>
+#include <AIS_Shape.hxx>
+
 namespace nb = nanobind;
 
 class Model
 {
 public:
   explicit Model(const TopoDS_Shape &shape) : _shape(shape) {}
+  const TopoDS_Shape &shape() const
+  {
+    return _shape;
+  }
 
 private:
   TopoDS_Shape _shape;
@@ -28,17 +35,59 @@ class Viewer
 public:
   explicit Viewer(unsigned long window_id)
   {
+    // Initialize the viewer
     _display = new Aspect_DisplayConnection();
     _driver = new OpenGl_GraphicDriver(_display);
     _viewer = new V3d_Viewer(_driver);
     _view = _viewer->CreateView();
     _window = new Xw_Window(_display, window_id);
     _view->SetWindow(_window);
+
+    // Initialize lighting and context
+    _viewer->SetDefaultLights();
+    _viewer->SetLightOn();
+    _context = new AIS_InteractiveContext(_viewer);
+  }
+
+  void display(const Model &model)
+  {
+    Handle(AIS_Shape) object = new AIS_Shape(model.shape());
+    _context->Display(object, false);
+    _view->FitAll();
+  }
+
+  void start_rotation(int x, int y)
+  {
+    _view->StartRotation(x, y);
+  }
+
+  void rotate(int x, int y)
+  {
+    _view->Rotation(x, y);
+  }
+
+  void zoom(double factor)
+  {
+    if (factor <= 0.0)
+    {
+      throw nb::value_error("Zoom factor must be positive");
+    }
+    _view->SetZoom(factor);
+  }
+
+  void pan(int dx, int dy)
+  {
+    _view->Pan(dx, dy);
   }
 
   void redraw()
   {
     _view->Redraw();
+  }
+
+  void resize()
+  {
+    _view->MustBeResized();
   }
 
 private:
@@ -47,6 +96,8 @@ private:
   Handle(V3d_Viewer) _viewer;
   Handle(V3d_View) _view;
   Handle(Xw_Window) _window;
+
+  Handle(AIS_InteractiveContext) _context;
 };
 
 Model check_step_path(const std::string &path)
@@ -79,7 +130,13 @@ NB_MODULE(_core, m)
 
   nb::class_<Viewer>(m, "Viewer")
       .def(nb::init<unsigned long>())
-      .def("redraw", &Viewer::redraw);
+      .def("display", &Viewer::display)
+      .def("start_rotation", &Viewer::start_rotation)
+      .def("rotate", &Viewer::rotate)
+      .def("zoom", &Viewer::zoom)
+      .def("pan", &Viewer::pan)
+      .def("redraw", &Viewer::redraw)
+      .def("resize", &Viewer::resize);
 
   m.def("check_step_path", &check_step_path, R"pbdoc(
       Read and check a STEP file.

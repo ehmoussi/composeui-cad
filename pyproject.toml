@@ -7,7 +7,7 @@ authors = [
     { name = "El Hadi Moussi", email = "50993404+ehmoussi@users.noreply.github.com" },
 ]
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["typing-extensions>=4.16.0"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
@@ -46,6 +46,11 @@ dev = [
     "qtpy>=2.4.3",
     "ruff>=0.17.4",
 ]
+
+[tool.mypy]
+files = ["src/composeui", "src/examples", "tests"]
+always_false = ["PYQT5", "PYSIDE2", "PYQT6"]
+always_true = ["PYSIDE6"]
 
 [tool.pyrefly]
 project-includes = ["tests/**/*.py"]
