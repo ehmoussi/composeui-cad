@@ -11,3 +11,4 @@ wheels/
 
 # Downloaded dependencies
 vendors/occt/
+vendors/occt-install/

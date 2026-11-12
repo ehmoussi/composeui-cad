@@ -19,6 +19,7 @@ but the current extension does not yet build against or link to it.
 uv sync --group dev       # install the project and development dependencies
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
 make build-occt           # download and build OCCT separately in build/occt
+make install-occt         # build and install OCCT locally in vendors/occt-install
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
@@ -36,6 +37,9 @@ enabled modules. The default configuration requires Tcl, Tk, and FreeType develo
 headers, among other platform dependencies. It builds the Release configuration without
 installing it or linking it to the Python extension. Pass additional CMake options with
 `OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the default of four parallel jobs.
+`make install-occt` builds first, then installs to `vendors/occt-install` by default. Set
+`OCCT_INSTALL_PREFIX` to change the installation directory; neither target links OCCT to
+the Python extension.
 
 The Makefile contains inherited targets that are not currently ready to use: `make check`
 depends on a nonexistent `translations` target; `make mypy` refers to a nonexistent

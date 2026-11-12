@@ -26,11 +26,16 @@ download-occt:
 	fi
 
 OCCT_BUILD_JOBS ?= 4
+OCCT_INSTALL_PREFIX ?= $(CURDIR)/vendors/occt-install
 
 .PHONY: build-occt
 build-occt: download-occt
-	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release $(OCCT_CMAKE_ARGS)
+	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release $(OCCT_CMAKE_ARGS) -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
 	cmake --build build/occt --config Release --parallel $(OCCT_BUILD_JOBS)
+
+.PHONY: install-occt
+install-occt: build-occt
+	cmake --install build/occt --config Release
 
 .PHONY: format
 format:

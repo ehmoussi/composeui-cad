@@ -21,4 +21,11 @@ make build-occt
 This downloads OCCT V8_0_1 if needed and builds its Release configuration in `build/occt`.
 The build uses four parallel jobs by default; change this with, for example,
 `make build-occt OCCT_BUILD_JOBS=2`. Pass additional CMake options using `OCCT_CMAKE_ARGS`.
-The build does not install OCCT or link it to the Python extension.
+To build and install OCCT locally, run:
+
+```bash
+make install-occt
+```
+
+This installs OCCT in `vendors/occt-install`. Set `OCCT_INSTALL_PREFIX` to use another
+installation directory. Neither target links OCCT to the Python extension.
