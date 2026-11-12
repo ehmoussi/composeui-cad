@@ -1,3 +1,30 @@
+.PHONY: download-occt
+download-occt:
+	@if [ -d vendors/occt/.git ]; then \
+		if [ "$$(git -C vendors/occt rev-parse HEAD)" != "$$(git -C vendors/occt rev-parse 'refs/tags/V8_0_1^{}' 2>/dev/null)" ]; then \
+			echo "vendors/occt is not checked out at OCCT V8_0_1; leaving it unchanged" >&2; \
+			exit 1; \
+		fi; \
+		echo "OCCT V8_0_1 Git checkout already exists; archive SHA-256 verification was not performed"; \
+	elif [ -f vendors/occt/.occt-archive-sha256 ] && \
+		[ "$$(cat vendors/occt/.occt-archive-sha256)" = "0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a" ]; then \
+		echo "OCCT V8_0_1 was previously extracted from the SHA-256-verified archive"; \
+	elif [ -e vendors/occt ]; then \
+		echo "vendors/occt already exists; leaving it unchanged" >&2; \
+		exit 1; \
+	else \
+		set -eu; \
+		mkdir -p vendors; \
+		tmp=$$(mktemp -d vendors/.occt-download.XXXXXX); \
+		trap 'rm -rf "$$tmp"' EXIT HUP INT TERM; \
+		curl -fL --retry 3 -o "$$tmp/occt.tar.gz" https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/refs/tags/V8_0_1; \
+		echo "0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a  $$tmp/occt.tar.gz" | sha256sum -c -; \
+		mkdir "$$tmp/source"; \
+		tar -xzf "$$tmp/occt.tar.gz" --strip-components=1 -C "$$tmp/source"; \
+		echo "0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a" > "$$tmp/source/.occt-archive-sha256"; \
+		mv "$$tmp/source" vendors/occt; \
+	fi
+
 .PHONY: format
 format:
 	uv run ruff format
