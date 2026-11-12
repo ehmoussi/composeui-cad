@@ -18,6 +18,7 @@ but the current extension does not yet build against or link to it.
 ```bash
 uv sync --group dev       # install the project and development dependencies
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
+make build-occt           # download and build OCCT separately in build/occt
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
@@ -29,6 +30,12 @@ uv run python -c 'import composeui_cad; print(composeui_cad.hello())'
 the wrong revision untouched. A matching Git checkout is accepted without archive hash
 verification. Downloaded OCCT sources are ignored by Git; do not edit or commit them as
 project code.
+
+`make build-occt` requires CMake, a C++ compiler, and the dependencies required by OCCT's
+enabled modules. The default configuration requires Tcl, Tk, and FreeType development
+headers, among other platform dependencies. It builds the Release configuration without
+installing it or linking it to the Python extension. Pass additional CMake options with
+`OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the default of four parallel jobs.
 
 The Makefile contains inherited targets that are not currently ready to use: `make check`
 depends on a nonexistent `translations` target; `make mypy` refers to a nonexistent

@@ -25,6 +25,13 @@ download-occt:
 		mv "$$tmp/source" vendors/occt; \
 	fi
 
+OCCT_BUILD_JOBS ?= 4
+
+.PHONY: build-occt
+build-occt: download-occt
+	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release $(OCCT_CMAKE_ARGS)
+	cmake --build build/occt --config Release --parallel $(OCCT_BUILD_JOBS)
+
 .PHONY: format
 format:
 	uv run ruff format
