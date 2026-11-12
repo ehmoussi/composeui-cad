@@ -3,12 +3,49 @@
 
 #include <string>
 
-std::string hello_from_bin() { return "Hello from composeui-cad!"; }
+#include <STEPControl_Reader.hxx>
+#include <TopoDS_Shape.hxx>
 
-NB_MODULE(_core, m) {
-  m.doc() = "nanobind hello module";
+namespace nb = nanobind;
 
-  m.def("hello_from_bin", &hello_from_bin, R"pbdoc(
-      A function that returns a Hello string.
+class Model
+{
+public:
+  explicit Model(const TopoDS_Shape &shape) : _shape(shape) {}
+
+private:
+  TopoDS_Shape _shape;
+};
+
+Model check_step_path(const std::string &path)
+{
+  STEPControl_Reader reader;
+  if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
+  {
+    const std::string message = "Failed to read the step file: " + path;
+    throw nb::value_error(message.c_str());
+  }
+  if (reader.TransferRoots() == 0)
+  {
+    const std::string message = "Failed to transfer shapes from the STEP file: " + path;
+    throw nb::value_error(message.c_str());
+  }
+  const TopoDS_Shape shape = reader.OneShape();
+  if (shape.IsNull())
+  {
+    const std::string message = "The STEP file produced an empty shape: " + path;
+    throw nb::value_error(message.c_str());
+  }
+  return Model(shape);
+}
+
+NB_MODULE(_core, m)
+{
+  m.doc() = "composeui-cad module";
+
+  nb::class_<Model>(m, "Model");
+
+  m.def("check_step_path", &check_step_path, R"pbdoc(
+      Read and check a STEP file.
   )pbdoc");
 }

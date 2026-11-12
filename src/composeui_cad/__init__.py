@@ -1,5 +1,3 @@
-from composeui_cad._core import hello_from_bin
+"""ComposeUI CAD."""
 
-
-def hello() -> str:
-    return hello_from_bin()
+from composeui_cad._core import check_step_path
