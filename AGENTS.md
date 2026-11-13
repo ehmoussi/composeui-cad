@@ -1,12 +1,12 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide an optional CAD viewer for ComposeUI, with possible selection
-of CAD elements. The viewer, selection, and ComposeUI integration are not implemented yet.
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt/X11 prototype can load and
+display STEP files and select a whole object. ComposeUI integration and the web widget are
+not implemented yet.
 
 The project is currently an early-stage Python package with a native C++ extension built with
-nanobind. Its public Python function, `composeui_cad.hello()`, calls the extension's
-`hello_from_bin()` function. The repository can download Open CASCADE Technology (OCCT),
-but the current extension does not yet build against or link to it.
+nanobind. Its native extension links Open CASCADE Technology (OCCT) for STEP loading and
+visualization.
 
 ## Setup and commands
 
@@ -16,16 +16,16 @@ but the current extension does not yet build against or link to it.
 - Run Python tools through `uv run` rather than a global installation.
 
 ```bash
-uv sync --group dev       # install the project and development dependencies
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
 make build-occt           # download and build OCCT separately in build/occt
 make install-occt         # build and install OCCT locally in vendors/occt-install
+uv sync --group dev       # install the project and development dependencies
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
 make check                # check formatting, lint, and types without modifying files
 uv run ruff check         # lint without modifying files
-uv run python -c 'import composeui_cad; print(composeui_cad.hello())'
+uv run python -m examples.qt_window  # run the Qt/X11 example
 ```
 
 `make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
@@ -39,8 +39,10 @@ headers, among other platform dependencies. It builds the Release configuration 
 installing it or linking it to the Python extension. Pass additional CMake options with
 `OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the default of four parallel jobs.
 `make install-occt` builds first, then installs to `vendors/occt-install` by default. Set
-`OCCT_INSTALL_PREFIX` to change the installation directory; neither target links OCCT to
-the Python extension.
+`OCCT_INSTALL_PREFIX` to change the installation directory. On Linux, OCCT's installed
+libraries use relative runtime paths. The editable extension records the OCCT library directory
+found by CMake. Reinstall OCCT and rebuild the editable package after changing runtime paths;
+the editable package depends on that installation remaining at the recorded path.
 
 The inherited type checker targets other than `make mypy` refer to undefined dependency groups.
 Verify and update these targets when setting up the corresponding workflows. Avoid `make clean`
@@ -48,8 +50,7 @@ without inspecting it first: it removes build artifacts and searches the entire 
 including downloaded dependencies.
 
 `make test` runs tests under Xvfb with Qt's X11 backend and software OpenGL. It requires
-`xvfb-run`, Xauth, X11 and GLX support, and an installed OCCT. It prepends the OCCT installation's
-`lib` directory to `LD_LIBRARY_PATH`. To use an existing X11 display, run
+`xvfb-run`, Xauth, X11 and GLX support, and an installed OCCT. To use an existing X11 display, run
 `make test TEST_RUNNER=`. The configured 100% coverage threshold remains in force.
 
 `.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and smoke-test a wheel,
@@ -70,7 +71,7 @@ Makefile                       # development commands and OCCT download
 .agents/skills/                # focused workflows for coding agents
 ```
 
-`README.md` is currently empty. There is no committed test suite or documentation tree yet.
+`README.md` describes OCCT setup. The `tests/` directory contains the current test suite.
 `build/`, `.venv/`, and `vendors/occt/` are local build or dependency artifacts, not sources
 to edit for a feature.
 
@@ -107,8 +108,8 @@ change. Do not assume that a feature mentioned as a future example is already im
 
 - Add focused tests for behavior changes, including tests through the Python API for native
   bindings. Run the relevant tests and lint checks; report any checks that could not run.
-- Coverage is configured to fail below 100% in `pyproject.toml`, although a working test
-  and coverage command has not yet been established. Keep coverage in mind when creating it.
+- Coverage is configured to fail below 100% in `pyproject.toml`. `make test` runs the suite
+  with coverage.
 - Document user-facing behavior and build requirements when they are introduced. Do not
   describe unimplemented features or commands as working.
 

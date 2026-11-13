@@ -21,4 +21,9 @@ target_link_libraries(_core PRIVATE
     TKOpenGl
 )
 
+# Editable installs use the local OCCT installation, not the wheel's bundled libraries.
+if(SKBUILD_STATE STREQUAL "editable" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(_core PROPERTIES INSTALL_RPATH "${OpenCASCADE_LIBRARY_DIR}")
+endif()
+
 install(TARGETS _core DESTINATION ${SKBUILD_PROJECT_NAME})

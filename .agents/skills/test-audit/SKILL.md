@@ -5,10 +5,9 @@ description: "Use when writing, changing, reviewing, or auditing composeui-cad t
 
 # Test Audit
 
-The repository currently has no committed test suite. `pyproject.toml` includes pytest,
-pytest-cov, and a 100% coverage threshold, but the inherited `make test` target also needs
-pytest-xdist and a `tests/` directory. Do not claim that target or a CI workflow works until
-verified. See `AGENTS.md` for the current command limitations.
+The repository has a test suite under `tests/`. `make test` runs it with pytest and
+pytest-cov under Xvfb, with a 100% coverage threshold. It needs the X11 and OCCT setup
+described in `AGENTS.md`. Do not claim a CI workflow works until verified.
 
 ## Authoring gate
 

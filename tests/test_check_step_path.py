@@ -1,5 +1,8 @@
 """Test check_step_path."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,3 +28,26 @@ def test_invalid_step_file_raises(tmp_path: Path) -> None:
     invalid_file.write_text("Not a step file.")
     with pytest.raises(ValueError, match="Failed to read"):
         check_step_path(invalid_file)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux dynamic loader behavior")
+def test_load_without_ld_library_path() -> None:
+    env = os.environ.copy()
+    env.pop("LD_LIBRARY_PATH", None)
+    result = subprocess.run(  # noqa: S603  # Interpreter and script are fixed.
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; from composeui_cad import Model, check_step_path; "
+                "assert isinstance(check_step_path(sys.argv[1]), Model)"
+            ),
+            str(STEP_FILE.resolve()),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr

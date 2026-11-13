@@ -13,13 +13,12 @@ for a feature change, update the technical contract to match the verified behavi
 
 - `README.md` is the package description and the entry point for users. Explain what
   exists, installation and build requirements, and a small working example when applicable.
-  It is currently empty.
 - `AGENTS.md` holds contributor-agent setup, commands, architecture, and project rules.
 - `.agents/skills/*/SKILL.md` holds focused agent workflows.
 - Python and native binding docstrings describe the public API at its point of use. Keep
   Python type stubs consistent with native exports.
 - Add other documentation only when the task calls for it. Do not assume a documentation
-  site, changelog, example collection, or documentation build already exists.
+  site, changelog, or documentation build already exists.
 
 Prefer one authoritative explanation per audience and link to it where useful. Do not
 claim that downloading OCCT makes it available to the extension: check `CMakeLists.txt`

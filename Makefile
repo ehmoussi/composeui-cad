@@ -27,10 +27,11 @@ download-occt:
 
 OCCT_BUILD_JOBS ?= 4
 OCCT_INSTALL_PREFIX ?= $(CURDIR)/vendors/occt-install
+OCCT_INSTALL_RPATH ?= $$ORIGIN;$$ORIGIN/../lib
 
 .PHONY: build-occt
 build-occt: download-occt
-	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release $(OCCT_CMAKE_ARGS) -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
+	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH='$(OCCT_INSTALL_RPATH)' $(OCCT_CMAKE_ARGS) -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
 	cmake --build build/occt --config Release --parallel $(OCCT_BUILD_JOBS)
 
 .PHONY: install-occt
@@ -87,7 +88,6 @@ PYTEST_ARGS ?= --cov=src --cov-report=term-missing:skip-covered
 .PHONY: test
 test:
 	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-		LD_LIBRARY_PATH="$(OCCT_INSTALL_PREFIX)/lib$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
 		uv run pytest tests $(PYTEST_ARGS)
 
 .PHONY: clean
