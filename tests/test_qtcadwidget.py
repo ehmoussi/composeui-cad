@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import Mock, patch
 
 import pytest
-from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
+from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from qtpy.QtGui import QMouseEvent, QWheelEvent
 from qtpy.QtWidgets import QWidget
 
 from composeui_cad import Model, check_step_path
 from composeui_cad.qtcadwidget import QtCadWidget
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from pytestqt.qtbot import QtBot
 
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
@@ -55,7 +58,7 @@ def test_hide_and_show_keeps_the_model(qtbot: QtBot, widget: QtCadWidget) -> Non
 
 
 def _find_point_displaying_model(
-    qtbot: QtBot, widget: QtCadWidget, changes: list[Model]
+    qtbot: QtBot, widget: QtCadWidget, changes: list[Model | None]
 ) -> QPoint | None:
     point = None
     # Try points across the view until one hits the displayed model.
@@ -73,7 +76,7 @@ def _find_point_displaying_model(
 def test_selection_reports_the_model(qtbot: QtBot, widget: QtCadWidget) -> None:
     model = check_step_path(SCREW_STEP_FILE)
     widget.set_model(model)
-    changes = []
+    changes: list[Model | None] = []
 
     def record_change(model: Model | None) -> None:
         changes.append(model)
@@ -96,7 +99,7 @@ def test_replacing_model_selects_new_model(qtbot: QtBot, widget: QtCadWidget) ->
     screw_model = check_step_path(SCREW_STEP_FILE)
     linkrods_model = check_step_path(LINKRODS_STEP_FILE)
     widget.set_model(screw_model)
-    changes = []
+    changes: list[Model | None] = []
     widget.selection_changed.connect(changes.append)
     widget.show()
     qtbot.wait_exposed(widget)
@@ -112,7 +115,7 @@ def test_failed_load_keeps_displayed_model(
 ) -> None:
     model = check_step_path(SCREW_STEP_FILE)
     widget.set_model(model)
-    changes = []
+    changes: list[Model | None] = []
     widget.selection_changed.connect(changes.append)
     widget.show()
     qtbot.wait_exposed(widget)
@@ -129,7 +132,7 @@ def test_replacing_selected_model_clears_selection(qtbot: QtBot, widget: QtCadWi
     screw_model = check_step_path(SCREW_STEP_FILE)
     linkrods_model = check_step_path(LINKRODS_STEP_FILE)
     widget.set_model(screw_model)
-    changes = []
+    changes: list[Model | None] = []
     widget.selection_changed.connect(changes.append)
     widget.show()
     qtbot.wait_exposed(widget)
@@ -145,7 +148,7 @@ def test_replacing_selected_model_clears_selection(qtbot: QtBot, widget: QtCadWi
 def test_closing_selected_model_clears_selection(qtbot: QtBot, widget: QtCadWidget) -> None:
     model = check_step_path(SCREW_STEP_FILE)
     widget.set_model(model)
-    changes = []
+    changes: list[Model | None] = []
     widget.selection_changed.connect(changes.append)
     widget.show()
     qtbot.wait_exposed(widget)
@@ -162,7 +165,7 @@ def test_closing_selected_model_clears_selection(qtbot: QtBot, widget: QtCadWidg
 def test_reopening_displays_same_model(qtbot: QtBot, widget: QtCadWidget) -> None:
     model = check_step_path(SCREW_STEP_FILE)
     widget.set_model(model)
-    changes = []
+    changes: list[Model | None] = []
     widget.selection_changed.connect(changes.append)
     widget.show()
     qtbot.wait_exposed(widget)
@@ -193,3 +196,119 @@ def test_parent_destruction_releases_viewer(qtbot: QtBot) -> None:
 
     assert widget._viewer is None  # noqa: SLF001
     assert widget._model is None  # noqa: SLF001
+
+
+def _mouse_event(
+    event_type: QEvent.Type, button: Qt.MouseButton, buttons: Qt.MouseButton, x: int, y: int
+) -> QMouseEvent:
+    return QMouseEvent(
+        event_type,
+        QPointF(x, y),
+        QPointF(x, y),
+        button,
+        buttons,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+
+def _wheel_event(delta: int) -> QWheelEvent:
+    return QWheelEvent(
+        QPointF(100, 100),
+        QPointF(100, 100),
+        QPoint(),
+        QPoint(0, delta),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,  # noqa: FBT003  # Qt requires this positional argument.
+    )
+
+
+def test_input_before_show_is_ignored(widget: QtCadWidget) -> None:
+    widget.fit_all()
+    widget.mousePressEvent(
+        _mouse_event(
+            QEvent.Type.MouseButtonPress,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            100,
+            100,
+        )
+    )
+    widget.mouseMoveEvent(
+        _mouse_event(
+            QEvent.Type.MouseMove, Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, 120, 110
+        )
+    )
+    widget.wheelEvent(_wheel_event(120))
+    assert widget.selected_model is None
+
+
+def test_view_controls_forward_input(qtbot: QtBot, widget: QtCadWidget) -> None:
+    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.show()
+    qtbot.wait_exposed(widget)
+    viewer = widget._viewer  # noqa: SLF001
+    assert viewer is not None
+    with pytest.raises(ValueError, match="Zoom factor must be positive"):
+        viewer.zoom(0)
+    spy = Mock(wraps=viewer)
+    with patch.object(widget, "_viewer", spy):
+        widget.fit_all()
+        spy.fit_all.assert_called_once_with()
+
+        widget.mousePressEvent(
+            _mouse_event(
+                QEvent.Type.MouseButtonPress,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                100,
+                100,
+            )
+        )
+        widget.mouseMoveEvent(
+            _mouse_event(
+                QEvent.Type.MouseMove, Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, 120, 110
+            )
+        )
+        scale = widget.devicePixelRatioF()
+        spy.start_rotation.assert_called_once_with(int(100 * scale), int(100 * scale))
+        spy.rotate.assert_called_once_with(int(120 * scale), int(110 * scale))
+
+        widget.mousePressEvent(
+            _mouse_event(
+                QEvent.Type.MouseButtonPress,
+                Qt.MouseButton.MiddleButton,
+                Qt.MouseButton.MiddleButton,
+                100,
+                100,
+            )
+        )
+        widget.mouseMoveEvent(
+            _mouse_event(
+                QEvent.Type.MouseMove,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.MiddleButton,
+                120,
+                110,
+            )
+        )
+        spy.pan.assert_called_once_with(
+            int(120 * scale) - int(100 * scale), int(100 * scale) - int(110 * scale)
+        )
+        widget.mouseReleaseEvent(
+            _mouse_event(
+                QEvent.Type.MouseButtonRelease,
+                Qt.MouseButton.MiddleButton,
+                Qt.MouseButton.NoButton,
+                120,
+                110,
+            )
+        )
+        widget.wheelEvent(_wheel_event(120))
+        spy.zoom.assert_called_once_with(pytest.approx(1.1))
+        widget.wheelEvent(_wheel_event(0))
+        spy.zoom.assert_called_once()
+
+        widget.resize(700, 500)
+        assert spy.resize.called

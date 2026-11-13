@@ -30,7 +30,7 @@ class QtCadWidget(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self._viewer = None
+        self._viewer: Viewer | None = None
         self._model: Model | None = None
         self.selected_model: Model | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_PaintOnScreen)
@@ -71,13 +71,15 @@ class QtCadWidget(QWidget):
         self.selected_model = None
         self._pan_position = None
 
+    @override
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         if self._viewer is None:
             self.start_viewer()
-            if self._model is not None:
+            if self._model is not None and self._viewer is not None:
                 self._viewer.display(self._model)
 
+    @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._viewer is None:
             return
@@ -95,6 +97,7 @@ class QtCadWidget(QWidget):
         if event.button() == Qt.MouseButton.MiddleButton:
             self._pan_position = self._current_pixel_coordinates(event)
 
+    @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._viewer is None:
             return
@@ -109,10 +112,12 @@ class QtCadWidget(QWidget):
             self._pan_position = (x, y)
             self.update()
 
+    @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.MiddleButton:
             self._pan_position = None
 
+    @override
     def wheelEvent(self, event: QWheelEvent) -> None:
         if self._viewer is None:
             return
@@ -127,19 +132,22 @@ class QtCadWidget(QWidget):
         return (int(position.x() * scale), int(position.y() * scale))
 
     @override
-    def paintEngine(self) -> QPaintEngine | None:
+    def paintEngine(self) -> QPaintEngine | None:  # type: ignore[override]
         return None
 
+    @override
     def paintEvent(self, event: QPaintEvent) -> None:
         if self._viewer is not None:
             self._viewer.redraw()
             return
 
+    @override
     def resizeEvent(self, event: QResizeEvent) -> None:
         if self._viewer is not None:
             self._viewer.resize()
             self.update()
 
+    @override
     def closeEvent(self, event: QCloseEvent) -> None:
         had_selection = self.selected_model is not None
         self._release_viewer()

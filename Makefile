@@ -42,7 +42,8 @@ format:
 	uv run ruff format
 
 .PHONY: check
-check:
+check: mypy
+	uv run ruff format --check
 	uv run ruff check
 
 .PHONY: check_fix
@@ -79,9 +80,6 @@ pyrefly:
 ty:
 	$(TYPECHECK_RUN) ty check
 
-
-.PHONY: check
-check: lint mypy translations
 
 TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
 PYTEST_ARGS ?= --cov=src --cov-report=term-missing:skip-covered

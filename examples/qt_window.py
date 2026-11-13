@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from itertools import cycle
 
 from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import QApplication
@@ -18,23 +19,22 @@ fit_shortcut = QShortcut(QKeySequence("F"), widget)
 fit_shortcut.activated.connect(widget.fit_all)
 widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
-widget.selection_changed.connect(lambda selected_model: print("Selected model:", selected_model))
+widget.selection_changed.connect(lambda selected_model: print("Selected model:", selected_model))  # noqa: T201
 widget.show()
 screw_model = check_step_path("tests/data/step/screw.step")
 linkrods_model = check_step_path("tests/data/step/linkrods.step")
 widget.set_model(screw_model)
 
-print("Qt platform:", app.platformName())
-print("Native window ID:", int(widget.winId()))
+print("Qt platform:", app.platformName())  # noqa: T201
+print("Native window ID:", int(widget.winId()))  # noqa: T201
+
+models = cycle((linkrods_model, screw_model))
 
 
 def switch_model() -> None:
-    global current_model
-    current_model = linkrods_model if current_model is screw_model else screw_model
-    widget.set_model(current_model)
+    widget.set_model(next(models))
 
 
-current_model = screw_model
 switch_shortcut = QShortcut(QKeySequence("Space"), widget)
 switch_shortcut.activated.connect(switch_model)
 

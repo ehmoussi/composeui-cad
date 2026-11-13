@@ -23,6 +23,7 @@ make install-occt         # build and install OCCT locally in vendors/occt-insta
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
+make check                # check formatting, lint, and types without modifying files
 uv run ruff check         # lint without modifying files
 uv run python -c 'import composeui_cad; print(composeui_cad.hello())'
 ```
@@ -41,12 +42,10 @@ installing it or linking it to the Python extension. Pass additional CMake optio
 `OCCT_INSTALL_PREFIX` to change the installation directory; neither target links OCCT to
 the Python extension.
 
-The Makefile contains inherited targets that are not currently ready to use: `make check`
-depends on a nonexistent `translations` target, and the other type checker targets refer to
-undefined dependency groups. Consequently, `make all` is also not a reliable check. Verify and
-update these targets when setting up the corresponding workflows. Avoid
-`make clean` without inspecting it first: it removes build artifacts and searches the entire
-working tree, including downloaded dependencies.
+The inherited type checker targets other than `make mypy` refer to undefined dependency groups.
+Verify and update these targets when setting up the corresponding workflows. Avoid `make clean`
+without inspecting it first: it removes build artifacts and searches the entire working tree,
+including downloaded dependencies.
 
 `make test` runs tests under Xvfb with Qt's X11 backend and software OpenGL. It requires
 `xvfb-run`, Xauth, X11 and GLX support, and an installed OCCT. It prepends the OCCT installation's

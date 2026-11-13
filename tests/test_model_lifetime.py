@@ -54,7 +54,7 @@ def run():
 
 run()
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # Fixed script and interpreter; paths are arguments.
         [sys.executable, "-c", script, str(step_file), str(tmp_path / "missing.step")],
         capture_output=True,
         text=True,
