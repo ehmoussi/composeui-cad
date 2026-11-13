@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import typing
+import weakref
 
 from PySide6.QtGui import QMouseEvent
 from qtpy.QtCore import Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtWidgets import QWidget
-from typing_extensions import assert_type, override
+from typing_extensions import override
 
 from composeui_cad import Model, Viewer
 
@@ -35,14 +36,23 @@ class QtCadWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_PaintOnScreen)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self._pan_position: tuple[int, int] | None = None
+        widget_ref = weakref.ref(self)
+
+        def release_on_destroyed() -> None:
+            widget = widget_ref()
+            if widget is not None:
+                widget._release_viewer()  # noqa: SLF001
+                widget._model = None  # noqa: SLF001
+
+        self.destroyed.connect(release_on_destroyed)
 
     def set_model(self, model: Model) -> None:
-        if self._model is not None:
-            msg = "A model has already been set"
-            raise RuntimeError(msg)
         if self._viewer is not None:
             self._viewer.display(model)
         self._model = model
+        if self.selected_model is not None:
+            self.selected_model = None
+            self.selection_changed.emit(None)
         self.update()
 
     def fit_all(self) -> None:
@@ -56,9 +66,8 @@ class QtCadWidget(QWidget):
         self._viewer = Viewer(int(self.winId()))
         self.update()
 
-    def release_viewer(self) -> None:
+    def _release_viewer(self) -> None:
         self._viewer = None
-        self._model = None
         self.selected_model = None
         self._pan_position = None
 
@@ -132,5 +141,8 @@ class QtCadWidget(QWidget):
             self.update()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        self.release_viewer()
+        had_selection = self.selected_model is not None
+        self._release_viewer()
+        if had_selection:
+            self.selection_changed.emit(None)
         super().closeEvent(event)

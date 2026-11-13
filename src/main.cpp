@@ -51,9 +51,13 @@ public:
 
   void display(const Model &model)
   {
-    Handle(AIS_Shape) object = new AIS_Shape(model.shape());
-    _context->SetDisplayMode(object, AIS_Shaded, false);
-    _context->Display(object, false);
+    if (_shape)
+    {
+      _context->Remove(_shape, false);
+    }
+    _shape = new AIS_Shape(model.shape());
+    _context->SetDisplayMode(_shape, AIS_Shaded, false);
+    _context->Display(_shape, false);
     _view->FitAll();
   }
 
@@ -111,6 +115,7 @@ private:
   Handle(Xw_Window) _window;
 
   Handle(AIS_InteractiveContext) _context;
+  Handle(AIS_Shape) _shape;
 };
 
 Model check_step_path(const std::string &path)
