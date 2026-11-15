@@ -28,15 +28,27 @@ download-occt:
 OCCT_BUILD_JOBS ?= 4
 OCCT_INSTALL_PREFIX ?= $(CURDIR)/vendors/occt-install
 OCCT_INSTALL_RPATH ?= $$ORIGIN;$$ORIGIN/../lib
+OCCT_EGL_INSTALL_PREFIX ?= $(CURDIR)/vendors/occt-wayland-install
 
-.PHONY: build-occt
-build-occt: download-occt
-	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH='$(OCCT_INSTALL_RPATH)' $(OCCT_CMAKE_ARGS) -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
+.PHONY: build-occt build-occt-x11 build-occt-egl
+build-occt: build-occt-x11 build-occt-egl
+
+build-occt-x11: download-occt
+	cmake -S vendors/occt -B build/occt -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH='$(OCCT_INSTALL_RPATH)' $(OCCT_CMAKE_ARGS) -DUSE_XLIB=ON -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
 	cmake --build build/occt --config Release --parallel $(OCCT_BUILD_JOBS)
 
-.PHONY: install-occt
-install-occt: build-occt
+build-occt-egl: download-occt
+	cmake -S vendors/occt -B build/occt-egl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH='$(OCCT_INSTALL_RPATH)' $(OCCT_CMAKE_ARGS) -DUSE_XLIB=OFF -DCMAKE_INSTALL_PREFIX="$(OCCT_EGL_INSTALL_PREFIX)"
+	cmake --build build/occt-egl --config Release --parallel $(OCCT_BUILD_JOBS)
+
+.PHONY: install-occt install-occt-x11 install-occt-egl
+install-occt: install-occt-x11 install-occt-egl
+
+install-occt-x11: build-occt-x11
 	cmake --install build/occt --config Release
+
+install-occt-egl: build-occt-egl
+	cmake --install build/occt-egl --config Release
 
 .PHONY: format
 format:
@@ -83,12 +95,13 @@ ty:
 
 
 TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
-PYTEST_ARGS ?= --cov=src --cov-report=term-missing:skip-covered
+PYTEST_ARGS ?=
 
 .PHONY: test
 test:
 	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-		uv run pytest tests $(PYTEST_ARGS)
+		uv run python scripts/test_backends.py --x11-occt "$(OCCT_INSTALL_PREFIX)" \
+		--egl-occt "$(OCCT_EGL_INSTALL_PREFIX)" $(PYTEST_ARGS)
 
 .PHONY: clean
 clean:

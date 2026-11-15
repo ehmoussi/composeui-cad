@@ -17,8 +17,10 @@ visualization.
 
 ```bash
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
-make build-occt           # download and build OCCT separately in build/occt
-make install-occt         # build and install OCCT locally in vendors/occt-install
+make build-occt           # download and build both OCCT variants
+make install-occt         # build and install both OCCT variants
+make install-occt-x11     # build and install only the X11 variant
+make install-occt-egl     # build and install only the EGL variant
 uv sync --group dev       # install the project and development dependencies
 make format               # ruff format
 make check_fix            # ruff check --fix
@@ -34,13 +36,16 @@ verification. Downloaded OCCT sources are ignored by Git; do not edit or commit 
 project code.
 
 `make build-occt` requires CMake, a C++ compiler, and the dependencies required by OCCT's
-enabled modules. The default configuration requires Tcl, Tk, and FreeType development
-headers, among other platform dependencies. It builds the Release configuration without
-installing it or linking it to the Python extension. Pass additional CMake options with
+enabled modules. The default configuration requires Tcl, Tk, FreeType, and EGL development
+headers, among other platform dependencies. It builds the X11 and EGL Release configurations
+without installing them or linking them to the Python extension. Use `make build-occt-x11` or
+`make build-occt-egl` to build only one variant. Pass additional CMake options with
 `OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the default of four parallel jobs.
-`make install-occt` builds first, then installs to `vendors/occt-install` by default. Set
-`OCCT_INSTALL_PREFIX` to change the installation directory. On Linux, OCCT's installed
-libraries use relative runtime paths. The editable extension records the OCCT library directory
+`make install-occt` builds and installs both variants. The X11 installation defaults to
+`vendors/occt-install`; set `OCCT_INSTALL_PREFIX` to change it. The EGL installation defaults to
+`vendors/occt-wayland-install`; set `OCCT_EGL_INSTALL_PREFIX` to change it. Use separate
+installation directories. On Linux, OCCT's installed libraries use relative runtime paths.
+The editable extension records the OCCT library directory
 found by CMake. Reinstall OCCT and rebuild the editable package after changing runtime paths;
 the editable package depends on that installation remaining at the recorded path.
 
@@ -49,13 +54,18 @@ Verify and update these targets when setting up the corresponding workflows. Avo
 without inspecting it first: it removes build artifacts and searches the entire working tree,
 including downloaded dependencies.
 
-`make test` runs tests under Xvfb with Qt's X11 backend and software OpenGL. It requires
-`xvfb-run`, Xauth, X11 and GLX support, and an installed OCCT. To use an existing X11 display, run
-`make test TEST_RUNNER=`. The configured 100% coverage threshold remains in force.
+The X11 variant builds with `USE_XLIB=ON` in `build/occt`; the EGL variant builds with
+`USE_XLIB=OFF` in `build/occt-egl`.
 
-`.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and smoke-test a wheel,
-and run `make test`. Its Xvfb tests and 100% coverage requirement have not yet been verified on a
-GitHub Actions runner.
+`make test` builds isolated X11 and EGL extensions against the two OCCT installations. It runs
+the X11 suite and the EGL widget tests under Xvfb with Qt's X11 platform and software OpenGL,
+then checks their combined Python coverage against the 100% threshold. It requires both OCCT
+installations, `xvfb-run`, Xauth, X11, GLX, and EGL support. To use an existing X11 display, run
+`make test TEST_RUNNER=`. These tests do not verify native Wayland or hardware acceleration.
+
+`.github/workflows/linux.yml` configures a Linux job to build both OCCT variants, repair and
+smoke-test a wheel, and run `make test`. This workflow has not been verified on a GitHub Actions
+runner.
 
 ## Project layout
 

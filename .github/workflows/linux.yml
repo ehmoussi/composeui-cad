@@ -25,7 +25,7 @@ jobs:
           sudo apt-get install -y \
             cmake ninja-build g++ curl \
             libfreetype6-dev libfontconfig1-dev \
-            libgl1-mesa-dev libglu1-mesa-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libegl-dev \
             libx11-dev libxext-dev libxi-dev libxmu-dev libxrender-dev libxt-dev \
             tcl-dev tk-dev \
             xvfb xauth libgl1-mesa-dri \
