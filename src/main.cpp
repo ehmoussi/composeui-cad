@@ -10,12 +10,63 @@
 #include <OpenGl_GraphicDriver.hxx>
 #include <V3d_Viewer.hxx>
 #include <V3d_View.hxx>
+
+#ifdef COMPOSEUI_CAD_USE_EGL
+#include <EGL/egl.h>
+#include <Aspect_NeutralWindow.hxx>
+#include <OpenGl_Context.hxx>
+#include <OpenGl_FrameBuffer.hxx>
+
+#include <GL/gl.h>
+#include <GL/glext.h>
+#else
 #include <Xw_Window.hxx>
+#endif
 
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 
+#include <stdexcept>
+
 namespace nb = nanobind;
+
+#ifdef COMPOSEUI_CAD_USE_EGL
+class DefaultFramebufferGuard
+{
+public:
+  DefaultFramebufferGuard()
+  {
+    using GetInteger = void(APIENTRYP)(GLenum, GLint *);
+
+    const auto get_integer =
+        reinterpret_cast<GetInteger>(eglGetProcAddress("glGetIntegerv"));
+    _bind_framebuffer = reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(
+        eglGetProcAddress("glBindFramebuffer"));
+
+    if (get_integer == nullptr || _bind_framebuffer == nullptr)
+    {
+      throw std::runtime_error("Could not load OpenGL framebuffer functions");
+    }
+
+    get_integer(GL_DRAW_FRAMEBUFFER_BINDING, &_draw_framebuffer);
+    get_integer(GL_READ_FRAMEBUFFER_BINDING, &_read_framebuffer);
+    _bind_framebuffer(GL_FRAMEBUFFER, 0);
+  }
+  ~DefaultFramebufferGuard()
+  {
+    _bind_framebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(_draw_framebuffer));
+    _bind_framebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(_read_framebuffer));
+  }
+
+  DefaultFramebufferGuard(const DefaultFramebufferGuard &) = delete;
+  DefaultFramebufferGuard &operator=(const DefaultFramebufferGuard &) = delete;
+
+private:
+  PFNGLBINDFRAMEBUFFERPROC _bind_framebuffer = nullptr;
+  GLint _draw_framebuffer = 0;
+  GLint _read_framebuffer = 0;
+};
+#endif
 
 class Model
 {
@@ -33,6 +84,48 @@ private:
 class Viewer
 {
 public:
+#ifdef COMPOSEUI_CAD_USE_EGL
+  explicit Viewer(int width, int height)
+  {
+    EGLDisplay display = eglGetCurrentDisplay();
+    EGLContext context = eglGetCurrentContext();
+    if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
+    {
+      throw std::runtime_error("A current EGL context is required");
+    }
+
+    if (width <= 0 || height <= 0)
+    {
+      throw nb::value_error("Viewer dimensions must be positive");
+    }
+    // std::fprintf(stderr, "EGL: creating driver\n");
+    _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
+    // std::fprintf(stderr, "EGL: initializing driver context\n");
+    if (!_driver->InitEglContext(display, context, nullptr))
+    {
+      throw std::runtime_error("Failed to initialize the OCCT EGL driver");
+    }
+    _driver->SetBuffersNoSwap(true);
+    // std::fprintf(stderr, "EGL: creating viewer and view\n");
+    _viewer = new V3d_Viewer(_driver);
+    _view = _viewer->CreateView();
+    _view->SetImmediateUpdate(false);
+    _window = new Aspect_NeutralWindow();
+    _window->SetSize(width, height);
+    _window->SetVirtual(true);
+    // std::fprintf(stderr, "EGL: setting window\n");
+    {
+      DefaultFramebufferGuard framebuffer_guard;
+      _view->SetWindow(_window, context);
+    }
+    // Initialize lighting and context
+    // std::fprintf(stderr, "EGL: setting lights and context\n");
+    _viewer->SetDefaultLights();
+    _viewer->SetLightOn();
+    _context = new AIS_InteractiveContext(_viewer);
+    // std::fprintf(stderr, "EGL: constructor complete\n");
+  }
+#else
   explicit Viewer(unsigned long window_id)
   {
     // Initialize the viewer
@@ -48,6 +141,7 @@ public:
     _viewer->SetLightOn();
     _context = new AIS_InteractiveContext(_viewer);
   }
+#endif
 
   void display(const Model &model)
   {
@@ -99,22 +193,50 @@ public:
 
   void redraw()
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext(true);
+    if (gl_context.IsNull())
+    {
+      throw std::runtime_error("The OCCT OpenGL context is not current");
+    }
+    Handle(OpenGl_FrameBuffer) frame_buffer = new OpenGl_FrameBuffer();
+    if (!frame_buffer->InitWrapper(gl_context))
+    {
+      throw std::runtime_error("Failed to wrap the current frame buffer");
+    }
+    _view->View()->SetFBO(frame_buffer);
+#endif
     _view->Redraw();
   }
-
+#ifdef COMPOSEUI_CAD_USE_EGL
+  void resize(int width, int height)
+  {
+    if (width <= 0 || height <= 0)
+    {
+      throw nb::value_error("Viewer dimension must be positive");
+    }
+    _window->SetSize(width, height);
+    _view->MustBeResized();
+  }
+#else
   void resize()
   {
     _view->MustBeResized();
   }
+#endif
 
 private:
   Handle(Aspect_DisplayConnection) _display;
   Handle(OpenGl_GraphicDriver) _driver;
   Handle(V3d_Viewer) _viewer;
   Handle(V3d_View) _view;
+#ifdef COMPOSEUI_CAD_USE_EGL
+  Handle(Aspect_NeutralWindow) _window;
+#else
   Handle(Xw_Window) _window;
-
+#endif
   Handle(AIS_InteractiveContext) _context;
+
   Handle(AIS_Shape) _shape;
 };
 
@@ -144,10 +266,20 @@ NB_MODULE(_core, m)
 {
   m.doc() = "composeui-cad module";
 
+#ifdef COMPOSEUI_CAD_USE_EGL
+  m.attr("render_backend") = "egl";
+#else
+  m.attr("render_backend") = "x11";
+#endif
+
   nb::class_<Model>(m, "Model");
 
   nb::class_<Viewer>(m, "Viewer")
+#ifdef COMPOSEUI_CAD_USE_EGL
+      .def(nb::init<int, int>())
+#else
       .def(nb::init<unsigned long>())
+#endif
       .def("display", &Viewer::display)
       .def("start_rotation", &Viewer::start_rotation)
       .def("rotate", &Viewer::rotate)

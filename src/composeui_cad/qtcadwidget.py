@@ -8,10 +8,11 @@ import weakref
 from PySide6.QtGui import QMouseEvent
 from qtpy.QtCore import Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtWidgets import QWidget
+from qtpy.QtWidgets import QApplication, QWidget
 from typing_extensions import override
 
 from composeui_cad import Model, Viewer
+from composeui_cad._core import render_backend
 
 if typing.TYPE_CHECKING:
     from PySide6.QtGui import QPaintEngine
@@ -62,6 +63,12 @@ class QtCadWidget(QWidget):
     def start_viewer(self) -> None:
         if self._viewer is not None:
             msg = "The viewer has already been started"
+            raise RuntimeError(msg)
+        if render_backend != "x11":
+            msg = "QtCadWidget requires the X11 viewer backend"
+            raise RuntimeError(msg)
+        if QApplication.platformName() != "xcb":
+            msg = "QtCadWidget requires Qt's xcb platform"
             raise RuntimeError(msg)
         self._viewer = Viewer(int(self.winId()))
         self.update()

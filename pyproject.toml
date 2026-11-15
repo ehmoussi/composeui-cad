@@ -117,3 +117,7 @@ ignore = [
     "S101",
     "CPY001",
 ]
+
+[tool.ruff.lint.isort]
+# Every module postpones annotation evaluation (enforced by I002, added by `make lint`).
+required-imports = ["from __future__ import annotations"]

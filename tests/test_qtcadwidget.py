@@ -44,6 +44,32 @@ def test_starts_when_shown(qtbot: QtBot, widget: QtCadWidget) -> None:
         widget.start_viewer()
 
 
+@pytest.mark.parametrize(
+    ("backend", "platform", "message"),
+    [
+        ("egl", "xcb", "requires the X11 viewer backend"),
+        ("x11", "wayland", "requires Qt's xcb platform"),
+    ],
+)
+def test_rejects_incompatible_backend_or_platform(
+    widget: QtCadWidget,
+    backend: str,
+    platform: str,
+    message: str,
+) -> None:
+    with (
+        patch("composeui_cad.qtcadwidget.render_backend", backend),
+        patch("composeui_cad.qtcadwidget.QApplication") as application,
+        patch("composeui_cad.qtcadwidget.Viewer") as viewer,
+    ):
+        application.platformName.return_value = platform
+
+        with pytest.raises(RuntimeError, match=message):
+            widget.start_viewer()
+
+        viewer.assert_not_called()
+
+
 def test_hide_and_show_keeps_the_model(qtbot: QtBot, widget: QtCadWidget) -> None:
     model = check_step_path(SCREW_STEP_FILE)
     widget.set_model(model)

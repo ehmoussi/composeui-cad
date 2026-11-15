@@ -14,3 +14,5 @@ src/composeui_cad/_version.py
 # Downloaded dependencies
 vendors/occt/
 vendors/occt-install/
+vendors/occt-wayland/
+vendors/occt-wayland-install/

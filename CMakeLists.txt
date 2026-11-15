@@ -7,8 +7,17 @@ find_package(nanobind CONFIG REQUIRED)
 
 find_package(OpenCASCADE CONFIG REQUIRED)
 
+option(COMPOSEUI_CAD_USE_EGL "Build the experimental EGL viewer" OFF)
+if(COMPOSEUI_CAD_USE_EGL)
+    find_package(OpenGL REQUIRED COMPONENTS EGL)
+endif()
+
 nanobind_add_module(_core src/main.cpp)
 
+if(COMPOSEUI_CAD_USE_EGL)
+    target_compile_definitions(_core PRIVATE COMPOSEUI_CAD_USE_EGL)
+    target_link_libraries(_core PRIVATE OpenGL::EGL)
+endif()
 target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(_core PRIVATE
     TKernel

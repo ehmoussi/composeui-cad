@@ -1,0 +1,238 @@
+"""Experimental Qt OpenGL widget for the EGL viewer."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
+from qtpy.QtCore import Qt, Signal
+from qtpy.QtGui import QCloseEvent, QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from typing_extensions import override
+
+from composeui_cad import Viewer
+from composeui_cad._core import render_backend
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+    from qtpy.QtWidgets import QWidget
+
+    from composeui_cad import Model
+
+
+GL_FRAMEBUFFER = 0x8D40
+
+
+class QtEglCadWidget(QOpenGLWidget):
+    """Display a model with an EGL-backed OCCT viewer.
+
+    ``initialization_failed`` emits an error message when the viewer cannot start.
+    ``initialization_error`` retains that message until a retry or context recreation.
+    Call ``retry_initialization()`` to retry on the next paint.
+    """
+
+    selection_changed = Signal(object)
+    initialization_failed = Signal(str)
+
+    def __init__(self, /, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        if render_backend != "egl":
+            msg = "QtEglCadWidget requires the EGL viewer backend"
+            raise RuntimeError(msg)
+        surface_format = QSurfaceFormat(self.format())
+        surface_format.setDepthBufferSize(24)
+        surface_format.setStencilBufferSize(8)
+        self.setFormat(surface_format)
+        self._viewer: Viewer | None = None
+        self._model: Model | None = None
+        self.selected_model: Model | None = None
+        self.initialization_error: str | None = None
+        self.viewer_size: tuple[int, int] | None = None
+        self._pan_position: tuple[int, int] | None = None
+        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
+
+    def set_model(self, model: Model) -> None:
+        if self._viewer is not None:
+            with self._current_context():
+                self._viewer.display(model)
+        self._model = model
+        if self.selected_model is not None:
+            self.selected_model = None
+            self.selection_changed.emit(None)
+        self.update()
+
+    def fit_all(self) -> None:
+        if self._viewer is not None:
+            with self._current_context():
+                self._viewer.fit_all()
+            self.update()
+
+    def retry_initialization(self) -> None:
+        """Retry viewer initialization on the next paint."""
+        if self._viewer is None:
+            self.initialization_error = None
+            self.update()
+
+    @override
+    def initializeGL(self) -> None:
+        self.context().aboutToBeDestroyed.connect(self._cleanup)
+        self.initialization_error = None
+        self._initialize_viewer()
+
+    @override
+    def paintGL(self) -> None:
+        if self._viewer is None and (
+            self.initialization_error is not None or not self._initialize_viewer()
+        ):
+            return
+        viewer = self._viewer
+        assert viewer is not None
+        width, height = self._get_pixel_size()
+        if width <= 0 or height <= 0:
+            return
+        if self.viewer_size != (width, height):
+            viewer.resize(width, height)
+            self.viewer_size = (width, height)
+        functions = self.context().extraFunctions()
+        functions.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+        functions.glViewport(0, 0, width, height)
+        viewer.redraw()
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._viewer is None:
+            return
+        x, y = self._current_pixel_coordinates(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            with self._current_context():
+                self._viewer.start_rotation(x, y)
+        elif event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_position = (x, y)
+        elif event.button() == Qt.MouseButton.RightButton:
+            with self._current_context():
+                selected = self._viewer.select_at(x, y)
+            selected_model = self._model if selected else None
+            if self.selected_model is not selected_model:
+                self.selected_model = selected_model
+                self.selection_changed.emit(selected_model)
+            self.update()
+
+    @override
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._viewer is None:
+            return
+        x, y = self._current_pixel_coordinates(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            with self._current_context():
+                self._viewer.rotate(x, y)
+            self.update()
+        elif event.buttons() & Qt.MouseButton.MiddleButton and self._pan_position is not None:
+            previous_x, previous_y = self._pan_position
+            self._pan_position = (x, y)
+            with self._current_context():
+                self._viewer.pan(x - previous_x, previous_y - y)
+            self.update()
+
+    @override
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_position = None
+
+    @override
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        if self._viewer is None:
+            return
+        steps = event.angleDelta().y() / 120
+        if steps == 0:
+            return
+        with self._current_context():
+            self._viewer.zoom(1.1**steps)
+        self.update()
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._cleanup()
+        self.initialization_error = None
+        super().closeEvent(event)
+
+    def _initialize_viewer(self) -> bool:
+        try:
+            self._create_viewer()
+        except Exception as error:  # noqa: BLE001  # Report failures across the Qt callback boundary.
+            self.initialization_error = str(error) or type(error).__name__
+            self.initialization_failed.emit(self.initialization_error)
+            return False
+        self.initialization_error = None
+        return True
+
+    def _create_viewer(self) -> None:
+        width, height = self._get_pixel_size()
+        width, height = max(1, width), max(1, height)
+        viewer = Viewer(width, height)
+        try:
+            if self._model is not None:
+                viewer.display(self._model)
+        except BaseException:
+            del viewer
+            raise
+        self._viewer = viewer
+        self.viewer_size = (width, height)
+
+    def _cleanup(self) -> None:
+        if self._viewer is not None:
+            with self._current_context():
+                self._viewer = None
+                self.viewer_size = None
+        had_selection = self.selected_model is not None
+        self.selected_model = None
+        self._pan_position = None
+        if had_selection:
+            self.selection_changed.emit(None)
+
+    def _current_pixel_coordinates(self, event: QMouseEvent) -> tuple[int, int]:
+        position = event.position()
+        scale = self.devicePixelRatioF()
+        return (int(position.x() * scale), int(position.y() * scale))
+
+    def _get_pixel_size(self) -> tuple[int, int]:
+        scale = self.devicePixelRatioF()
+        return round(self.width() * scale), round(self.height() * scale)
+
+    @contextmanager
+    def _current_context(self) -> Generator[None]:
+        context = self.context()
+        if context is None:
+            msg = "The widget does not have an OpenGL context"
+            raise RuntimeError(msg)
+        previous = QOpenGLContext.currentContext()
+        if previous == context:
+            yield
+            return
+        previous_surface = previous.surface() if previous is not None else None
+        if previous is not None and previous_surface is None:
+            msg = "The current OpenGL context has no surface"
+            raise RuntimeError(msg)
+        self.makeCurrent()
+        if QOpenGLContext.currentContext() != context:
+            if (
+                previous is not None
+                and previous_surface is not None
+                and QOpenGLContext.currentContext() != previous
+                and not previous.makeCurrent(previous_surface)
+            ):
+                msg = "Could not restore the previous OpenGL context"
+                raise RuntimeError(msg)
+            msg = "Could not make the widget's OpenGL context current"
+            raise RuntimeError(msg)
+        try:
+            yield
+        finally:
+            self.doneCurrent()
+            if (
+                previous is not None
+                and previous_surface is not None
+                and not previous.makeCurrent(previous_surface)
+            ):
+                msg = "Could not restore the previous OpenGL context"
+                raise RuntimeError(msg)
