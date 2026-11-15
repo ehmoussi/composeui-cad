@@ -1,6 +1,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
 
+#include <exception>
 #include <string>
 
 #include <STEPControl_Reader.hxx>
@@ -31,6 +32,37 @@
 namespace nb = nanobind;
 
 #ifdef COMPOSEUI_CAD_USE_EGL
+// OCCT may bind its own EGL surface even when Qt made the same context current.
+class EglCurrentGuard
+{
+public:
+  EglCurrentGuard()
+      : _display(eglGetCurrentDisplay()), _context(eglGetCurrentContext()),
+        _draw(eglGetCurrentSurface(EGL_DRAW)), _read(eglGetCurrentSurface(EGL_READ))
+  {
+  }
+
+  ~EglCurrentGuard() noexcept(false)
+  {
+    if (_display != EGL_NO_DISPLAY &&
+        (eglGetCurrentDisplay() != _display || eglGetCurrentContext() != _context ||
+         eglGetCurrentSurface(EGL_DRAW) != _draw || eglGetCurrentSurface(EGL_READ) != _read) &&
+        !eglMakeCurrent(_display, _draw, _read, _context) && std::uncaught_exceptions() == 0)
+    {
+      throw std::runtime_error("Failed to restore the previous EGL context and surfaces");
+    }
+  }
+
+  EglCurrentGuard(const EglCurrentGuard &) = delete;
+  EglCurrentGuard &operator=(const EglCurrentGuard &) = delete;
+
+private:
+  EGLDisplay _display;
+  EGLContext _context;
+  EGLSurface _draw;
+  EGLSurface _read;
+};
+
 class DefaultFramebufferGuard
 {
 public:
@@ -66,6 +98,54 @@ private:
   GLint _draw_framebuffer = 0;
   GLint _read_framebuffer = 0;
 };
+
+class EglSurface
+{
+public:
+  void create(EGLDisplay display, EGLContext context)
+  {
+    EGLint config_id = 0;
+    if (!eglQueryContext(display, context, EGL_CONFIG_ID, &config_id))
+    {
+      throw std::runtime_error("Could not query the EGL context configuration");
+    }
+
+    const EGLint config_attributes[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
+    EGLConfig config = nullptr;
+    EGLint count = 0;
+    if (!eglChooseConfig(display, config_attributes, &config, 1, &count) || count != 1)
+    {
+      throw std::runtime_error("Could not find the EGL context configuration");
+    }
+    const EGLint surface_attributes[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    _display = display;
+    _surface = eglCreatePbufferSurface(display, config, surface_attributes);
+    if (_surface == EGL_NO_SURFACE)
+    {
+      throw std::runtime_error("Could not create an EGL offscreen surface");
+    }
+    if (!eglMakeCurrent(display, _surface, _surface, context))
+    {
+      throw std::runtime_error("Could not make the EGL offscreen surface current");
+    }
+  }
+
+  ~EglSurface()
+  {
+    if (_surface != EGL_NO_SURFACE)
+    {
+      eglDestroySurface(_display, _surface);
+    }
+  }
+
+  EglSurface() = default;
+  EglSurface(const EglSurface &) = delete;
+  EglSurface &operator=(const EglSurface &) = delete;
+
+private:
+  EGLDisplay _display = EGL_NO_DISPLAY;
+  EGLSurface _surface = EGL_NO_SURFACE;
+};
 #endif
 
 class Model
@@ -87,6 +167,7 @@ public:
 #ifdef COMPOSEUI_CAD_USE_EGL
   explicit Viewer(int width, int height)
   {
+    EglCurrentGuard current_guard;
     EGLDisplay display = eglGetCurrentDisplay();
     EGLContext context = eglGetCurrentContext();
     if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
@@ -97,6 +178,10 @@ public:
     if (width <= 0 || height <= 0)
     {
       throw nb::value_error("Viewer dimensions must be positive");
+    }
+    if (eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE)
+    {
+      _surface.create(display, context);
     }
     // std::fprintf(stderr, "EGL: creating driver\n");
     _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
@@ -145,6 +230,9 @@ public:
 
   void display(const Model &model)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     if (_shape)
     {
       _context->Remove(_shape, false);
@@ -157,16 +245,25 @@ public:
 
   void start_rotation(int x, int y)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     _view->StartRotation(x, y);
   }
 
   void rotate(int x, int y)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     _view->Rotation(x, y);
   }
 
   void zoom(double factor)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     if (factor <= 0.0)
     {
       throw nb::value_error("Zoom factor must be positive");
@@ -176,16 +273,25 @@ public:
 
   void pan(int dx, int dy)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     _view->Pan(dx, dy);
   }
 
   void fit_all()
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     _view->FitAll();
   }
 
   bool select_at(int x, int y)
   {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    EglCurrentGuard current_guard;
+#endif
     _context->MoveTo(x, y, _view, false);
     _context->SelectDetected();
     return _context->NbSelected() > 0;
@@ -194,8 +300,9 @@ public:
   void redraw()
   {
 #ifdef COMPOSEUI_CAD_USE_EGL
-    const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext(true);
-    if (gl_context.IsNull())
+    EglCurrentGuard current_guard;
+    const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
+    if (gl_context.IsNull() || !gl_context->MakeCurrent())
     {
       throw std::runtime_error("The OCCT OpenGL context is not current");
     }
@@ -211,6 +318,7 @@ public:
 #ifdef COMPOSEUI_CAD_USE_EGL
   void resize(int width, int height)
   {
+    EglCurrentGuard current_guard;
     if (width <= 0 || height <= 0)
     {
       throw nb::value_error("Viewer dimension must be positive");
@@ -226,6 +334,10 @@ public:
 #endif
 
 private:
+#ifdef COMPOSEUI_CAD_USE_EGL
+  // OCCT borrows this surface; release it after the viewer and driver.
+  EglSurface _surface;
+#endif
   Handle(Aspect_DisplayConnection) _display;
   Handle(OpenGl_GraphicDriver) _driver;
   Handle(V3d_Viewer) _viewer;

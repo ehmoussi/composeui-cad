@@ -30,10 +30,12 @@ class QtEglCadWidget(QOpenGLWidget):
     ``initialization_failed`` emits an error message when the viewer cannot start.
     ``initialization_error`` retains that message until a retry or context recreation.
     Call ``retry_initialization()`` to retry on the next paint.
+    ``rendering_failed`` reports a paint error once. Call ``retry_rendering()`` to retry.
     """
 
     selection_changed = Signal(object)
     initialization_failed = Signal(str)
+    rendering_failed = Signal(str)
 
     def __init__(self, /, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -48,6 +50,7 @@ class QtEglCadWidget(QOpenGLWidget):
         self._model: Model | None = None
         self.selected_model: Model | None = None
         self.initialization_error: str | None = None
+        self.rendering_error: str | None = None
         self.viewer_size: tuple[int, int] | None = None
         self._pan_position: tuple[int, int] | None = None
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
@@ -74,30 +77,42 @@ class QtEglCadWidget(QOpenGLWidget):
             self.initialization_error = None
             self.update()
 
+    def retry_rendering(self) -> None:
+        """Retry rendering on the next paint."""
+        self.rendering_error = None
+        self.update()
+
     @override
     def initializeGL(self) -> None:
         self.context().aboutToBeDestroyed.connect(self._cleanup)
         self.initialization_error = None
+        self.rendering_error = None
         self._initialize_viewer()
 
     @override
     def paintGL(self) -> None:
+        if self.rendering_error is not None:
+            return
         if self._viewer is None and (
             self.initialization_error is not None or not self._initialize_viewer()
         ):
             return
         viewer = self._viewer
         assert viewer is not None
-        width, height = self._get_pixel_size()
-        if width <= 0 or height <= 0:
-            return
-        if self.viewer_size != (width, height):
-            viewer.resize(width, height)
-            self.viewer_size = (width, height)
-        functions = self.context().extraFunctions()
-        functions.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
-        functions.glViewport(0, 0, width, height)
-        viewer.redraw()
+        try:
+            width, height = self._get_pixel_size()
+            if width <= 0 or height <= 0:
+                return
+            if self.viewer_size != (width, height):
+                viewer.resize(width, height)
+                self.viewer_size = (width, height)
+            functions = self.context().extraFunctions()
+            functions.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+            functions.glViewport(0, 0, width, height)
+            viewer.redraw()
+        except Exception as error:  # noqa: BLE001  # Do not raise across a Qt callback.
+            self.rendering_error = str(error) or type(error).__name__
+            self.rendering_failed.emit(self.rendering_error)
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -154,6 +169,7 @@ class QtEglCadWidget(QOpenGLWidget):
     def closeEvent(self, event: QCloseEvent) -> None:
         self._cleanup()
         self.initialization_error = None
+        self.rendering_error = None
         super().closeEvent(event)
 
     def _initialize_viewer(self) -> bool:

@@ -504,6 +504,45 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+def test_render_failure_is_reported_once_and_can_retry(qtbot: QtBot) -> None:
+    widget = QtEglCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(800, 600)
+    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.show()
+    qtbot.wait_exposed(widget)
+    assert not widget.grabFramebuffer().isNull()
+
+    errors: list[str] = []
+    widget.rendering_failed.connect(errors.append)
+
+    class Viewer:
+        fail = True
+        calls = 0
+
+        def redraw(self) -> None:
+            self.calls += 1
+            if self.fail:
+                msg = "redraw failed"
+                raise RuntimeError(msg)
+
+    viewer = Viewer()
+    with patch.object(widget, "_viewer", viewer):
+        widget.update()
+        qtbot.waitUntil(lambda: errors == ["redraw failed"])
+        assert widget.rendering_error == "redraw failed"
+        widget.update()
+        widget.grabFramebuffer()
+        assert errors == ["redraw failed"]
+        viewer.fail = False
+        widget.retry_rendering()
+        expected_calls = 2
+        qtbot.waitUntil(lambda: viewer.calls == expected_calls)
+        assert widget.rendering_error is None
+    widget.close()
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
 @pytest.mark.parametrize("control", ["rotate", "pan", "zoom"])
 def test_view_controls_change_rendered_image(qtbot: QtBot, control: str) -> None:
     widget = QtEglCadWidget()
@@ -639,7 +678,7 @@ second.close()
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
-def test_close_and_reopen_does_not_report_invalid_gl_enum() -> None:
+def test_close_and_reopen_has_no_gl_or_surface_warning() -> None:
     # Capture native output through process shutdown, not just pytest's test-body capture.
     bootstrap = """
 import sys
@@ -665,3 +704,4 @@ sys.exit(pytest.main([
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "GL_INVALID_ENUM" not in output, output
+    assert "a Window is created without a EGL Surface" not in output, output
