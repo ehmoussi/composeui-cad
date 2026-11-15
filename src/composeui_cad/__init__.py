@@ -7,7 +7,7 @@ from typing import Union
 
 from typing_extensions import TypeAlias
 
-from composeui_cad._core import EglContextRestoreError, Model, Viewer
+from composeui_cad._core import EglContextRestoreError, Model, Viewer, ViewerInvalidError
 from composeui_cad._core import check_step_path as _check_step_path
 
 StrPath: TypeAlias = Union[str, Path]
@@ -21,5 +21,6 @@ __all__ = [
     "EglContextRestoreError",
     "Model",
     "Viewer",
+    "ViewerInvalidError",
     "check_step_path",
 ]

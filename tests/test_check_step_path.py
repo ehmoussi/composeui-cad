@@ -1,4 +1,5 @@
 """Test check_step_path."""
+
 from __future__ import annotations
 
 import os

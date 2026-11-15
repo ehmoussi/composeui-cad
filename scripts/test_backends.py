@@ -103,7 +103,11 @@ def main() -> None:
                 env["QT_XCB_GL_INTEGRATION"] = "xcb_egl"
             else:
                 env.pop("QT_XCB_GL_INTEGRATION", None)
-            targets = ["tests"] if backend == "x11" else ["tests/test_qteglcadwidget.py"]
+            targets = (
+                ["tests"]
+                if backend == "x11"
+                else ["tests/test_qteglcadwidget.py", "tests/test_model_preparation.py"]
+            )
             run(
                 [
                     sys.executable,

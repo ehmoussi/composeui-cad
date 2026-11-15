@@ -140,6 +140,10 @@ public:
   }
 
   EglSurface() = default;
+  EglSurface(EglSurface &&other) noexcept : _display(other._display), _surface(other._surface)
+  {
+    other._surface = EGL_NO_SURFACE;
+  }
   EglSurface(const EglSurface &) = delete;
   EglSurface &operator=(const EglSurface &) = delete;
 
@@ -173,55 +177,91 @@ private:
   TopoDS_Shape _shape;
 };
 
-class Viewer
+class ViewerInvalidError : public std::runtime_error
+{
+public:
+  using std::runtime_error::runtime_error;
+};
+
+struct ViewerResources
+{
+#ifdef COMPOSEUI_CAD_USE_EGL
+  // OCCT borrows this surface; release it after the viewer and driver.
+  EglSurface _surface;
+#endif
+  Handle(Aspect_DisplayConnection) _display;
+  Handle(OpenGl_GraphicDriver) _driver;
+  Handle(V3d_Viewer) _viewer;
+  Handle(V3d_View) _view;
+#ifdef COMPOSEUI_CAD_USE_EGL
+  Handle(Aspect_NeutralWindow) _window;
+#else
+  Handle(Xw_Window) _window;
+#endif
+  Handle(AIS_InteractiveContext) _context;
+  Handle(AIS_Shape) _shape;
+};
+
+class Viewer : private ViewerResources
 {
 public:
 #ifdef COMPOSEUI_CAD_USE_EGL
   explicit Viewer(int width, int height)
   {
-    run_viewer_operation([&]() {
-      EGLDisplay display = eglGetCurrentDisplay();
-      EGLContext context = eglGetCurrentContext();
-      if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
-      {
-        throw std::runtime_error("A current EGL context is required");
-      }
+    try
+    {
+      run_viewer_operation([&]() {
+        EGLDisplay display = eglGetCurrentDisplay();
+        EGLContext context = eglGetCurrentContext();
+        if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
+        {
+          throw std::runtime_error("A current EGL context is required");
+        }
+        _owner_context = context;
+        _owner_display = display;
 
-      if (width <= 0 || height <= 0)
-      {
-        throw nb::value_error("Viewer dimensions must be positive");
-      }
-      if (eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE)
-      {
-        _surface.create(display, context);
-      }
-      // std::fprintf(stderr, "EGL: creating driver\n");
-      _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
-      // std::fprintf(stderr, "EGL: initializing driver context\n");
-      if (!_driver->InitEglContext(display, context, nullptr))
-      {
-        throw std::runtime_error("Failed to initialize the OCCT EGL driver");
-      }
-      _driver->SetBuffersNoSwap(true);
-      // std::fprintf(stderr, "EGL: creating viewer and view\n");
-      _viewer = new V3d_Viewer(_driver);
-      _view = _viewer->CreateView();
-      _view->SetImmediateUpdate(false);
-      _window = new Aspect_NeutralWindow();
-      _window->SetSize(width, height);
-      _window->SetVirtual(true);
-      // std::fprintf(stderr, "EGL: setting window\n");
-      {
-        DefaultFramebufferGuard framebuffer_guard;
-        _view->SetWindow(_window, context);
-      }
-      // Initialize lighting and context
-      // std::fprintf(stderr, "EGL: setting lights and context\n");
-      _viewer->SetDefaultLights();
-      _viewer->SetLightOn();
-      _context = new AIS_InteractiveContext(_viewer);
-      // std::fprintf(stderr, "EGL: constructor complete\n");
-    });
+        if (width <= 0 || height <= 0)
+        {
+          throw nb::value_error("Viewer dimensions must be positive");
+        }
+        if (eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE)
+        {
+          _surface.create(display, context);
+        }
+        _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
+        if (!_driver->InitEglContext(display, context, nullptr))
+        {
+          throw std::runtime_error("Failed to initialize the OCCT EGL driver");
+        }
+        _driver->SetBuffersNoSwap(true);
+        _viewer = new V3d_Viewer(_driver);
+        _view = _viewer->CreateView();
+        _view->SetImmediateUpdate(false);
+        _window = new Aspect_NeutralWindow();
+        _window->SetSize(width, height);
+        _window->SetVirtual(true);
+        {
+          DefaultFramebufferGuard framebuffer_guard;
+          _view->SetWindow(_window, context);
+        }
+        _viewer->SetDefaultLights();
+        _viewer->SetLightOn();
+        _context = new AIS_InteractiveContext(_viewer);
+      });
+    }
+    catch (...)
+    {
+      egl_finish_operation(std::current_exception(), [&]() {
+        if (!_driver.IsNull() && !has_owner_context())
+        {
+          quarantine_if_unsafe();
+        }
+        else
+        {
+          close();
+        }
+      });
+    }
   }
 #else
   explicit Viewer(unsigned long window_id)
@@ -241,33 +281,111 @@ public:
   }
 #endif
 
+  ~Viewer()
+  {
+    try
+    {
+      close();
+    }
+    catch (...)
+    {
+#ifdef COMPOSEUI_CAD_USE_EGL
+      quarantine_if_unsafe();
+#endif
+    }
+  }
+
+  bool is_valid() const
+  {
+    return _valid;
+  }
+
+  bool egl_owner_context_is_current() const
+  {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    return _owner_context != EGL_NO_CONTEXT && _owner_display != EGL_NO_DISPLAY &&
+           has_owner_context();
+#else
+    return false;
+#endif
+  }
+
+  void invalidate()
+  {
+    _valid = false;
+  }
+
+  void close()
+  {
+    _valid = false;
+#ifdef COMPOSEUI_CAD_USE_EGL
+    if (!_driver.IsNull() && !has_owner_context())
+    {
+      throw std::runtime_error("Native viewer cleanup requires its owning EGL context");
+    }
+#endif
+    run_viewer_operation([&]() {
+      ViewerResources resources(std::move(static_cast<ViewerResources &>(*this)));
+    });
+  }
+
   void display(const Model &model)
   {
-    run_viewer_operation([&]() {
-      if (_shape)
+    run_operation([&]() {
+      Handle(AIS_Shape) candidate = new AIS_Shape(model.shape());
+      try
       {
-        _context->Remove(_shape, false);
+        _context->SetDisplayMode(candidate, AIS_Shaded, false);
+        _context->Display(candidate, false);
       }
-      _shape = new AIS_Shape(model.shape());
-      _context->SetDisplayMode(_shape, AIS_Shaded, false);
-      _context->Display(_shape, false);
-      _view->FitAll();
-    });
+      catch (...)
+      {
+        const auto preparation_error = std::current_exception();
+        try
+        {
+          _context->Remove(candidate, false);
+        }
+        catch (...)
+        {
+          _valid = false;
+          throw ViewerInvalidError("Model preparation failed: " +
+                                   exception_message(preparation_error) +
+                                   "; candidate cleanup failed: " +
+                                   exception_message(std::current_exception()));
+        }
+        std::rethrow_exception(preparation_error);
+      }
+      try
+      {
+        if (_shape)
+        {
+          _context->Remove(_shape, false);
+        }
+        _shape = candidate;
+        _view->FitAll();
+      }
+      catch (...)
+      {
+        _valid = false;
+        throw ViewerInvalidError("Model replacement failed: " +
+                                 exception_message(std::current_exception()));
+      }
+    }, false);
   }
 
   void start_rotation(int x, int y)
   {
-    run_viewer_operation([&]() { _view->StartRotation(x, y); });
+    run_operation([&]() { _view->StartRotation(x, y); });
   }
 
   void rotate(int x, int y)
   {
-    run_viewer_operation([&]() { _view->Rotation(x, y); });
+    run_operation([&]() { _view->Rotation(x, y); });
   }
 
   void zoom(double factor)
   {
-    run_viewer_operation([&]() {
+    run_operation([&]() {
       if (factor <= 0.0)
       {
         throw nb::value_error("Zoom factor must be positive");
@@ -278,17 +396,17 @@ public:
 
   void pan(int dx, int dy)
   {
-    run_viewer_operation([&]() { _view->Pan(dx, dy); });
+    run_operation([&]() { _view->Pan(dx, dy); });
   }
 
   void fit_all()
   {
-    run_viewer_operation([&]() { _view->FitAll(); });
+    run_operation([&]() { _view->FitAll(); });
   }
 
   bool select_at(int x, int y)
   {
-    return run_viewer_operation([&]() {
+    return run_operation([&]() {
       _context->MoveTo(x, y, _view, false);
       _context->SelectDetected();
       return _context->NbSelected() > 0;
@@ -297,7 +415,7 @@ public:
 
   void redraw()
   {
-    run_viewer_operation([&]() {
+    run_operation([&]() {
 #ifdef COMPOSEUI_CAD_USE_EGL
       const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
       if (gl_context.IsNull() || !gl_context->MakeCurrent())
@@ -317,7 +435,7 @@ public:
 #ifdef COMPOSEUI_CAD_USE_EGL
   void resize(int width, int height)
   {
-    run_viewer_operation([&]() {
+    run_operation([&]() {
       if (width <= 0 || height <= 0)
       {
         throw nb::value_error("Viewer dimension must be positive");
@@ -329,27 +447,70 @@ public:
 #else
   void resize()
   {
-    _view->MustBeResized();
+    run_operation([&]() { _view->MustBeResized(); });
   }
 #endif
 
 private:
-#ifdef COMPOSEUI_CAD_USE_EGL
-  // OCCT borrows this surface; release it after the viewer and driver.
-  EglSurface _surface;
-#endif
-  Handle(Aspect_DisplayConnection) _display;
-  Handle(OpenGl_GraphicDriver) _driver;
-  Handle(V3d_Viewer) _viewer;
-  Handle(V3d_View) _view;
-#ifdef COMPOSEUI_CAD_USE_EGL
-  Handle(Aspect_NeutralWindow) _window;
-#else
-  Handle(Xw_Window) _window;
-#endif
-  Handle(AIS_InteractiveContext) _context;
+  void ensure_valid() const
+  {
+    if (!_valid)
+    {
+      throw ViewerInvalidError("The viewer is invalid; close it and create a new viewer");
+    }
+  }
 
-  Handle(AIS_Shape) _shape;
+  template <typename Operation>
+  auto run_operation(Operation &&operation, bool invalidate_on_failure = true)
+      -> decltype(operation())
+  {
+    ensure_valid();
+    try
+    {
+      return run_viewer_operation(std::forward<Operation>(operation));
+    }
+    catch (const EglContextRestoreError &)
+    {
+      _valid = false;
+      throw;
+    }
+    catch (const nb::builtin_exception &)
+    {
+      throw;
+    }
+    catch (...)
+    {
+      if (!invalidate_on_failure)
+      {
+        throw;
+      }
+      _valid = false;
+      throw ViewerInvalidError("Viewer operation failed: " +
+                               exception_message(std::current_exception()));
+    }
+  }
+
+  bool _valid = true;
+#ifdef COMPOSEUI_CAD_USE_EGL
+  bool has_owner_context() const
+  {
+    return eglGetCurrentDisplay() == _owner_display &&
+           eglGetCurrentContext() == _owner_context;
+  }
+
+  void quarantine_if_unsafe()
+  {
+    if (!_driver.IsNull() && !has_owner_context())
+    {
+      // OCCT destructors issue GL calls. A permanently lost borrowed context has no safe
+      // cleanup path: quarantine native resources, not Python objects, until process exit.
+      (void)new ViewerResources(std::move(static_cast<ViewerResources &>(*this)));
+    }
+  }
+
+  EGLDisplay _owner_display = EGL_NO_DISPLAY;
+  EGLContext _owner_context = EGL_NO_CONTEXT;
+#endif
 };
 
 Model check_step_path(const std::string &path)
@@ -378,6 +539,7 @@ NB_MODULE(_core, m)
 {
   m.doc() = "composeui-cad module";
   nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
+  nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
 #ifdef COMPOSEUI_CAD_USE_EGL
   m.attr("render_backend") = "egl";
@@ -393,6 +555,10 @@ NB_MODULE(_core, m)
 #else
       .def(nb::init<unsigned long>())
 #endif
+      .def_prop_ro("is_valid", &Viewer::is_valid)
+      .def("_egl_owner_context_is_current", &Viewer::egl_owner_context_is_current)
+      .def("invalidate", &Viewer::invalidate)
+      .def("close", &Viewer::close)
       .def("display", &Viewer::display)
       .def("start_rotation", &Viewer::start_rotation)
       .def("rotate", &Viewer::rotate)

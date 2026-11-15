@@ -75,6 +75,9 @@ extra-paths = ["src"]
 [tool.ty.src]
 include = ["tests"]
 
+[tool.coverage.run]
+patch = ["subprocess"]
+
 [tool.coverage.report]
 # every line and branch: a new one comes with its test, or a pragma saying why
 fail_under = 100

@@ -13,7 +13,7 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QMouseEvent, QOffscreenSurface, QOpenGLContext, QWheelEvent
 
 import composeui_cad
-from composeui_cad import check_step_path
+from composeui_cad import ViewerInvalidError, check_step_path
 from composeui_cad._core import render_backend
 from composeui_cad.qteglcadwidget import QtEglCadWidget
 
@@ -312,10 +312,16 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
     widget = QtEglCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    original = check_step_path(SCREW_STEP_FILE)
+    widget.set_model(original)
     widget.show()
     qtbot.wait_exposed(widget)
     assert not widget.grabFramebuffer().isNull()
+    _select_model(qtbot, widget, original)
+    selections: list[Model | None] = []
+    widget.selection_changed.connect(selections.append)
+    native = widget._viewer  # noqa: SLF001
+    assert native is not None
 
     other = QOpenGLContext()
     other.setFormat(widget.context().format())
@@ -330,9 +336,17 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
             patch.object(other, "makeCurrent", return_value=False),
             pytest.raises(RuntimeError, match="Could not restore the previous OpenGL context"),
         ):
-            widget.fit_all()
+            widget.set_model(check_step_path(LINKRODS_STEP_FILE))
+        assert widget.viewer_error is not None
+        assert not native.is_valid
+        assert widget.selected_model is None
+        assert selections == [None]
     finally:
         other.doneCurrent()
+    widget.retry_initialization()
+    assert not widget.grabFramebuffer().isNull()
+    _select_model(qtbot, widget, original)
+    assert selections == [None, original]
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
@@ -414,6 +428,100 @@ def test_context_acquisition_failure_rejects_operation(qtbot: QtBot) -> None:
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+def test_stale_qt_context_does_not_allow_native_operations() -> None:
+    script = """
+import ctypes, sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtGui import QOffscreenSurface, QOpenGLContext
+from qtpy.QtWidgets import QApplication
+from composeui_cad import check_step_path
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+widget = QtEglCadWidget()
+widget.resize(400, 300)
+widget.set_model(check_step_path(sys.argv[2]))
+widget.show()
+app.processEvents()
+widget.makeCurrent()
+native = widget._viewer
+assert native is not None
+egl = ctypes.CDLL("libEGL.so.1")
+egl.eglGetCurrentDisplay.restype = ctypes.c_void_p
+egl.eglGetCurrentContext.restype = ctypes.c_void_p
+egl.eglMakeCurrent.argtypes = [ctypes.c_void_p] * 4
+display = egl.eglGetCurrentDisplay()
+assert egl.eglGetCurrentContext()
+assert egl.eglMakeCurrent(display, None, None, None)
+assert QOpenGLContext.currentContext() == widget.context()
+try:
+    with patch.object(widget, "makeCurrent"):
+        try:
+            widget.fit_all()
+        except RuntimeError as error:
+            assert "Could not make the widget's OpenGL context current" in str(error), str(error)
+        else:
+            raise AssertionError("operation ran without the owning native context")
+        assert not egl.eglGetCurrentContext()
+        assert native.is_valid
+        assert widget.viewer_error is None
+    widget.makeCurrent()
+    other = QOpenGLContext()
+    other.setFormat(widget.context().format())
+    assert other.create()
+    surface = QOffscreenSurface()
+    surface.setFormat(other.format())
+    surface.create()
+    assert surface.isValid()
+    assert other.makeCurrent(surface)
+    make_widget_current = widget.makeCurrent
+    def lose_native_context():
+        make_widget_current()
+        current_display = egl.eglGetCurrentDisplay()
+        assert egl.eglMakeCurrent(current_display, None, None, None)
+    with patch.object(widget, "makeCurrent", side_effect=lose_native_context):
+        try:
+            widget.fit_all()
+        except RuntimeError as error:
+            assert "Could not make the widget's OpenGL context current" in str(error), str(error)
+        else:
+            raise AssertionError("operation ran after native context acquisition failed")
+        assert QOpenGLContext.currentContext() == other
+        assert native.is_valid
+        assert widget.viewer_error is None
+    other.doneCurrent()
+    assert QOpenGLContext.currentContext() is None
+    with patch.object(widget, "makeCurrent", side_effect=lose_native_context):
+        try:
+            widget.fit_all()
+        except RuntimeError as error:
+            assert "Could not make the widget's OpenGL context current" in str(error), str(error)
+        else:
+            raise AssertionError("operation ran after native context acquisition failed")
+        assert QOpenGLContext.currentContext() is None
+        assert native.is_valid
+finally:
+    widget.makeCurrent()
+    widget.close()
+    app.processEvents()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Bound native context failure and crash risks.
+        [sys.executable, "-c", script, package_root, str(SCREW_STEP_FILE.resolve())],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
 def test_missing_context_rejects_operation(qtbot: QtBot) -> None:
     widget = QtEglCadWidget()
     qtbot.add_widget(widget)
@@ -445,9 +553,18 @@ def test_initialization_failure_reports_once_and_can_retry(
     released: list[bool] = []
 
     class FailingViewer:
+        def _egl_owner_context_is_current(self) -> bool:
+            return True
+
         def display(self, _model: Model) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
+
+        def close(self) -> None:
+            pass
+
+        def invalidate(self) -> None:
+            pass
 
         def __del__(self) -> None:
             released.append(True)
@@ -491,6 +608,9 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
     assert QOpenGLContext.currentContext() != widget.context()
 
     class FailingViewer:
+        def _egl_owner_context_is_current(self) -> bool:
+            return True
+
         def display(self, _model: Model) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
@@ -680,6 +800,248 @@ second.close()
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize("recover_with", ["retry", "close"])
+def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with: str) -> None:
+    widget = QtEglCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(800, 600)
+    model = check_step_path(SCREW_STEP_FILE)
+    widget.set_model(model)
+    widget.show()
+    qtbot.wait_exposed(widget)
+    _select_model(qtbot, widget, model)
+    native = widget._viewer  # noqa: SLF001
+    assert native is not None
+    selections: list[Model | None] = []
+    errors: list[str] = []
+    widget.selection_changed.connect(selections.append)
+    widget.rendering_failed.connect(errors.append)
+    widget.doneCurrent()
+    with pytest.raises(RuntimeError, match="owning EGL context"):
+        native.close()
+    with patch.object(widget, "makeCurrent"):
+        widget.close()
+        assert not native.is_valid
+        assert widget.viewer_error is not None
+        assert widget.selected_model is None
+        assert selections == [None]
+        assert len(errors) == 1
+        with pytest.raises(ViewerInvalidError):
+            widget.set_model(check_step_path(LINKRODS_STEP_FILE))
+        widget.retry_rendering()
+        widget.close()
+        assert len(errors) == 1
+        assert widget._pending_viewers == [native]  # noqa: SLF001
+    if recover_with == "retry":
+        widget.retry_initialization()
+        widget.show()
+        qtbot.wait_exposed(widget)
+        assert not widget.grabFramebuffer().isNull()
+        _select_model(qtbot, widget, model)
+    else:
+        widget.close()
+        widget.close()
+    assert widget.viewer_error is None
+    assert widget._pending_viewers == []  # noqa: SLF001
+    assert not native.is_valid
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize("callback", ["paint", "input"])
+def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, callback: str) -> None:
+    widget = QtEglCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(800, 600)
+    model = check_step_path(SCREW_STEP_FILE)
+    widget.set_model(model)
+    widget.show()
+    qtbot.wait_exposed(widget)
+    _select_model(qtbot, widget, model)
+    native = widget._viewer  # noqa: SLF001
+    assert native is not None
+    native.invalidate()
+    errors: list[str] = []
+    widget.rendering_failed.connect(errors.append)
+    if callback == "paint":
+        widget.grabFramebuffer()
+    else:
+        qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(100, 100))
+    assert widget.viewer_error is not None
+    assert widget.selected_model is None
+    assert len(errors) == 1
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
+    widget.mouseMoveEvent(
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(100, 100),
+            QPointF(100, 100),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+    widget.wheelEvent(
+        QWheelEvent(
+            QPointF(100, 100),
+            QPointF(100, 100),
+            QPoint(),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,  # noqa: FBT003  # Qt requires this positional argument.
+        )
+    )
+    widget.fit_all()
+    widget.grabFramebuffer()
+    assert len(errors) == 1
+    widget.retry_rendering()
+
+    def fail_retry(_width: int, _height: int) -> None:
+        msg = "retry failed"
+        raise RuntimeError(msg)
+
+    with patch("composeui_cad.qteglcadwidget.Viewer", side_effect=fail_retry):
+        widget.grabFramebuffer()
+    assert widget.initialization_error == "retry failed"
+    widget.retry_initialization()
+    assert not widget.grabFramebuffer().isNull()
+    assert widget._viewer is not native  # noqa: SLF001
+    _select_model(qtbot, widget, model)
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbot: QtBot) -> None:
+    widget = QtEglCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(100, 100)
+    widget.show()
+    qtbot.wait_exposed(widget)
+    widget.doneCurrent()
+    errors: list[str] = []
+    widget.rendering_failed.connect(errors.append)
+    with patch.object(widget, "makeCurrent"):
+        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(50, 50))
+    assert errors == ["Could not make the widget's OpenGL context current"]
+    assert widget.viewer_error is None
+    widget.retry_rendering()
+    assert not widget.grabFramebuffer().isNull()
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize("context_available", [True, False])
+def test_deferred_cleanup_during_context_destruction(
+    tmp_path: Path, context_available: bool
+) -> None:
+    compiler = shutil.which("cc")
+    assert compiler is not None
+    shim = tmp_path / "egl_failure_shim.so"
+    subprocess.run(  # noqa: S603  # Compile the fixed test shim.
+        [
+            compiler,
+            "-shared",
+            "-fPIC",
+            str(Path(__file__).with_name("egl_failure_shim.c")),
+            "-ldl",
+            "-o",
+            str(shim),
+        ],
+        check=True,
+        timeout=30,
+    )
+    script = """
+import ctypes, sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtCore import QPoint, Qt
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication, QWidget
+from composeui_cad import check_step_path
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+app.setQuitOnLastWindowClosed(False)
+first, second = QWidget(), QWidget()
+first.resize(800, 600)
+second.resize(800, 600)
+widget = QtEglCadWidget(first)
+widget.resize(800, 600)
+model = check_step_path(sys.argv[2])
+widget.set_model(model)
+first.show()
+widget.show()
+assert QTest.qWaitForWindowExposed(first, 5000)
+assert not widget.grabFramebuffer().isNull()
+old = widget.context()
+widget.doneCurrent()
+with patch.object(widget, "makeCurrent"):
+    widget.close()
+assert widget.viewer_error is not None
+assert len(widget._pending_viewers) == 1
+old.aboutToBeDestroyed.disconnect(widget._context_destroyed)
+destroyed = []
+shim = ctypes.CDLL(None)
+
+def cleanup_at_destruction():
+    widget.doneCurrent()
+    if sys.argv[3] == "yes":
+        widget._context_destroyed()
+    else:
+        with patch.object(widget, "makeCurrent"):
+            shim.start_egl_call_watch()
+            widget._context_destroyed()
+            assert shim.finish_egl_call_watch() == 0, "cleanup attempted to bind an unsafe context"
+    assert not widget._pending_viewers
+    destroyed.append(True)
+
+old.aboutToBeDestroyed.connect(cleanup_at_destruction)
+second.show()
+assert QTest.qWaitForWindowExposed(second, 5000)
+widget.setParent(second)
+assert destroyed == [True]
+widget.show()
+app.processEvents()
+assert widget.viewer_error is None
+assert widget.initialization_error is None
+assert not widget.grabFramebuffer().isNull()
+for x in range(80, 800, 80):
+    for y in range(60, 600, 60):
+        QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
+        if widget.selected_model is model:
+            break
+    if widget.selected_model is model:
+        break
+assert widget.selected_model is model, "the committed model was lost during context recreation"
+widget.close()
+first.close()
+second.close()
+"""
+    env = os.environ.copy()
+    env["LD_PRELOAD"] = str(shim)
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Bound native crash and deadlock risks.
+        [
+            sys.executable,
+            "-c",
+            script,
+            package_root,
+            str(SCREW_STEP_FILE.resolve()),
+            "yes" if context_available else "no",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
 def test_close_and_reopen_has_no_gl_or_surface_warning() -> None:
     # Capture native output through process shutdown, not just pytest's test-body capture.
     bootstrap = """
@@ -730,7 +1092,7 @@ sys.meta_path[:] = [
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
 from qtpy.QtWidgets import QApplication
-from composeui_cad import EglContextRestoreError
+from composeui_cad import EglContextRestoreError, ViewerInvalidError
 from composeui_cad.qteglcadwidget import QtEglCadWidget
 
 app = QApplication([])
@@ -749,6 +1111,18 @@ try:
         assert "Failed to restore the previous EGL context and surfaces" in str(error), str(error)
     else:
         raise AssertionError("Expected an EGL context restoration error")
+    assert not widget._viewer.is_valid
+    try:
+        widget.fit_all()
+    except ViewerInvalidError:
+        pass
+    else:
+        raise AssertionError("Expected the native viewer to reject reuse")
+    assert widget.viewer_error is not None
+    widget.retry_rendering()
+    app.processEvents()
+    assert widget.viewer_error is None
+    assert widget._viewer.is_valid
 finally:
     widget.doneCurrent()
 widget.close()

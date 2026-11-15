@@ -9,7 +9,7 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QMouseEvent, QWheelEvent
 from qtpy.QtWidgets import QWidget
 
-from composeui_cad import Model, check_step_path
+from composeui_cad import Model, ViewerInvalidError, check_step_path
 from composeui_cad.qtcadwidget import QtCadWidget
 
 if TYPE_CHECKING:
@@ -338,3 +338,99 @@ def test_view_controls_forward_input(qtbot: QtBot, widget: QtCadWidget) -> None:
 
         widget.resize(700, 500)
         assert spy.resize.called
+
+
+@pytest.mark.parametrize("operation", ["replace", "paint"])
+@pytest.mark.parametrize("retry_failure", ["constructor", "display"])
+def test_invalid_viewer_recovery_retains_committed_model(
+    qtbot: QtBot, widget: QtCadWidget, operation: str, retry_failure: str
+) -> None:
+    model = check_step_path(SCREW_STEP_FILE)
+    widget.set_model(model)
+    widget.show()
+    qtbot.wait_exposed(widget)
+    changes: list[Model | None] = []
+    errors: list[str] = []
+    widget.selection_changed.connect(changes.append)
+    widget.rendering_failed.connect(errors.append)
+    _find_point_displaying_model(qtbot, widget, changes)
+    native = widget._viewer  # noqa: SLF001
+    assert native is not None
+    native.invalidate()
+    if operation == "replace":
+        with pytest.raises(ViewerInvalidError):
+            widget.set_model(check_step_path(LINKRODS_STEP_FILE))
+    else:
+        widget.update()
+        qtbot.waitUntil(lambda: widget.viewer_error is not None)
+    assert widget.viewer_error is not None
+    assert widget.selected_model is None
+    assert changes == [model, None]
+    assert len(errors) == 1
+    with pytest.raises(ViewerInvalidError):
+        widget.set_model(model)
+    widget.fit_all()
+    widget.hide()
+    widget.show()
+    assert widget.viewer_error is not None
+
+    def fail_retry(*_args: object) -> None:
+        msg = "retry failed"
+        raise RuntimeError(msg)
+
+    with patch("composeui_cad.qtcadwidget.Viewer") as constructor:
+        if retry_failure == "constructor":
+            constructor.side_effect = fail_retry
+        else:
+            constructor.return_value.display.side_effect = fail_retry
+        with pytest.raises(RuntimeError, match="retry failed"):
+            widget.retry_initialization()
+        if retry_failure == "display":
+            constructor.return_value.close.assert_called_once_with()
+    assert widget.viewer_error == "retry failed"
+    widget.retry_initialization()
+    widget.retry_initialization()
+    assert widget.viewer_error is None
+    assert widget._viewer is not native  # noqa: SLF001
+    changes.clear()
+    _find_point_displaying_model(qtbot, widget, changes)
+    assert widget.selected_model is model
+    assert changes == [model]
+
+
+@pytest.mark.parametrize("failure_stage", ["constructor", "display"])
+def test_initialization_failure_is_reported_and_can_recover(
+    qtbot: QtBot, widget: QtCadWidget, failure_stage: str
+) -> None:
+    model = check_step_path(SCREW_STEP_FILE)
+    widget.set_model(model)
+    errors: list[str] = []
+    widget.rendering_failed.connect(errors.append)
+
+    def fail_initialization(*_args: object) -> None:
+        msg = "initialization failed"
+        raise RuntimeError(msg)
+
+    with patch("composeui_cad.qtcadwidget.Viewer") as constructor:
+        if failure_stage == "constructor":
+            constructor.side_effect = fail_initialization
+        else:
+            constructor.return_value.display.side_effect = fail_initialization
+        widget.show()
+        qtbot.wait_exposed(widget)
+        assert widget.viewer_error == "initialization failed"
+        assert errors == ["initialization failed"]
+        assert widget._viewer is None  # noqa: SLF001
+        if failure_stage == "display":
+            constructor.return_value.close.assert_called_once_with()
+    if failure_stage == "constructor":
+        widget.retry_initialization()
+    else:
+        widget.close()
+        widget.show()
+        qtbot.wait_exposed(widget)
+    assert widget.viewer_error is None
+    changes: list[Model | None] = []
+    widget.selection_changed.connect(changes.append)
+    _find_point_displaying_model(qtbot, widget, changes)
+    assert changes == [model]

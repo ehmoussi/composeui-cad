@@ -10,7 +10,7 @@ from qtpy.QtGui import QCloseEvent, QMouseEvent, QOpenGLContext, QSurfaceFormat,
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from typing_extensions import override
 
-from composeui_cad import Viewer
+from composeui_cad import EglContextRestoreError, Viewer, ViewerInvalidError
 from composeui_cad._core import render_backend
 
 if TYPE_CHECKING:
@@ -31,6 +31,8 @@ class QtEglCadWidget(QOpenGLWidget):
     ``initialization_error`` retains that message until a retry or context recreation.
     Call ``retry_initialization()`` to retry on the next paint.
     ``rendering_failed`` reports a paint error once. Call ``retry_rendering()`` to retry.
+    ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
+    Cleanup waits for the owning context; permanent context loss retains native resources.
     """
 
     selection_changed = Signal(object)
@@ -47,6 +49,8 @@ class QtEglCadWidget(QOpenGLWidget):
         surface_format.setStencilBufferSize(8)
         self.setFormat(surface_format)
         self._viewer: Viewer | None = None
+        self._pending_viewers: list[Viewer] = []
+        self.viewer_error: str | None = None
         self._model: Model | None = None
         self.selected_model: Model | None = None
         self.initialization_error: str | None = None
@@ -56,6 +60,8 @@ class QtEglCadWidget(QOpenGLWidget):
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def set_model(self, model: Model) -> None:
+        if self.viewer_error is not None:
+            raise ViewerInvalidError(self.viewer_error)
         if self._viewer is not None:
             with self._current_context():
                 self._viewer.display(model)
@@ -66,25 +72,33 @@ class QtEglCadWidget(QOpenGLWidget):
         self.update()
 
     def fit_all(self) -> None:
-        if self._viewer is not None:
+        if self._viewer is not None and self.viewer_error is None:
             with self._current_context():
                 self._viewer.fit_all()
             self.update()
 
     def retry_initialization(self) -> None:
         """Retry viewer initialization on the next paint."""
+        if self.viewer_error is not None:
+            self.retry_rendering()
+            return
         if self._viewer is None:
             self.initialization_error = None
             self.update()
 
     def retry_rendering(self) -> None:
         """Retry rendering on the next paint."""
+        if self.viewer_error is not None:
+            if not self._cleanup():
+                return
+            self.viewer_error = None
+            self.initialization_error = None
         self.rendering_error = None
         self.update()
 
     @override
     def initializeGL(self) -> None:
-        self.context().aboutToBeDestroyed.connect(self._cleanup)
+        self.context().aboutToBeDestroyed.connect(self._context_destroyed)
         self.initialization_error = None
         self.rendering_error = None
         self._initialize_viewer()
@@ -111,41 +125,43 @@ class QtEglCadWidget(QOpenGLWidget):
             functions.glViewport(0, 0, width, height)
             viewer.redraw()
         except Exception as error:  # noqa: BLE001  # Do not raise across a Qt callback.
-            self.rendering_error = str(error) or type(error).__name__
-            self.rendering_failed.emit(self.rendering_error)
+            if isinstance(error, (ViewerInvalidError, EglContextRestoreError)):
+                self._invalidate_viewer(error)
+            else:
+                self._report_rendering_error(error)
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if self._viewer is None:
+        if self._viewer is None or self.viewer_error is not None:
             return
         x, y = self._current_pixel_coordinates(event)
         if event.button() == Qt.MouseButton.LeftButton:
-            with self._current_context():
+            with self._input_operation(), self._current_context():
                 self._viewer.start_rotation(x, y)
         elif event.button() == Qt.MouseButton.MiddleButton:
             self._pan_position = (x, y)
         elif event.button() == Qt.MouseButton.RightButton:
-            with self._current_context():
+            with self._input_operation(), self._current_context():
                 selected = self._viewer.select_at(x, y)
-            selected_model = self._model if selected else None
-            if self.selected_model is not selected_model:
-                self.selected_model = selected_model
-                self.selection_changed.emit(selected_model)
-            self.update()
+                selected_model = self._model if selected else None
+                if self.selected_model is not selected_model:
+                    self.selected_model = selected_model
+                    self.selection_changed.emit(selected_model)
+                self.update()
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if self._viewer is None:
+        if self._viewer is None or self.viewer_error is not None:
             return
         x, y = self._current_pixel_coordinates(event)
         if event.buttons() & Qt.MouseButton.LeftButton:
-            with self._current_context():
+            with self._input_operation(), self._current_context():
                 self._viewer.rotate(x, y)
             self.update()
         elif event.buttons() & Qt.MouseButton.MiddleButton and self._pan_position is not None:
             previous_x, previous_y = self._pan_position
             self._pan_position = (x, y)
-            with self._current_context():
+            with self._input_operation(), self._current_context():
                 self._viewer.pan(x - previous_x, previous_y - y)
             self.update()
 
@@ -156,21 +172,32 @@ class QtEglCadWidget(QOpenGLWidget):
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
-        if self._viewer is None:
+        if self._viewer is None or self.viewer_error is not None:
             return
         steps = event.angleDelta().y() / 120
         if steps == 0:
             return
-        with self._current_context():
+        with self._input_operation(), self._current_context():
             self._viewer.zoom(1.1**steps)
         self.update()
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
-        self._cleanup()
-        self.initialization_error = None
-        self.rendering_error = None
+        self._close_viewer()
         super().closeEvent(event)
+
+    @override
+    def close(self) -> bool:
+        # Qt does not send another close event once the widget is already hidden.
+        if not self.isVisible():
+            self._close_viewer()
+        return super().close()
+
+    def _close_viewer(self) -> None:
+        if self._cleanup():
+            self.viewer_error = None
+            self.initialization_error = None
+            self.rendering_error = None
 
     def _initialize_viewer(self) -> bool:
         try:
@@ -183,23 +210,62 @@ class QtEglCadWidget(QOpenGLWidget):
         return True
 
     def _create_viewer(self) -> None:
+        assert not self._pending_viewers
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
-        viewer = Viewer(width, height)
+        self._viewer = Viewer(width, height)
         try:
             if self._model is not None:
-                viewer.display(self._model)
+                self._viewer.display(self._model)
         except BaseException:
-            del viewer
+            self._cleanup()
             raise
-        self._viewer = viewer
         self.viewer_size = (width, height)
 
-    def _cleanup(self) -> None:
+    def _report_rendering_error(self, error: Exception) -> None:
+        if self.rendering_error is None:
+            self.rendering_error = str(error) or type(error).__name__
+            self.rendering_failed.emit(self.rendering_error)
+
+    def _invalidate_viewer(self, error: Exception) -> None:
+        message = str(error) or type(error).__name__
         if self._viewer is not None:
-            with self._current_context():
-                self._viewer = None
-                self.viewer_size = None
+            self._viewer.invalidate()
+        self.viewer_error = message
+        report = self.rendering_error is None
+        if report:
+            self.rendering_error = message
+        self._clear_selection()
+        if report:
+            self.rendering_failed.emit(message)
+
+    def _cleanup(self) -> bool:
+        if self._viewer is not None:
+            self._viewer.invalidate()
+            self._pending_viewers.append(self._viewer)
+            self._viewer = None
+        self.viewer_size = None
+        self._clear_selection()
+        if not self._pending_viewers:
+            return True
+        try:
+            with self._acquire_context():
+                while self._pending_viewers:
+                    self._pending_viewers[0].close()
+                    del self._pending_viewers[0]
+        except Exception as error:  # noqa: BLE001  # Retain ownership until cleanup is safe.
+            self._invalidate_viewer(error)
+            return False
+        return True
+
+    def _context_destroyed(self) -> None:
+        self._cleanup()
+        # Native destructors quarantine resources if the owning context cannot be acquired.
+        # Never carry a viewer from a destroyed context into a replacement Qt context.
+        self._pending_viewers.clear()
+        self.viewer_error = None
+
+    def _clear_selection(self) -> None:
         had_selection = self.selected_model is not None
         self.selected_model = None
         self._pan_position = None
@@ -216,13 +282,34 @@ class QtEglCadWidget(QOpenGLWidget):
         return round(self.width() * scale), round(self.height() * scale)
 
     @contextmanager
+    def _input_operation(self) -> Generator[None]:
+        try:
+            yield
+        except Exception as error:  # noqa: BLE001  # Do not raise across a Qt input callback.
+            self._report_rendering_error(error)
+
+    @contextmanager
     def _current_context(self) -> Generator[None]:
+        try:
+            with self._acquire_context():
+                yield
+        except (ViewerInvalidError, EglContextRestoreError) as error:
+            self._invalidate_viewer(error)
+            raise
+
+    @contextmanager
+    def _acquire_context(self) -> Generator[None]:
         context = self.context()
         if context is None:
             msg = "The widget does not have an OpenGL context"
             raise RuntimeError(msg)
         previous = QOpenGLContext.currentContext()
         if previous == context:
+            # Qt's bookkeeping can still name this context after native restoration failed.
+            self.makeCurrent()
+            if QOpenGLContext.currentContext() != context or not self._has_owning_context():
+                msg = "Could not make the widget's OpenGL context current"
+                raise RuntimeError(msg)
             yield
             return
         previous_surface = previous.surface() if previous is not None else None
@@ -230,15 +317,16 @@ class QtEglCadWidget(QOpenGLWidget):
             msg = "The current OpenGL context has no surface"
             raise RuntimeError(msg)
         self.makeCurrent()
-        if QOpenGLContext.currentContext() != context:
+        if QOpenGLContext.currentContext() != context or not self._has_owning_context():
             if (
                 previous is not None
                 and previous_surface is not None
-                and QOpenGLContext.currentContext() != previous
                 and not previous.makeCurrent(previous_surface)
             ):
                 msg = "Could not restore the previous OpenGL context"
-                raise RuntimeError(msg)
+                raise EglContextRestoreError(msg)
+            if previous is None and QOpenGLContext.currentContext() == context:
+                self.doneCurrent()
             msg = "Could not make the widget's OpenGL context current"
             raise RuntimeError(msg)
         try:
@@ -251,4 +339,10 @@ class QtEglCadWidget(QOpenGLWidget):
                 and not previous.makeCurrent(previous_surface)
             ):
                 msg = "Could not restore the previous OpenGL context"
-                raise RuntimeError(msg)
+                raise EglContextRestoreError(msg)
+
+    def _has_owning_context(self) -> bool:
+        viewer = self._viewer
+        if viewer is None and self._pending_viewers:
+            viewer = self._pending_viewers[0]
+        return viewer is None or viewer._egl_owner_context_is_current()  # noqa: SLF001

@@ -1,4 +1,5 @@
 """Check model lifetime when a Qt viewer is destroyed."""
+
 from __future__ import annotations
 
 import subprocess

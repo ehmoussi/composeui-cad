@@ -54,6 +54,32 @@ libraries must also be able to find their dependencies.
 The editable build depends on the OCCT installation remaining at the recorded path. It is not
 a portable distribution. The Linux wheel workflow repairs wheels separately with `auditwheel`.
 
+## Viewer failures and recovery
+
+When replacing a model, the native viewer prepares the new shape before removing the current
+shape. If preparation fails and candidate cleanup succeeds, the current shape remains in the
+viewer. Cleanup, removal, fitting, and other native operation failures invalidate the viewer and
+raise `composeui_cad.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
+invalidate the viewer, but retain their `EglContextRestoreError` type.
+
+`Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
+display, drawing, picking, and view controls. `Viewer.invalidate()` blocks use without releasing
+resources. `Viewer.close()` releases resources and is safe to repeat; an EGL viewer requires its
+owning native context to be current for cleanup.
+
+Both Qt widgets expose `viewer_error` and clear selection when the viewer becomes invalid.
+They retain the last committed model. Call `retry_initialization()` to recreate the viewer from
+that model. For `QtEglCadWidget`, `retry_rendering()` also recreates an invalid viewer; a normal
+paint error retries rendering without recreating a valid viewer. Recovery does not roll back the
+failed native operation.
+
+If the EGL widget cannot acquire its context during cleanup, it retains the invalid native viewer.
+Retry or close attempts cleanup again before releasing it. Context destruction makes one final
+attempt; a recreated Qt context never reuses the old viewer. If the owning context is permanently
+unavailable, native resources are deliberately retained until process exit, rather than invoking
+OCCT destructors through a dead or unrelated context. This fallback can retain CPU memory and
+driver resources; it is not successful cleanup.
+
 ## Run the tests on Linux
 
 The combined test run needs both OCCT installations described above:

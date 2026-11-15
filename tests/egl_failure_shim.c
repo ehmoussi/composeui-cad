@@ -4,6 +4,20 @@
 
 static int armed;
 static int draw_queries;
+static int watching_calls;
+static int make_current_calls;
+
+void start_egl_call_watch(void)
+{
+  make_current_calls = 0;
+  watching_calls = 1;
+}
+
+int finish_egl_call_watch(void)
+{
+  watching_calls = 0;
+  return make_current_calls;
+}
 
 void inject_egl_restore_failure(void)
 {
@@ -28,6 +42,10 @@ EGLSurface eglGetCurrentSurface(EGLint which)
 
 EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context)
 {
+  if (watching_calls)
+  {
+    ++make_current_calls;
+  }
   static EGLBoolean (*real_make_current)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
   if (!real_make_current)
   {

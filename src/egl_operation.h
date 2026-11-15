@@ -13,7 +13,7 @@ public:
   using std::runtime_error::runtime_error;
 };
 
-inline std::string egl_exception_message(const std::exception_ptr &error)
+inline std::string exception_message(const std::exception_ptr &error)
 {
   try
   {
@@ -43,9 +43,9 @@ void egl_finish_operation(const std::exception_ptr &operation_error, Restore &&r
       throw;
     }
     const auto restore_error = std::current_exception();
-    throw EglContextRestoreError("EGL operation failed: " + egl_exception_message(operation_error) +
-                                 "; context restoration failed: " +
-                                 egl_exception_message(restore_error));
+    throw EglContextRestoreError("EGL operation failed: " + exception_message(operation_error) +
+                                "; context restoration failed: " +
+                                exception_message(restore_error));
   }
   if (operation_error)
   {
