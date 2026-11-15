@@ -66,3 +66,8 @@ make test
 and checks combined Python coverage. It requires `xvfb-run`, Xauth, and X11, GLX, and EGL
 support. To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`.
 This does not test native Wayland or GPU acceleration.
+
+When an EGL viewer operation cannot restore the previous native EGL context and surfaces, it
+raises `composeui_cad.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
+the message reports both failures. The operation might already have changed the viewer; the
+exception does not guarantee rollback.

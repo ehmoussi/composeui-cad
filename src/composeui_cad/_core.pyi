@@ -2,6 +2,8 @@ from typing_extensions import overload
 
 render_backend: str
 
+class EglContextRestoreError(RuntimeError): ...
+
 class Model: ...
 
 class Viewer:

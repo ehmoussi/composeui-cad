@@ -13,6 +13,7 @@ if(COMPOSEUI_CAD_USE_EGL)
 endif()
 
 nanobind_add_module(_core src/main.cpp)
+target_compile_features(_core PRIVATE cxx_std_17)
 
 if(COMPOSEUI_CAD_USE_EGL)
     target_compile_definitions(_core PRIVATE COMPOSEUI_CAD_USE_EGL)

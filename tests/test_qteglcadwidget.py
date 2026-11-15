@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -705,3 +707,62 @@ sys.exit(pytest.main([
     assert result.returncode == 0, output
     assert "GL_INVALID_ENUM" not in output, output
     assert "a Window is created without a EGL Surface" not in output, output
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+def test_native_operation_and_context_restoration_failures_are_both_reported(
+    tmp_path: Path,
+) -> None:
+    compiler = shutil.which("cc")
+    assert compiler is not None
+    shim = tmp_path / "egl_failure_shim.so"
+    source = Path(__file__).with_name("egl_failure_shim.c")
+    subprocess.run(  # noqa: S603  # Compile the fixed test shim.
+        [compiler, "-shared", "-fPIC", str(source), "-ldl", "-o", str(shim)],
+        check=True,
+        timeout=30,
+    )
+    script = """
+import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtWidgets import QApplication
+from composeui_cad import EglContextRestoreError
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+widget = QtEglCadWidget()
+widget.resize(100, 100)
+widget.show()
+app.processEvents()
+assert widget.initialization_error is None
+widget.makeCurrent()
+try:
+    ctypes.CDLL(None).inject_egl_restore_failure()
+    try:
+        widget._viewer.zoom(-1)
+    except EglContextRestoreError as error:
+        assert "Zoom factor must be positive" in str(error), str(error)
+        assert "Failed to restore the previous EGL context and surfaces" in str(error), str(error)
+    else:
+        raise AssertionError("Expected an EGL context restoration error")
+finally:
+    widget.doneCurrent()
+widget.close()
+app.processEvents()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    env = os.environ.copy()
+    env["LD_PRELOAD"] = str(shim)
+    result = subprocess.run(  # noqa: S603  # Run the native failure scenario in isolation.
+        [sys.executable, "-c", script, package_root],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
