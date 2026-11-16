@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import weakref
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from qtpy.compat import isalive
 from qtpy.QtCore import Qt, Signal
 from qtpy.QtGui import QCloseEvent, QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
@@ -14,7 +16,7 @@ from composeui_cad import EglContextRestoreError, Viewer, ViewerInvalidError
 from composeui_cad._core import render_backend
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
     from qtpy.QtWidgets import QWidget
 
@@ -22,6 +24,20 @@ if TYPE_CHECKING:
 
 
 GL_FRAMEBUFFER = 0x8D40
+
+
+def _release_context_viewers(viewers: list[Viewer]) -> None:
+    # The Qt wrappers can already be invalid while aboutToBeDestroyed is emitted.
+    # Native cleanup uses the still-live EGL context and surface, not those wrappers.
+    try:
+        for viewer in viewers:
+            viewer._close_on_context_destruction()  # noqa: SLF001
+    except Exception:  # noqa: BLE001, S110  # No live widget can report this; quarantine below.
+        pass
+    finally:
+        for viewer in viewers:
+            viewer.invalidate()
+        viewers.clear()
 
 
 class QtEglCadWidget(QOpenGLWidget):
@@ -50,6 +66,8 @@ class QtEglCadWidget(QOpenGLWidget):
         self.setFormat(surface_format)
         self._viewer: Viewer | None = None
         self._pending_viewers: list[Viewer] = []
+        self._context_viewers: list[Viewer] = []
+        self._context_cleanup: Callable[[], None] | None = None
         self.viewer_error: str | None = None
         self._model: Model | None = None
         self.selected_model: Model | None = None
@@ -98,7 +116,31 @@ class QtEglCadWidget(QOpenGLWidget):
 
     @override
     def initializeGL(self) -> None:
-        self.context().aboutToBeDestroyed.connect(self._context_destroyed)
+        context = self.context()
+        viewers: list[Viewer] = []
+        self._context_viewers = viewers
+        widget_ref = weakref.ref(self)
+
+        def release_on_context_destroyed() -> None:
+            widget = widget_ref()
+            if widget is not None and isalive(widget):
+                widget._context_destroyed()  # noqa: SLF001
+            else:
+                _release_context_viewers(viewers)
+                if widget is not None:
+                    widget._viewer = None  # noqa: SLF001
+                    widget._pending_viewers.clear()  # noqa: SLF001
+                    widget._model = None  # noqa: SLF001
+                    widget.selected_model = None
+                    widget.viewer_size = None
+                    widget._pan_position = None  # noqa: SLF001
+            if widget is not None:
+                widget._context_cleanup = None  # noqa: SLF001
+
+        # A bound QObject slot is disconnected before parent-driven destruction reaches
+        # the context. This callback owns the viewers, but only weakly references the widget.
+        self._context_cleanup = release_on_context_destroyed
+        context.aboutToBeDestroyed.connect(release_on_context_destroyed)
         self.initialization_error = None
         self.rendering_error = None
         self._initialize_viewer()
@@ -214,6 +256,7 @@ class QtEglCadWidget(QOpenGLWidget):
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
         self._viewer = Viewer(width, height)
+        self._context_viewers.append(self._viewer)
         try:
             if self._model is not None:
                 self._viewer.display(self._model)
@@ -252,6 +295,7 @@ class QtEglCadWidget(QOpenGLWidget):
             with self._acquire_context():
                 while self._pending_viewers:
                     self._pending_viewers[0].close()
+                    self._context_viewers.remove(self._pending_viewers[0])
                     del self._pending_viewers[0]
         except Exception as error:  # noqa: BLE001  # Retain ownership until cleanup is safe.
             self._invalidate_viewer(error)
@@ -263,6 +307,7 @@ class QtEglCadWidget(QOpenGLWidget):
         # Native destructors quarantine resources if the owning context cannot be acquired.
         # Never carry a viewer from a destroyed context into a replacement Qt context.
         self._pending_viewers.clear()
+        self._context_viewers.clear()
         self.viewer_error = None
 
     def _clear_selection(self) -> None:

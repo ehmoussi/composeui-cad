@@ -45,8 +45,17 @@ public:
 
   void restore()
   {
-    if (_display != EGL_NO_DISPLAY &&
-        (eglGetCurrentDisplay() != _display || eglGetCurrentContext() != _context ||
+    if (_display == EGL_NO_DISPLAY)
+    {
+      const EGLDisplay current_display = eglGetCurrentDisplay();
+      if (current_display != EGL_NO_DISPLAY &&
+          !eglMakeCurrent(current_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+      {
+        throw EglContextRestoreError("Failed to restore the previous unbound EGL context");
+      }
+      return;
+    }
+    if ((eglGetCurrentDisplay() != _display || eglGetCurrentContext() != _context ||
          eglGetCurrentSurface(EGL_DRAW) != _draw || eglGetCurrentSurface(EGL_READ) != _read) &&
         !eglMakeCurrent(_display, _draw, _read, _context))
     {
@@ -228,6 +237,8 @@ public:
         {
           _surface.create(display, context);
         }
+        _owner_draw = eglGetCurrentSurface(EGL_DRAW);
+        _owner_read = eglGetCurrentSurface(EGL_READ);
         _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
         if (!_driver->InitEglContext(display, context, nullptr))
         {
@@ -327,6 +338,29 @@ public:
     run_viewer_operation([&]() {
       ViewerResources resources(std::move(static_cast<ViewerResources &>(*this)));
     });
+  }
+
+  void close_on_context_destruction()
+  {
+#ifdef COMPOSEUI_CAD_USE_EGL
+    _valid = false;
+    if (_driver.IsNull())
+    {
+      return;
+    }
+    // Only called during Qt's aboutToBeDestroyed signal: the native context and
+    // offscreen surface still exist even if their Python wrappers are invalid.
+    run_viewer_operation([&]() {
+      if (!has_owner_context() &&
+          !eglMakeCurrent(_owner_display, _owner_draw, _owner_read, _owner_context))
+      {
+        throw std::runtime_error("Could not acquire the owning EGL context for destruction");
+      }
+      close();
+    });
+#else
+    close();
+#endif
   }
 
   void display(const Model &model)
@@ -510,6 +544,8 @@ private:
 
   EGLDisplay _owner_display = EGL_NO_DISPLAY;
   EGLContext _owner_context = EGL_NO_CONTEXT;
+  EGLSurface _owner_draw = EGL_NO_SURFACE;
+  EGLSurface _owner_read = EGL_NO_SURFACE;
 #endif
 };
 
@@ -557,6 +593,7 @@ NB_MODULE(_core, m)
 #endif
       .def_prop_ro("is_valid", &Viewer::is_valid)
       .def("_egl_owner_context_is_current", &Viewer::egl_owner_context_is_current)
+      .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
       .def("display", &Viewer::display)

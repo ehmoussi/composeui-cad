@@ -308,6 +308,227 @@ def test_previous_context_is_restored(qtbot: QtBot) -> None:
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize("restore_fails", [False, True])
+def test_native_redraw_restores_no_current_context(tmp_path: Path, restore_fails: bool) -> None:
+    env = os.environ.copy()
+    if restore_fails:
+        compiler = shutil.which("cc")
+        assert compiler is not None
+        shim = tmp_path / "egl_failure_shim.so"
+        subprocess.run(  # noqa: S603  # Compile the fixed test shim.
+            [
+                compiler,
+                "-shared",
+                "-fPIC",
+                str(Path(__file__).with_name("egl_failure_shim.c")),
+                "-ldl",
+                "-o",
+                str(shim),
+            ],
+            check=True,
+            timeout=30,
+        )
+        env["LD_PRELOAD"] = str(shim)
+    script = """
+import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtGui import QOpenGLContext
+from qtpy.QtWidgets import QApplication
+from composeui_cad import EglContextRestoreError
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+widget = QtEglCadWidget()
+widget.resize(400, 300)
+widget.show()
+app.processEvents()
+assert widget.initialization_error is None
+egl = ctypes.CDLL("libEGL.so.1")
+egl.eglGetCurrentContext.restype = ctypes.c_void_p
+egl.eglGetCurrentDisplay.restype = ctypes.c_void_p
+widget.doneCurrent()
+assert QOpenGLContext.currentContext() is None
+assert not egl.eglGetCurrentContext()
+assert not egl.eglGetCurrentDisplay()
+try:
+    if sys.argv[2] == "yes":
+        ctypes.CDLL(None).inject_egl_unbind_failure()
+        try:
+            widget._viewer.redraw()
+        except EglContextRestoreError as error:
+            assert "previous unbound EGL context" in str(error), str(error)
+        else:
+            raise AssertionError("failed unbind did not report a restoration error")
+        assert not widget._viewer.is_valid
+    else:
+        widget._viewer.redraw()
+        assert not egl.eglGetCurrentContext(), "native redraw left an EGL context current"
+        assert not egl.eglGetCurrentDisplay()
+    assert QOpenGLContext.currentContext() is None
+finally:
+    widget.close()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Isolate native context state and crash risks.
+        [sys.executable, "-c", script, package_root, "yes" if restore_fails else "no"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize("destroy", ["parent", "widget", "python"])
+@pytest.mark.parametrize("deferred_cleanup", [False, True])
+def test_destruction_releases_native_viewer(destroy: str, deferred_cleanup: bool) -> None:
+    script = """
+import gc, sys, weakref
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtWidgets import QApplication, QWidget
+from composeui_cad import check_step_path
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+parent = QWidget() if sys.argv[3] == "parent" else None
+widget = QtEglCadWidget(parent)
+widget.resize(400, 300)
+model = check_step_path(sys.argv[2])
+widget.set_model(model)
+if parent is not None:
+    parent.resize(400, 300)
+    parent.show()
+widget.show()
+app.processEvents()
+assert widget.initialization_error is None
+native = widget._viewer
+assert native is not None
+if sys.argv[4] == "yes":
+    widget.doneCurrent()
+    with patch.object(widget, "makeCurrent"):
+        widget.close()
+    assert widget.viewer_error is not None
+if sys.argv[3] == "python":
+    widget_ref = weakref.ref(widget)
+    del widget
+    gc.collect()
+    assert widget_ref() is None, "context cleanup retained the widget"
+else:
+    (parent if parent is not None else widget).deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert widget._viewer is None
+    assert not widget._pending_viewers
+    assert widget._model is None
+    assert widget.selected_model is None
+assert not native.is_valid, "destroyed widget left its native viewer valid"
+# Invalidation alone is insufficient: close without a context succeeds only after release.
+native.close()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Bound native destruction and lifetime risks.
+        [
+            sys.executable,
+            "-c",
+            script,
+            package_root,
+            str(SCREW_STEP_FILE.resolve()),
+            destroy,
+            "yes" if deferred_cleanup else "no",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+def test_parent_destruction_with_unavailable_context_is_safe(tmp_path: Path) -> None:
+    compiler = shutil.which("cc")
+    assert compiler is not None
+    shim = tmp_path / "egl_failure_shim.so"
+    subprocess.run(  # noqa: S603  # Compile the fixed test shim.
+        [
+            compiler,
+            "-shared",
+            "-fPIC",
+            str(Path(__file__).with_name("egl_failure_shim.c")),
+            "-ldl",
+            "-o",
+            str(shim),
+        ],
+        check=True,
+        timeout=30,
+    )
+    script = """
+import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtWidgets import QApplication, QWidget
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+parent = QWidget()
+widget = QtEglCadWidget(parent)
+parent.resize(400, 300)
+widget.resize(400, 300)
+parent.show()
+app.processEvents()
+native = widget._viewer
+assert native is not None
+context = widget.context()
+# Fail only cleanup's acquisition, after Qt's own framebuffer teardown has finished.
+cleanup = widget._context_cleanup
+context.aboutToBeDestroyed.disconnect(cleanup)
+context.aboutToBeDestroyed.connect(lambda: ctypes.CDLL(None).inject_egl_bind_failure())
+context.aboutToBeDestroyed.connect(cleanup)
+parent.deleteLater()
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+assert widget._viewer is None
+assert not widget._pending_viewers
+assert not native.is_valid
+try:
+    native.close()
+except RuntimeError as error:
+    assert "owning EGL context" in str(error), str(error)
+else:
+    raise AssertionError("cleanup ran despite failed context acquisition")
+del native
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    env = os.environ.copy()
+    env["LD_PRELOAD"] = str(shim)
+    result = subprocess.run(  # noqa: S603  # Isolate native quarantine and crash risks.
+        [sys.executable, "-c", script, package_root],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "Traceback" not in output, output
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
 def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
     widget = QtEglCadWidget()
     qtbot.add_widget(widget)
@@ -982,7 +1203,7 @@ with patch.object(widget, "makeCurrent"):
     widget.close()
 assert widget.viewer_error is not None
 assert len(widget._pending_viewers) == 1
-old.aboutToBeDestroyed.disconnect(widget._context_destroyed)
+old.aboutToBeDestroyed.disconnect(widget._context_cleanup)
 destroyed = []
 shim = ctypes.CDLL(None)
 

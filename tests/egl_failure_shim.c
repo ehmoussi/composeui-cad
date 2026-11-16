@@ -6,6 +6,8 @@ static int armed;
 static int draw_queries;
 static int watching_calls;
 static int make_current_calls;
+static int fail_unbind;
+static int fail_bind;
 
 void start_egl_call_watch(void)
 {
@@ -23,6 +25,16 @@ void inject_egl_restore_failure(void)
 {
   armed = 1;
   draw_queries = 0;
+}
+
+void inject_egl_unbind_failure(void)
+{
+  fail_unbind = 1;
+}
+
+void inject_egl_bind_failure(void)
+{
+  fail_bind = 1;
 }
 
 EGLSurface eglGetCurrentSurface(EGLint which)
@@ -55,6 +67,16 @@ EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface read, 
   if (armed && draw_queries >= 2)
   {
     armed = 0;
+    return EGL_FALSE;
+  }
+  if (fail_unbind && context == EGL_NO_CONTEXT)
+  {
+    fail_unbind = 0;
+    return EGL_FALSE;
+  }
+  if (fail_bind && context != EGL_NO_CONTEXT)
+  {
+    fail_bind = 0;
     return EGL_FALSE;
   }
   return real_make_current(display, draw, read, context);

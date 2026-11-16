@@ -73,6 +73,8 @@ that model. For `QtEglCadWidget`, `retry_rendering()` also recreates an invalid 
 paint error retries rendering without recreating a valid viewer. Recovery does not roll back the
 failed native operation.
 
+Deleting an EGL widget, directly or through its parent, also attempts to release its viewer
+before the native context is destroyed. This cleanup does not require a live Python widget wrapper.
 If the EGL widget cannot acquire its context during cleanup, it retains the invalid native viewer.
 Retry or close attempts cleanup again before releasing it. Context destruction makes one final
 attempt; a recreated Qt context never reuses the old viewer. If the owning context is permanently
@@ -93,7 +95,8 @@ and checks combined Python coverage. It requires `xvfb-run`, Xauth, and X11, GLX
 support. To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`.
 This does not test native Wayland or GPU acceleration.
 
-When an EGL viewer operation cannot restore the previous native EGL context and surfaces, it
-raises `composeui_cad.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
+EGL viewer operations restore the previous native context and surfaces, including an initially
+unbound context. If restoration fails, the operation raises
+`composeui_cad.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
 the message reports both failures. The operation might already have changed the viewer; the
 exception does not guarantee rollback.
