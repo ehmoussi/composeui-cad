@@ -491,7 +491,7 @@ private:
   EGLSurface _owner_read = EGL_NO_SURFACE;
 };
 
-Model check_step_path(const std::string &path)
+Model read_step(const std::string &path)
 {
   STEPControl_Reader reader;
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
@@ -544,7 +544,7 @@ NB_MODULE(_core, m)
       .def("resize", &Viewer::resize);
 
   m.def("_egl_context_is_current", &egl_context_is_current);
-  m.def("check_step_path", &check_step_path, R"pbdoc(
-      Read and check a STEP file.
+  m.def("read_step", &read_step, R"pbdoc(
+      Read a STEP file.
   )pbdoc");
 }

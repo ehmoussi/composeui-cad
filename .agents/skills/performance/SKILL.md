@@ -40,7 +40,7 @@ For each piece of code, ask how many times it runs and on how much data.
 ### The GIL and threads
 
 - **Keep the Qt thread free.** Loading a large STEP file on it blocks the window.
-- **A Python thread helps only if the native code releases the GIL.** `check_step_path` holds it
+- **A Python thread helps only if the native code releases the GIL.** `read_step` holds it
   today, so a loading thread still blocks the interface. Before you release it, check that the code
   touches no Python object and that OCCT supports the concurrent use.
 - **OpenGL work stays on the thread of its context.** Load the `state-machines` skill before you

@@ -16,13 +16,13 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
 
 def run():
-    model = check_step_path(sys.argv[1])
+    model = read_step(sys.argv[1])
     widget = QtCadWidget()
     widget.resize(800, 600)
     widget.set_model(model)
@@ -32,7 +32,7 @@ def run():
     assert QTest.qWaitForWindowExposed(widget, 5000)
 
     try:
-        widget.set_model(check_step_path(sys.argv[2]))
+        widget.set_model(read_step(sys.argv[2]))
     except ValueError:
         pass
     else:

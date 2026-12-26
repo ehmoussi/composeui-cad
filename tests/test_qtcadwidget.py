@@ -13,7 +13,7 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
 from qtpy.QtGui import QMouseEvent, QOffscreenSurface, QOpenGLContext, QWheelEvent
 
 import composeui_cad
-from composeui_cad import ViewerInvalidError, check_step_path
+from composeui_cad import ViewerInvalidError, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ window.close()
 
 
 def test_model_can_be_selected_after_close_and_reopen(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
 
     widget = QtCadWidget()
     qtbot.add_widget(widget)
@@ -211,7 +211,7 @@ def _drawn_model(widget: QtCadWidget) -> tuple[QImage, QRect]:
 
 
 def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -246,7 +246,7 @@ def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
 def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     before = widget.grabFramebuffer()
@@ -263,7 +263,7 @@ def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
 
 
 def test_selection_reports_changes_only(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -283,8 +283,8 @@ def test_selection_reports_changes_only(qtbot: QtBot) -> None:
 
 
 def test_replacing_selected_model_updates_selection(qtbot: QtBot) -> None:
-    first = check_step_path(SCREW_STEP_FILE)
-    replacement = check_step_path(LINKRODS_STEP_FILE)
+    first = read_step(SCREW_STEP_FILE)
+    replacement = read_step(LINKRODS_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -306,7 +306,7 @@ def test_replacing_selected_model_updates_selection(qtbot: QtBot) -> None:
 
 
 def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -351,7 +351,7 @@ def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None
 
 
 def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -377,7 +377,7 @@ def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> 
 
 
 def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -446,7 +446,7 @@ def test_view_controls_follow_the_pointer(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     scale = widget.devicePixelRatioF()
@@ -478,7 +478,7 @@ def test_zero_sized_widget_does_not_render(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -502,7 +502,7 @@ def test_fit_all_restores_view_after_zoom(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     original = widget.grabFramebuffer()
@@ -544,7 +544,7 @@ def test_existing_current_context_remains_current(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -563,7 +563,7 @@ def test_previous_context_is_restored(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -682,14 +682,14 @@ sys.meta_path[:] = [
 ]
 from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import QApplication, QWidget
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
 parent = QWidget() if sys.argv[3] == "parent" else None
 widget = QtCadWidget(parent)
 widget.resize(400, 300)
-model = check_step_path(sys.argv[2])
+model = read_step(sys.argv[2])
 widget.set_model(model)
 if parent is not None:
     parent.resize(400, 300)
@@ -815,7 +815,7 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    original = check_step_path(SCREW_STEP_FILE)
+    original = read_step(SCREW_STEP_FILE)
     widget.set_model(original)
     with qtbot.wait_exposed(widget):
         widget.show()
@@ -839,7 +839,7 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
             patch.object(other, "makeCurrent", return_value=False),
             pytest.raises(RuntimeError, match="Could not restore the previous OpenGL context"),
         ):
-            widget.set_model(check_step_path(LINKRODS_STEP_FILE))
+            widget.set_model(read_step(LINKRODS_STEP_FILE))
         assert widget.viewer_error is not None
         assert not native.is_valid
         assert widget.selected_model is None
@@ -856,7 +856,7 @@ def test_failed_acquisition_reports_failure_to_restore_previous_context(qtbot: Q
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -885,7 +885,7 @@ def test_current_context_without_surface_is_rejected(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -913,7 +913,7 @@ def test_context_acquisition_failure_rejects_operation(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -938,13 +938,13 @@ sys.meta_path[:] = [
 ]
 from qtpy.QtGui import QOffscreenSurface, QOpenGLContext
 from qtpy.QtWidgets import QApplication
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
 widget = QtCadWidget()
 widget.resize(400, 300)
-widget.set_model(check_step_path(sys.argv[2]))
+widget.set_model(read_step(sys.argv[2]))
 widget.show()
 app.processEvents()
 widget.makeCurrent()
@@ -1024,7 +1024,7 @@ def test_missing_context_rejects_operation(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -1040,7 +1040,7 @@ def test_missing_context_rejects_operation(qtbot: QtBot) -> None:
 def test_initialization_failure_reports_once_and_can_retry(
     qtbot: QtBot, failure_stage: str
 ) -> None:
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -1091,8 +1091,8 @@ def test_initialization_failure_reports_once_and_can_retry(
 
 
 def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
-    original = check_step_path(SCREW_STEP_FILE)
-    replacement = check_step_path(LINKRODS_STEP_FILE)
+    original = read_step(SCREW_STEP_FILE)
+    replacement = read_step(LINKRODS_STEP_FILE)
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
@@ -1125,7 +1125,7 @@ def test_render_failure_is_reported_once_and_can_retry(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
@@ -1164,7 +1164,7 @@ def test_view_controls_change_rendered_image(qtbot: QtBot, control: str) -> None
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(check_step_path(SCREW_STEP_FILE))
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     before = widget.grabFramebuffer()
@@ -1230,7 +1230,7 @@ sys.meta_path[:] = [
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication, QWidget
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
@@ -1241,7 +1241,7 @@ first.resize(800, 600)
 second.resize(800, 600)
 widget = QtCadWidget(first)
 widget.resize(800, 600)
-model = check_step_path(sys.argv[2])
+model = read_step(sys.argv[2])
 widget.set_model(model)
 selections = []
 widget.selection_changed.connect(selections.append)
@@ -1297,7 +1297,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
@@ -1319,7 +1319,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
         assert selections == [None]
         assert len(errors) == 1
         with pytest.raises(ViewerInvalidError):
-            widget.set_model(check_step_path(LINKRODS_STEP_FILE))
+            widget.set_model(read_step(LINKRODS_STEP_FILE))
         widget.retry_rendering()
         widget.close()
         assert len(errors) == 1
@@ -1343,7 +1343,7 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    model = check_step_path(SCREW_STEP_FILE)
+    model = read_step(SCREW_STEP_FILE)
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
@@ -1449,7 +1449,7 @@ sys.meta_path[:] = [
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication, QWidget
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
@@ -1459,7 +1459,7 @@ first.resize(800, 600)
 second.resize(800, 600)
 widget = QtCadWidget(first)
 widget.resize(800, 600)
-model = check_step_path(sys.argv[2])
+model = read_step(sys.argv[2])
 widget.set_model(model)
 first.show()
 widget.show()

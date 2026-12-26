@@ -54,7 +54,7 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/wheel-test/bin/python" "$RUNNER_TEMP"/repaired/*.whl
           cd "$RUNNER_TEMP"
           env -u LD_LIBRARY_PATH -u PYTHONPATH "$RUNNER_TEMP/wheel-test/bin/python" -I -c \
-            'import sys; from composeui_cad import Model, check_step_path; assert isinstance(check_step_path(sys.argv[1]), Model)' \
+            'import sys; from composeui_cad import Model, read_step; assert isinstance(read_step(sys.argv[1]), Model)' \
             "$GITHUB_WORKSPACE/tests/data/step/screw.step"
 
       - name: Run tests

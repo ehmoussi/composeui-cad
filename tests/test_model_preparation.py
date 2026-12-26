@@ -50,7 +50,7 @@ if list((Path(sys.argv[1]) / "composeui_cad").glob("_core*.so")):
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
-from composeui_cad import ViewerInvalidError, check_step_path
+from composeui_cad import ViewerInvalidError, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
@@ -70,8 +70,8 @@ def rendered_image(widget):
 
 widget = QtCadWidget()
 widget.resize(800, 600)
-original = check_step_path(sys.argv[2])
-replacement = check_step_path(sys.argv[3])
+original = read_step(sys.argv[2])
+replacement = read_step(sys.argv[3])
 widget.set_model(original)
 changes = []
 widget.selection_changed.connect(changes.append)

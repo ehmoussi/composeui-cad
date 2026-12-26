@@ -9,7 +9,7 @@ from pathlib import Path
 from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import QApplication
 
-from composeui_cad import check_step_path
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
@@ -22,8 +22,8 @@ widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
 widget.selection_changed.connect(lambda selected_model: print("Selected model:", selected_model))  # noqa: T201
 widget.show()
-screw_model = check_step_path(STEP_FILES / "screw.step")
-linkrods_model = check_step_path(STEP_FILES / "linkrods.step")
+screw_model = read_step(STEP_FILES / "screw.step")
+linkrods_model = read_step(STEP_FILES / "linkrods.step")
 widget.set_model(screw_model)
 
 print("Qt platform:", app.platformName())  # noqa: T201
