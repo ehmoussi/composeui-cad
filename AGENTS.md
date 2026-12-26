@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt prototypes can load and
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and
 display STEP files and select a whole object. ComposeUI integration and the web widget are
 not implemented yet.
 

@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parents[1]
 
 app = QApplication(sys.argv)
 widget = QtEglCadWidget()
-widget.setWindowTitle("Experimental Wayland CAD viewer")
+widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
 widget.selection_changed.connect(lambda model: print("Selected model:", model))  # noqa: T201
 

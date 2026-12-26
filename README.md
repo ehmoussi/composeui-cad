@@ -62,7 +62,7 @@ Qt provides no EGL context, or no OpenGL context at all, `QtEglCadWidget` emits
 `initialization_failed` and keeps the message in `initialization_error`. On X11, the message names
 the variable to set. A retry cannot fix this error: restart the application with the variable set.
 
-The `QtEglCadWidget` widget in this example is experimental. The tests run it on X11 and on native
+This example uses the `QtEglCadWidget` widget. The automated tests run it on X11 and on native
 Wayland, with software OpenGL only.
 
 The editable extension records the local OCCT library directory, so the example does not

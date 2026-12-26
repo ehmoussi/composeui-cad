@@ -1,4 +1,4 @@
-"""Experimental Qt OpenGL widget for the EGL viewer."""
+"""Qt OpenGL widget for the EGL viewer."""
 
 from __future__ import annotations
 
