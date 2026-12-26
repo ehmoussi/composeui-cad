@@ -33,9 +33,10 @@ code before the fix, for the intended reason.
 - **Native behavior:** the Python API. Check return values, types, errors, and edge cases with
   expected results that do not come from the code under test.
 - **Qt platform or OpenGL integration:** a child process for each case. Qt reads
-  `QT_QPA_PLATFORM` and `QT_XCB_GL_INTEGRATION` once, when the application starts. Set them
-  explicitly: a child process inherits `xcb` and `xcb_egl` from the X11 suite, and `wayland` from
-  the Wayland suite. That suite has no `DISPLAY`: skip a case that needs X11.
+  `QT_QPA_PLATFORM` when the application starts, and `QT_XCB_GL_INTEGRATION` when it first needs
+  OpenGL. Set or remove them explicitly: a child process inherits `xcb` or `wayland` from its
+  suite, and `xcb_egl` from the widget module that the test imports. The Wayland suite has
+  no `DISPLAY`: skip a case that needs X11.
 - **Native failure:** a small `LD_PRELOAD` shim that makes one real call fail, such as
   `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`.
 - **Crash, deadlock, or destruction order:** a child process with a timeout. Assert on its return

@@ -42,11 +42,12 @@ def _select_model(qtbot: QtBot, widget: QtCadWidget, model: Model) -> QPoint:
 @pytest.mark.parametrize(
     ("platform", "integration", "problem"),
     [
-        ("xcb", "xcb_egl", ""),
+        # The widget module selects EGL when the application does not choose.
+        ("xcb", "", ""),
         ("xcb", "xcb_glx", "did not provide one"),
         ("xcb", "none", "could not create an OpenGL context"),
         # Qt recreates the context while it shows this widget.
-        ("offscreen", "xcb_egl", "did not provide one"),
+        ("offscreen", "", "did not provide one"),
     ],
 )
 def test_unusable_context_is_reported_once_per_attempt(
@@ -60,7 +61,9 @@ sys.meta_path[:] = [
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
 platform, integration, problem = sys.argv[2:]
-os.environ["QT_XCB_GL_INTEGRATION"] = integration
+os.environ.pop("QT_XCB_GL_INTEGRATION", None)
+if integration:
+    os.environ["QT_XCB_GL_INTEGRATION"] = integration
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad.qtcadwidget import QtCadWidget
@@ -83,11 +86,13 @@ paint()
 if not problem:
     assert errors == [], errors
     assert widget.initialization_error is None
+    assert widget._viewer is not None
 else:
     assert len(errors) == 1, errors
     message = errors[0]
     assert f"Qt's {platform} platform {problem}" in message, message
-    assert ("QT_XCB_GL_INTEGRATION=xcb_egl" in message) is (platform == "xcb"), message
+    named = f"QT_XCB_GL_INTEGRATION is {integration!r}"
+    assert (named in message) is (platform == "xcb"), message
     assert widget.initialization_error == message
     widget.retry_initialization()
     paint()
@@ -104,6 +109,62 @@ widget.close()
     result = subprocess.run(  # noqa: S603  # Qt selects its integration once per process.
         [sys.executable, "-c", script, package_root, platform, integration, problem],
         env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(
+    os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Checks Qt's xcb platform"
+)
+@pytest.mark.parametrize("imported", ["before_application", "after_application", "too_late"])
+def test_widget_module_must_be_imported_before_other_opengl_widgets(imported: str) -> None:
+    script = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+imported = sys.argv[2]
+# An empty value must not disable the selection.
+os.environ["QT_XCB_GL_INTEGRATION"] = ""
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication, QMainWindow
+if imported == "before_application":
+    import composeui_cad.qtcadwidget
+
+app = QApplication([])
+if imported == "after_application":
+    import composeui_cad.qtcadwidget
+window = QMainWindow()
+window.resize(400, 300)
+QOpenGLWidget(window).hide()
+window.show()
+assert QTest.qWaitForWindowExposed(window, 5000)
+
+from composeui_cad.qtcadwidget import QtCadWidget
+widget = QtCadWidget()
+window.setCentralWidget(widget)
+app.processEvents()
+widget.grabFramebuffer()
+error = widget.initialization_error
+if imported == "too_late":
+    assert error is not None
+    assert "did not provide one. Import composeui_cad.qtcadwidget before" in error, error
+else:
+    assert error is None, error
+    assert widget._viewer is not None
+window.close()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Qt selects its integration once per process.
+        [sys.executable, "-c", script, package_root, imported],
+        env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
         capture_output=True,
         text=True,
         timeout=30,

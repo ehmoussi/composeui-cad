@@ -42,22 +42,25 @@ The native extension uses the OCCT installation in `vendors/occt-egl-install`. I
 uv sync --group dev
 ```
 
-The viewer needs an EGL context from Qt. On Wayland, run:
+Then run the example, on Wayland or on X11:
 
 ```bash
 uv run python -m examples.qt_window
 ```
 
-On X11, Qt uses GLX by default. Select Qt's EGL integration with an environment variable:
+The viewer needs an EGL context from Qt. On X11, Qt uses GLX by default. Importing
+`composeui_cad.qtcadwidget` selects EGL: it sets the environment variable `QT_XCB_GL_INTEGRATION` to
+`xcb_egl`, unless the variable already has a value. This choice also applies to the other OpenGL
+widgets of the application and to the programs that it starts. It has no effect on Wayland.
 
-```bash
-QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_window
-```
+Qt reads this variable once, when the application creates its first OpenGL, Qt Quick, or video
+widget. Import `composeui_cad.qtcadwidget` before that. An import at the start of the program is
+enough.
 
-An application can also set this variable in `os.environ` before it creates `QApplication`. If
-Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
-`initialization_failed` and keeps the message in `initialization_error`. On X11, the message names
-the variable to set. A retry cannot fix this error: restart the application with the variable set.
+If Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
+`initialization_failed` and keeps the message in `initialization_error`. A retry cannot fix this
+error: correct the cause, then restart the application. On X11, the message says what to check. To
+see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
 
 This example uses the `QtCadWidget` widget. The automated tests run the widget on X11 and on native
 Wayland, with software OpenGL only.

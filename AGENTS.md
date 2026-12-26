@@ -25,8 +25,7 @@ make check_fix            # ruff check --fix
 make lint                 # format and fix lint
 make check                # check formatting, lint, and types without modifying files
 uv run ruff check         # lint without modifying files
-uv run python -m examples.qt_window  # example on Wayland
-QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_window  # example on X11
+uv run python -m examples.qt_window  # Qt example, on Wayland or X11
 ```
 
 `make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
@@ -91,7 +90,8 @@ dependency artifacts, not sources to edit for a feature.
 ## Architecture rules
 
 - **The viewer uses EGL only,** on Wayland and on X11. OCCT chooses GLX or EGL when it is compiled,
-  so link the extension to an OCCT build with `USE_XLIB=OFF`.
+  so link the extension to an OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py`
+  makes Qt use EGL. Qt reads this choice when it first needs OpenGL, so keep it at import.
 - **The native code does not depend on Qt or ComposeUI.** `src/main.cpp` works with the current
   EGL context. A message that names a Qt setting belongs in the widget.
 - **`import composeui_cad` does not import Qt.** Qt is the optional `qt` extra: only the widget

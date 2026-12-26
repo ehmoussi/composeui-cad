@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import weakref
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -33,6 +34,12 @@ if TYPE_CHECKING:
 
 GL_FRAMEBUFFER = 0x8D40
 
+# Qt's xcb platform uses GLX by default, but the viewer needs EGL. Qt reads this variable when it
+# first needs OpenGL, not when the application starts, so this import can still select EGL.
+# Qt treats an empty value as unset.
+if not os.environ.get("QT_XCB_GL_INTEGRATION"):
+    os.environ["QT_XCB_GL_INTEGRATION"] = "xcb_egl"
+
 
 def _release_context_viewers(viewers: list[Viewer]) -> None:
     # The Qt wrappers can already be invalid while aboutToBeDestroyed is emitted.
@@ -51,8 +58,10 @@ def _release_context_viewers(viewers: list[Viewer]) -> None:
 class QtCadWidget(QOpenGLWidget):
     """Display a model with an OCCT viewer.
 
-    Qt must provide an EGL context. On X11, set the ``QT_XCB_GL_INTEGRATION`` environment
-    variable to ``xcb_egl`` before creating ``QApplication``. Otherwise, initialization fails.
+    Qt must provide an EGL context. On X11, importing this module selects EGL for the whole
+    application, unless ``QT_XCB_GL_INTEGRATION`` already has a value. Import it before the
+    application creates its first OpenGL, Qt Quick, or video widget. Otherwise, Qt keeps GLX and
+    initialization fails.
 
     ``initialization_failed`` emits an error message when the viewer cannot start.
     ``initialization_error`` retains that message until a retry, a close, or a success.
@@ -295,10 +304,17 @@ class QtCadWidget(QOpenGLWidget):
         platform = QApplication.platformName()
         message = f"QtCadWidget requires an EGL context, but Qt's {platform} platform {problem}"
         if platform == "xcb":
-            message += (
-                ". Set the environment variable QT_XCB_GL_INTEGRATION=xcb_egl "
-                "before creating QApplication"
-            )
+            integration = os.environ.get("QT_XCB_GL_INTEGRATION")
+            if integration == "xcb_egl":
+                message += (
+                    ". Import composeui_cad.qtcadwidget before the first OpenGL, Qt Quick, or "
+                    "video widget. If it is already imported first, Qt could not start EGL on "
+                    "this display"
+                )
+            else:
+                message += (
+                    f". QT_XCB_GL_INTEGRATION is {integration!r}: remove it or set it to 'xcb_egl'"
+                )
         return message
 
     def _report_rendering_error(self, error: Exception) -> None:

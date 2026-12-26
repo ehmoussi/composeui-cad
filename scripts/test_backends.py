@@ -184,8 +184,9 @@ def main() -> None:
             "PYTHONPATH": str(package_root),
             "QT_QPA_PLATFORM": "xcb",
         }
+        # The widget module must select EGL by itself.
         env.pop("QT_XCB_GL_INTEGRATION", None)
-        run_tests(["tests"], pytest_args, {**env, "QT_XCB_GL_INTEGRATION": "xcb_egl"})
+        run_tests(["tests"], pytest_args, env)
         with wayland_compositor(weston) as compositor:
             wayland_env = {**env, **compositor, "QT_QPA_PLATFORM": "wayland"}
             # Without DISPLAY, nothing can fall back to X11.
