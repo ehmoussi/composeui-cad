@@ -17,6 +17,7 @@ target_compile_features(_core PRIVATE cxx_std_17)
 target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(_core PRIVATE
     TKernel
+    TKBRep
     # step
     TKXSBase
     TKDESTEP

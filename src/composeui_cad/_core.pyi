@@ -1,6 +1,13 @@
+from typing import Literal
+
 class EglContextRestoreError(RuntimeError): ...
 class ViewerInvalidError(RuntimeError): ...
-class Model: ...
+
+class Model:
+    @property
+    def missing_shapes(
+        self,
+    ) -> dict[Literal["boundary", "edge", "face", "solid", "surface"], int]: ...
 
 class Viewer:
     @property

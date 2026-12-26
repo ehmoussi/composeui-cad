@@ -1,12 +1,37 @@
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
 
 #include "egl_operation.h"
 
+#include <map>
+#include <set>
 #include <string>
+#include <utility>
 
+#include <Interface_EntityIterator.hxx>
+#include <Interface_Graph.hxx>
+#include <Interface_InterfaceModel.hxx>
 #include <STEPControl_Reader.hxx>
+#include <StepRepr_RepresentationItem.hxx>
+#include <StepShape_ConnectedFaceSet.hxx>
+#include <StepShape_EdgeCurve.hxx>
+#include <StepShape_EdgeLoop.hxx>
+#include <StepShape_Face.hxx>
+#include <StepShape_FaceBasedSurfaceModel.hxx>
+#include <StepShape_FaceBound.hxx>
+#include <StepShape_Loop.hxx>
+#include <StepShape_OrientedEdge.hxx>
+#include <StepShape_ShapeRepresentation.hxx>
+#include <StepShape_ShellBasedSurfaceModel.hxx>
+#include <StepShape_SolidModel.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TransferBRep.hxx>
+#include <Transfer_Binder.hxx>
+#include <Transfer_TransientProcess.hxx>
+#include <XSControl_TransferReader.hxx>
+#include <XSControl_WorkSession.hxx>
 
 #include <Aspect_DisplayConnection.hxx>
 #include <OpenGl_GraphicDriver.hxx>
@@ -162,17 +187,28 @@ auto run_viewer_operation(Operation &&operation) -> decltype(operation())
   return egl_run_operation(std::forward<Operation>(operation), [&guard]() { guard.restore(); });
 }
 
+// The number of missing shapes of each type. A type without a missing shape has no entry.
+using MissingShapes = std::map<std::string, int>;
+
 class Model
 {
 public:
-  explicit Model(const TopoDS_Shape &shape) : _shape(shape) {}
+  Model(const TopoDS_Shape &shape, MissingShapes missing_shapes)
+      : _shape(shape), _missing_shapes(std::move(missing_shapes))
+  {
+  }
   const TopoDS_Shape &shape() const
   {
     return _shape;
   }
+  const MissingShapes &missing_shapes() const
+  {
+    return _missing_shapes;
+  }
 
 private:
   TopoDS_Shape _shape;
+  MissingShapes _missing_shapes;
 };
 
 class ViewerInvalidError : public std::runtime_error
@@ -491,6 +527,160 @@ private:
   EGLSurface _owner_read = EGL_NO_SURFACE;
 };
 
+bool has_displayable_shape(const TopoDS_Shape &shape)
+{
+  // A tessellated face can have no edge and no vertex, so test each type.
+  return !shape.IsNull() && (TopExp_Explorer(shape, TopAbs_FACE).More() ||
+                             TopExp_Explorer(shape, TopAbs_EDGE).More() ||
+                             TopExp_Explorer(shape, TopAbs_VERTEX).More());
+}
+
+// Tell whether the file defines the whole boundary. An edge that exists but has no curve is a missing
+// edge, and is not checked here.
+bool is_boundary_complete(const Handle(StepShape_FaceBound) & boundary)
+{
+  if (boundary.IsNull() || boundary->Bound().IsNull())
+  {
+    return false;
+  }
+  const Handle(StepShape_EdgeLoop) loop = Handle(StepShape_EdgeLoop)::DownCast(boundary->Bound());
+  if (loop.IsNull())
+  {
+    return true; // A vertex loop or a polygon.
+  }
+  if (loop->EdgeList().IsNull() || loop->NbEdgeList() == 0)
+  {
+    return false;
+  }
+  for (int index = 1; index <= loop->NbEdgeList(); ++index)
+  {
+    const Handle(StepShape_OrientedEdge) edge = loop->EdgeListValue(index);
+    if (edge.IsNull() || edge->EdgeElement().IsNull())
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+// OCCT keeps a face without its boundary and gives it the limits of its surface.
+int count_missing_boundaries(const Handle(StepShape_Face) & face)
+{
+  if (face->Bounds().IsNull() || face->NbBounds() == 0)
+  {
+    return 1;
+  }
+  int count = 0;
+  for (int index = 1; index <= face->NbBounds(); ++index)
+  {
+    count += is_boundary_complete(face->BoundsValue(index)) ? 0 : 1;
+  }
+  return count;
+}
+
+// A shell can refer to a face that the file does not define.
+int count_undefined_faces(const Handle(StepShape_ConnectedFaceSet) & shell)
+{
+  if (shell->CfsFaces().IsNull())
+  {
+    return 0;
+  }
+  int count = 0;
+  for (int index = 1; index <= shell->NbCfsFaces(); ++index)
+  {
+    count += shell->CfsFacesValue(index).IsNull() ? 1 : 0;
+  }
+  return count;
+}
+
+// OCCT's own messages do not say reliably what is lost: it reports a lost solid as a warning.
+// Compare the STEP entities with their results instead.
+MissingShapes find_missing_shapes(const STEPControl_Reader &reader)
+{
+  const Handle(XSControl_WorkSession) session = reader.WS();
+  const Handle(Interface_InterfaceModel) entities = session->Model();
+  const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
+
+  MissingShapes missing;
+  // Two representations can share a solid or a surface.
+  std::set<const Standard_Transient *> missing_solids;
+  std::set<const Standard_Transient *> missing_surfaces;
+  for (int index = 1; index <= entities->NbEntities(); ++index)
+  {
+    const Handle(Standard_Transient) entity = entities->Value(index);
+    const Handle(StepShape_Face) face = Handle(StepShape_Face)::DownCast(entity);
+    if (!face.IsNull() || entity->IsKind(STANDARD_TYPE(StepShape_EdgeCurve)))
+    {
+      // OCCT skips on purpose the entities that no part uses, such as construction planes. These
+      // have no binder. The faces and edges of a solid get one when their conversion fails.
+      if (process->Find(entity).IsNull())
+      {
+        continue;
+      }
+      if (TransferBRep::ShapeResult(process, entity).IsNull())
+      {
+        ++missing[face.IsNull() ? "edge" : "face"];
+      }
+      else if (!face.IsNull())
+      {
+        const int missing_boundaries = count_missing_boundaries(face);
+        if (missing_boundaries > 0)
+        {
+          missing["boundary"] += missing_boundaries;
+        }
+      }
+      continue;
+    }
+    const Handle(StepShape_ConnectedFaceSet) shell =
+        Handle(StepShape_ConnectedFaceSet)::DownCast(entity);
+    if (!shell.IsNull())
+    {
+      // Without a result, the shell is unused or its whole solid or surface is missing.
+      const int undefined_faces =
+          TransferBRep::ShapeResult(process, shell).IsNull() ? 0 : count_undefined_faces(shell);
+      if (undefined_faces > 0)
+      {
+        missing["face"] += undefined_faces;
+      }
+      continue;
+    }
+    // A lost solid or surface can have no binder, so look for those of the representations in use.
+    const Handle(StepShape_ShapeRepresentation) representation =
+        Handle(StepShape_ShapeRepresentation)::DownCast(entity);
+    if (representation.IsNull() || representation->Items().IsNull() ||
+        session->Graph().Sharings(representation).NbEntities() == 0)
+    {
+      continue;
+    }
+    for (int item_index = 1; item_index <= representation->NbItems(); ++item_index)
+    {
+      const Handle(StepRepr_RepresentationItem) item = representation->ItemsValue(item_index);
+      if (item.IsNull() || !TransferBRep::ShapeResult(process, item).IsNull())
+      {
+        continue;
+      }
+      if (item->IsKind(STANDARD_TYPE(StepShape_SolidModel)))
+      {
+        missing_solids.insert(item.get());
+      }
+      else if (item->IsKind(STANDARD_TYPE(StepShape_ShellBasedSurfaceModel)) ||
+               item->IsKind(STANDARD_TYPE(StepShape_FaceBasedSurfaceModel)))
+      {
+        missing_surfaces.insert(item.get());
+      }
+    }
+  }
+  if (!missing_solids.empty())
+  {
+    missing["solid"] = static_cast<int>(missing_solids.size());
+  }
+  if (!missing_surfaces.empty())
+  {
+    missing["surface"] = static_cast<int>(missing_surfaces.size());
+  }
+  return missing;
+}
+
 Model read_step(const std::string &path)
 {
   STEPControl_Reader reader;
@@ -505,12 +695,12 @@ Model read_step(const std::string &path)
     throw nb::value_error(message.c_str());
   }
   const TopoDS_Shape shape = reader.OneShape();
-  if (shape.IsNull())
+  if (!has_displayable_shape(shape))
   {
-    const std::string message = "The STEP file produced an empty shape: " + path;
+    const std::string message = "The STEP file produced nothing to display: " + path;
     throw nb::value_error(message.c_str());
   }
-  return Model(shape);
+  return Model(shape, find_missing_shapes(reader));
 }
 
 bool egl_context_is_current()
@@ -524,7 +714,11 @@ NB_MODULE(_core, m)
   nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
   nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
-  nb::class_<Model>(m, "Model");
+  nb::class_<Model>(m, "Model").def_prop_ro(
+      "missing_shapes", &Model::missing_shapes, R"pbdoc(
+      The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
+      ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
+  )pbdoc");
 
   nb::class_<Viewer>(m, "Viewer")
       .def(nb::init<int, int>())

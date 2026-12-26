@@ -78,6 +78,37 @@ a portable distribution. The Linux wheel workflow builds the wheel and repairs i
 dispatch libraries `libEGL.so.1`, `libOpenGL.so.0`, and `libGLdispatch.so.0`. The system must
 provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`.
 
+## Load a STEP file
+
+`read_step` returns the shapes of a STEP file as one model. It raises `ValueError` if the file
+cannot be read or if it gives nothing to display.
+
+OCCT can convert some shapes and fail on others, for example in a damaged file. `read_step` then
+returns the model without an error, and `missing_shapes` counts the missing shapes by type:
+
+```python
+from composeui_cad import read_step
+
+model = read_step("assembly.step")
+if model.missing_shapes:
+    print("Incomplete model:", model.missing_shapes)  # for example {"face": 2, "solid": 1}
+```
+
+- `"solid"`: the model omits the whole solid.
+- `"surface"`: the model omits a whole surface, which is a group of faces that belongs to no solid.
+- `"face"`: the model omits the face, which leaves a hole.
+- `"edge"`: the model omits the edge. It keeps the faces that use it, but their shape can be wrong,
+  even without a `"boundary"` entry.
+- `"boundary"`: the outline of a face, or of a hole in it, is missing or incomplete in the file. The
+  model keeps the face, but its shape can be wrong. For example, the face can be much too large.
+
+A type without a missing shape has no key, so use for example `missing_shapes.get("face", 0)`. The
+dictionary is empty when `read_step` finds no loss. This does not prove that the model is correct:
+other losses can go unreported. For example, `read_step` does not check coordinates, tessellated
+geometry, or an outline that the file defines but OCCT cannot convert.
+`QtCadWidget` displays an incomplete model without a warning: check `missing_shapes` in the
+application.
+
 ## Viewer failures and recovery
 
 When replacing a model, the native viewer prepares the new shape before removing the current

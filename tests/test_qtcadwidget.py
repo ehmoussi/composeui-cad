@@ -210,6 +210,25 @@ def _drawn_model(widget: QtCadWidget) -> tuple[QImage, QRect]:
     return image, QRect(QPoint(min(columns), min(rows)), QPoint(max(columns), max(rows)))
 
 
+def test_incomplete_model_is_displayed(qtbot: QtBot, tmp_path: Path) -> None:
+    face = "#14 = ADVANCED_FACE('',(#15),#49,.F.);"
+    content = SCREW_STEP_FILE.read_text()
+    assert face in content
+    path = tmp_path / "incomplete.step"
+    path.write_text(content.replace(face, face.replace("#49", "#9999")))
+    model = read_step(path)
+    assert model.missing_shapes == {"face": 1}
+
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.set_model(model)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    _drawn_model(widget)
+    assert widget.viewer_error is None
+
+
 def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
     model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()
