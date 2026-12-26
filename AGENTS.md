@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt/X11 prototype can load and
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt prototypes can load and
 display STEP files and select a whole object. ComposeUI integration and the web widget are
 not implemented yet.
 
@@ -21,13 +21,14 @@ make build-occt           # download and build both OCCT variants
 make install-occt         # build and install both OCCT variants
 make install-occt-x11     # build and install only the X11 variant
 make install-occt-egl     # build and install only the EGL variant
-uv sync --group dev       # install the project and development dependencies
+uv sync --group dev       # install the project with the EGL extension (the default)
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
 make check                # check formatting, lint, and types without modifying files
 uv run ruff check         # lint without modifying files
-uv run python -m examples.qt_window  # run the Qt/X11 example
+QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_wayland  # EGL example on X11
+uv run python -m examples.qt_window  # X11 example; needs the X11 extension build
 ```
 
 `make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
@@ -57,6 +58,13 @@ including downloaded dependencies.
 The X11 variant builds with `USE_XLIB=ON` in `build/occt`; the EGL variant builds with
 `USE_XLIB=OFF` in `build/occt-egl`.
 
+The CMake option `COMPOSEUI_CAD_USE_EGL` defaults to `ON`. It selects the EGL viewer and adds
+`vendors/occt-wayland-install` to `CMAKE_PREFIX_PATH`; `OFF` selects the X11 viewer and
+`vendors/occt-install`. The editable package and the wheel use the EGL variant by default. To
+build the X11 extension, pass
+`--config-settings-package 'composeui-cad:cmake.define.COMPOSEUI_CAD_USE_EGL=OFF'` with
+`--reinstall-package composeui-cad` to `uv sync`.
+
 `make test` builds isolated X11 and EGL extensions against the two OCCT installations. It runs
 the X11 suite and the EGL widget tests under Xvfb with Qt's X11 platform and software OpenGL,
 then checks their combined Python coverage against the 100% threshold. It requires both OCCT
@@ -64,7 +72,9 @@ installations, `xvfb-run`, Xauth, X11, GLX, and EGL support. To use an existing 
 `make test TEST_RUNNER=`. These tests do not verify native Wayland or hardware acceleration.
 
 `.github/workflows/linux.yml` configures a Linux job to build both OCCT variants, repair and
-smoke-test a wheel, and run `make test`. This workflow has not been verified on a GitHub Actions
+smoke-test an EGL wheel, and run `make test`. The repair excludes the glvnd libraries
+(`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the system's
+`libGLX`. This workflow has not been verified on a GitHub Actions
 runner.
 
 ## Project layout

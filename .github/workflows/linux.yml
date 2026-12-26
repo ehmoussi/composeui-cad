@@ -40,10 +40,12 @@ jobs:
 
       - name: Build and repair wheel
         env:
-          LD_LIBRARY_PATH: ${{ github.workspace }}/vendors/occt-install/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/vendors/occt-wayland-install/lib
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/unrepaired"
+          # Bundled glvnd libraries conflict with the system's libGLX and crash on import.
           uvx --with 'patchelf>=0.14.5' auditwheel repair \
+            --exclude libEGL.so.1 --exclude libOpenGL.so.0 --exclude libGLdispatch.so.0 \
             "$RUNNER_TEMP"/unrepaired/*.whl -w "$RUNNER_TEMP/repaired"
 
       - name: Check installed wheel
@@ -52,7 +54,7 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/wheel-test/bin/python" "$RUNNER_TEMP"/repaired/*.whl
           cd "$RUNNER_TEMP"
           env -u LD_LIBRARY_PATH -u PYTHONPATH "$RUNNER_TEMP/wheel-test/bin/python" -I -c \
-            'import sys; from composeui_cad import Model, check_step_path; assert isinstance(check_step_path(sys.argv[1]), Model)' \
+            'import sys; from composeui_cad import Model, check_step_path; from composeui_cad._core import render_backend; assert render_backend == "egl", render_backend; assert isinstance(check_step_path(sys.argv[1]), Model)' \
             "$GITHUB_WORKSPACE/tests/data/step/screw.step"
 
       - name: Run tests

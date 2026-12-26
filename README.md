@@ -37,22 +37,54 @@ relative runtime paths to find one another. `OCCT_INSTALL_RPATH` can override th
 
 ## Run the Qt example on Linux
 
-After installing OCCT, install the project and its development dependencies:
+By default, the native extension uses the EGL variant of OCCT in
+`vendors/occt-wayland-install`. Install it with `make install-occt-egl`, then install the
+project and its development dependencies:
 
 ```bash
 uv sync --group dev
+```
+
+The EGL viewer needs an EGL context from Qt. On Wayland, run:
+
+```bash
+uv run python -m examples.qt_wayland
+```
+
+On X11, Qt uses GLX by default. Select Qt's EGL integration before the application starts:
+
+```bash
+QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_wayland
+```
+
+The `QtEglCadWidget` widget in this example is experimental. No test runs it on native Wayland.
+
+The editable extension records the local OCCT library directory, so the example does not
+require `LD_LIBRARY_PATH`. If OCCT was installed before the runtime paths were configured,
+rerun `make install-occt-egl` and `uv sync --group dev --reinstall-package composeui-cad`. For a
+different OCCT installation, configure the build to find its CMake package, for example with
+`CMAKE_PREFIX_PATH`; its libraries must also be able to find their dependencies.
+
+### Use the X11 variant
+
+The `QtCadWidget` widget needs the X11 (GLX) variant of OCCT in `vendors/occt-install` and Qt's
+`xcb` platform. It requires X11 or XWayland. Install that variant with `make install-occt-x11`,
+then rebuild the extension without EGL:
+
+```bash
+uv sync --group dev --reinstall-package composeui-cad \
+  --config-settings-package 'composeui-cad:cmake.define.COMPOSEUI_CAD_USE_EGL=OFF'
 uv run python -m examples.qt_window
 ```
 
-The editable extension records the local OCCT library directory, so the example does not
-require `LD_LIBRARY_PATH`. It requires X11 or XWayland and an OpenGL-capable display. If
-OCCT was installed before the runtime paths were configured, rerun `make install-occt-x11` and
-`uv sync --group dev --reinstall-package composeui-cad`. For a different OCCT installation,
-configure the build to find its CMake package, for example with `CMAKE_PREFIX_PATH`; its
-libraries must also be able to find their dependencies.
+A later `uv sync` keeps this build. To return to the EGL variant, run
+`uv sync --group dev --reinstall-package composeui-cad`.
 
 The editable build depends on the OCCT installation remaining at the recorded path. It is not
-a portable distribution. The Linux wheel workflow repairs wheels separately with `auditwheel`.
+a portable distribution. The Linux wheel workflow builds the wheel with the EGL variant and
+repairs it separately with `auditwheel`. The wheel does not include the GL vendor-neutral
+dispatch libraries `libEGL.so.1`, `libOpenGL.so.0`, and `libGLdispatch.so.0`. The system must
+provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`.
 
 ## Viewer failures and recovery
 

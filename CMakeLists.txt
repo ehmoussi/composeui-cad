@@ -2,12 +2,18 @@ cmake_minimum_required(VERSION 3.15...4.0)
 project(${SKBUILD_PROJECT_NAME} LANGUAGES CXX)
 
 find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
-list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-install")
+
+# One OCCT build supports either GLX or EGL, so the option also selects the local installation.
+option(COMPOSEUI_CAD_USE_EGL "Build the EGL viewer instead of the X11 (GLX) viewer" ON)
+if(COMPOSEUI_CAD_USE_EGL)
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-wayland-install")
+else()
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-install")
+endif()
 find_package(nanobind CONFIG REQUIRED)
 
 find_package(OpenCASCADE CONFIG REQUIRED)
 
-option(COMPOSEUI_CAD_USE_EGL "Build the experimental EGL viewer" OFF)
 if(COMPOSEUI_CAD_USE_EGL)
     find_package(OpenGL REQUIRED COMPONENTS EGL)
 endif()
