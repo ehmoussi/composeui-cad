@@ -1,0 +1,4 @@
+# Like Ruff's: 100 columns.
+BasedOnStyle: Microsoft
+ColumnLimit: 100
+IndentWidth: 2

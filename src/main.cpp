@@ -34,12 +34,12 @@
 #include <XSControl_WorkSession.hxx>
 
 #include <Aspect_DisplayConnection.hxx>
-#include <OpenGl_GraphicDriver.hxx>
-#include <V3d_Viewer.hxx>
-#include <V3d_View.hxx>
 #include <Aspect_NeutralWindow.hxx>
 #include <OpenGl_Context.hxx>
 #include <OpenGl_FrameBuffer.hxx>
+#include <OpenGl_GraphicDriver.hxx>
+#include <V3d_View.hxx>
+#include <V3d_Viewer.hxx>
 
 #include <EGL/egl.h>
 #include <GL/gl.h>
@@ -99,10 +99,9 @@ public:
   {
     using GetInteger = void(APIENTRYP)(GLenum, GLint *);
 
-    const auto get_integer =
-        reinterpret_cast<GetInteger>(eglGetProcAddress("glGetIntegerv"));
-    _bind_framebuffer = reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(
-        eglGetProcAddress("glBindFramebuffer"));
+    const auto get_integer = reinterpret_cast<GetInteger>(eglGetProcAddress("glGetIntegerv"));
+    _bind_framebuffer =
+        reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(eglGetProcAddress("glBindFramebuffer"));
 
     if (get_integer == nullptr || _bind_framebuffer == nullptr)
     {
@@ -327,9 +326,8 @@ public:
     {
       throw std::runtime_error("Native viewer cleanup requires its owning EGL context");
     }
-    run_viewer_operation([&]() {
-      ViewerResources resources(std::move(static_cast<ViewerResources &>(*this)));
-    });
+    run_viewer_operation(
+        [&]() { ViewerResources resources(std::move(static_cast<ViewerResources &>(*this))); });
   }
 
   void close_on_context_destruction()
@@ -353,46 +351,47 @@ public:
 
   void display(const Model &model)
   {
-    run_operation([&]() {
-      Handle(AIS_Shape) candidate = new AIS_Shape(model.shape());
-      try
-      {
-        _context->SetDisplayMode(candidate, AIS_Shaded, false);
-        _context->Display(candidate, false);
-      }
-      catch (...)
-      {
-        const auto preparation_error = std::current_exception();
-        try
-        {
-          _context->Remove(candidate, false);
-        }
-        catch (...)
-        {
-          _valid = false;
-          throw ViewerInvalidError("Model preparation failed: " +
-                                   exception_message(preparation_error) +
-                                   "; candidate cleanup failed: " +
-                                   exception_message(std::current_exception()));
-        }
-        std::rethrow_exception(preparation_error);
-      }
-      try
-      {
-        if (_shape)
-        {
-          _context->Remove(_shape, false);
-        }
-        _shape = candidate;
-        _view->FitAll();
-      }
-      catch (...)
-      {
-        _valid = false;
-        throw ViewerInvalidError("Model replacement failed: " +
-                                 exception_message(std::current_exception()));
-      }
-    }, false);
+    run_operation(
+        [&]() {
+          Handle(AIS_Shape) candidate = new AIS_Shape(model.shape());
+          try
+          {
+            _context->SetDisplayMode(candidate, AIS_Shaded, false);
+            _context->Display(candidate, false);
+          }
+          catch (...)
+          {
+            const auto preparation_error = std::current_exception();
+            try
+            {
+              _context->Remove(candidate, false);
+            }
+            catch (...)
+            {
+              _valid = false;
+              throw ViewerInvalidError(
+                  "Model preparation failed: " + exception_message(preparation_error) +
+                  "; candidate cleanup failed: " + exception_message(std::current_exception()));
+            }
+            std::rethrow_exception(preparation_error);
+          }
+          try
+          {
+            if (_shape)
+            {
+              _context->Remove(_shape, false);
+            }
+            _shape = candidate;
+            _view->FitAll();
+          }
+          catch (...)
+          {
+            _valid = false;
+            throw ViewerInvalidError("Model replacement failed: " +
+                                     exception_message(std::current_exception()));
+          }
+        },
+        false);
   }
 
   void start_rotation(int x, int y)
@@ -507,8 +506,7 @@ private:
   bool _valid = true;
   bool has_owner_context() const
   {
-    return eglGetCurrentDisplay() == _owner_display &&
-           eglGetCurrentContext() == _owner_context;
+    return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;
   }
 
   void quarantine_if_unsafe()
@@ -535,8 +533,8 @@ bool has_displayable_shape(const TopoDS_Shape &shape)
                              TopExp_Explorer(shape, TopAbs_VERTEX).More());
 }
 
-// Tell whether the file defines the whole boundary. An edge that exists but has no curve is a missing
-// edge, and is not checked here.
+// Tell whether the file defines the whole boundary. An edge that exists but has no curve is a
+// missing edge, and is not checked here.
 bool is_boundary_complete(const Handle(StepShape_FaceBound) & boundary)
 {
   if (boundary.IsNull() || boundary->Bound().IsNull())
@@ -714,8 +712,7 @@ NB_MODULE(_core, m)
   nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
   nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
-  nb::class_<Model>(m, "Model").def_prop_ro(
-      "missing_shapes", &Model::missing_shapes, R"pbdoc(
+  nb::class_<Model>(m, "Model").def_prop_ro("missing_shapes", &Model::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
   )pbdoc");

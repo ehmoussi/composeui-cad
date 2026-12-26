@@ -22,10 +22,11 @@ int main()
 
   try
   {
-    egl_run_operation([] {}, [&] {
-      ++restores;
-      throw EglContextRestoreError("restore error");
-    });
+    egl_run_operation([] {},
+                      [&] {
+                        ++restores;
+                        throw EglContextRestoreError("restore error");
+                      });
     assert(false);
   }
   catch (const EglContextRestoreError &error)
@@ -36,12 +37,11 @@ int main()
 
   try
   {
-    egl_run_operation(
-        [] { throw std::logic_error("operation error"); },
-        [&] {
-          ++restores;
-          throw EglContextRestoreError("restore error");
-        });
+    egl_run_operation([] { throw std::logic_error("operation error"); },
+                      [&] {
+                        ++restores;
+                        throw EglContextRestoreError("restore error");
+                      });
     assert(false);
   }
   catch (const EglContextRestoreError &error)
