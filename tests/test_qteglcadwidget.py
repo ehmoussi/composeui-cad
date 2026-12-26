@@ -46,6 +46,80 @@ def test_rejects_x11_viewer_backend() -> None:
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.parametrize(
+    ("platform", "integration", "problem"),
+    [
+        ("xcb", "xcb_egl", ""),
+        ("xcb", "xcb_glx", "did not provide one"),
+        ("xcb", "none", "could not create an OpenGL context"),
+        # Qt recreates the context while it shows this widget.
+        ("offscreen", "xcb_egl", "did not provide one"),
+    ],
+)
+def test_unusable_context_is_reported_once_per_attempt(
+    platform: str, integration: str, problem: str
+) -> None:
+    script = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+platform, integration, problem = sys.argv[2:]
+os.environ["QT_XCB_GL_INTEGRATION"] = integration
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication
+from composeui_cad.qteglcadwidget import QtEglCadWidget
+
+app = QApplication([])
+widget = QtEglCadWidget()
+errors = []
+widget.initialization_failed.connect(errors.append)
+widget.resize(400, 300)
+
+def paint():
+    widget.show()
+    assert QTest.qWaitForWindowExposed(widget, 5000)
+    widget.repaint()
+    app.processEvents()
+    # The offscreen platform calls paintGL() only for an explicit framebuffer request.
+    widget.grabFramebuffer()
+
+paint()
+if not problem:
+    assert errors == [], errors
+    assert widget.initialization_error is None
+else:
+    assert len(errors) == 1, errors
+    message = errors[0]
+    assert f"Qt's {platform} platform {problem}" in message, message
+    assert ("QT_XCB_GL_INTEGRATION=xcb_egl" in message) is (platform == "xcb"), message
+    assert widget.initialization_error == message
+    widget.retry_initialization()
+    paint()
+    assert errors == [message] * 2, errors
+    widget.close()
+    assert widget.initialization_error is None
+    paint()
+    assert errors == [message] * 3, errors
+widget.close()
+"""
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = platform
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Qt selects its integration once per process.
+        [sys.executable, "-c", script, package_root, platform, integration, problem],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
 def test_model_can_be_selected_after_close_and_reopen(qtbot: QtBot) -> None:
     model = check_step_path(SCREW_STEP_FILE)
 

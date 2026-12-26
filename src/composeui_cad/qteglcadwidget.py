@@ -8,12 +8,20 @@ from typing import TYPE_CHECKING
 
 from qtpy.compat import isalive
 from qtpy.QtCore import Qt, Signal
-from qtpy.QtGui import QCloseEvent, QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from qtpy.QtGui import (
+    QCloseEvent,
+    QMouseEvent,
+    QOpenGLContext,
+    QPaintEvent,
+    QSurfaceFormat,
+    QWheelEvent,
+)
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
 from composeui_cad import EglContextRestoreError, Viewer, ViewerInvalidError
-from composeui_cad._core import render_backend
+from composeui_cad._core import _egl_context_is_current, render_backend
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -43,8 +51,12 @@ def _release_context_viewers(viewers: list[Viewer]) -> None:
 class QtEglCadWidget(QOpenGLWidget):
     """Display a model with an EGL-backed OCCT viewer.
 
+    Qt must provide an EGL context. On X11, set the ``QT_XCB_GL_INTEGRATION`` environment
+    variable to ``xcb_egl`` before creating ``QApplication``. Otherwise, initialization fails.
+
     ``initialization_failed`` emits an error message when the viewer cannot start.
-    ``initialization_error`` retains that message until a retry or context recreation.
+    ``initialization_error`` retains that message until a retry, a close, or a success.
+    The same error is not emitted again when Qt recreates the context.
     Call ``retry_initialization()`` to retry on the next paint.
     ``rendering_failed`` reports a paint error once. Call ``retry_rendering()`` to retry.
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
@@ -141,9 +153,18 @@ class QtEglCadWidget(QOpenGLWidget):
         # the context. This callback owns the viewers, but only weakly references the widget.
         self._context_cleanup = release_on_context_destroyed
         context.aboutToBeDestroyed.connect(release_on_context_destroyed)
-        self.initialization_error = None
+        # Keep a previous initialization error, so that the same failure is reported once.
         self.rendering_error = None
         self._initialize_viewer()
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        # Qt does not call initializeGL() when it cannot create an OpenGL context.
+        if not self.isValid():
+            self._report_initialization_error(
+                self._context_error_message("could not create an OpenGL context")
+            )
 
     @override
     def paintGL(self) -> None:
@@ -245,14 +266,21 @@ class QtEglCadWidget(QOpenGLWidget):
         try:
             self._create_viewer()
         except Exception as error:  # noqa: BLE001  # Report failures across the Qt callback boundary.
-            self.initialization_error = str(error) or type(error).__name__
-            self.initialization_failed.emit(self.initialization_error)
+            self._report_initialization_error(str(error) or type(error).__name__)
             return False
         self.initialization_error = None
         return True
 
+    def _report_initialization_error(self, message: str) -> None:
+        if self.initialization_error != message:
+            self.initialization_error = message
+            self.initialization_failed.emit(message)
+
     def _create_viewer(self) -> None:
         assert not self._pending_viewers
+        # Check the native state: Qt can ignore the requested integration.
+        if not _egl_context_is_current():
+            raise RuntimeError(self._context_error_message("did not provide one"))
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
         self._viewer = Viewer(width, height)
@@ -264,6 +292,17 @@ class QtEglCadWidget(QOpenGLWidget):
             self._cleanup()
             raise
         self.viewer_size = (width, height)
+
+    @staticmethod
+    def _context_error_message(problem: str) -> str:
+        platform = QApplication.platformName()
+        message = f"QtEglCadWidget requires an EGL context, but Qt's {platform} platform {problem}"
+        if platform == "xcb":
+            message += (
+                ". Set the environment variable QT_XCB_GL_INTEGRATION=xcb_egl "
+                "before creating QApplication"
+            )
+        return message
 
     def _report_rendering_error(self, error: Exception) -> None:
         if self.rendering_error is None:

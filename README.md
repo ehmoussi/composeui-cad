@@ -51,11 +51,16 @@ The EGL viewer needs an EGL context from Qt. On Wayland, run:
 uv run python -m examples.qt_wayland
 ```
 
-On X11, Qt uses GLX by default. Select Qt's EGL integration before the application starts:
+On X11, Qt uses GLX by default. Select Qt's EGL integration with an environment variable:
 
 ```bash
 QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_wayland
 ```
+
+An application can also set this variable in `os.environ` before it creates `QApplication`. If
+Qt provides no EGL context, or no OpenGL context at all, `QtEglCadWidget` emits
+`initialization_failed` and keeps the message in `initialization_error`. On X11, the message names
+the variable to set. A retry cannot fix this error: restart the application with the variable set.
 
 The `QtEglCadWidget` widget in this example is experimental. No test runs it on native Wayland.
 

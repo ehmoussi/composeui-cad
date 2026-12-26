@@ -571,6 +571,15 @@ Model check_step_path(const std::string &path)
   return Model(shape);
 }
 
+bool egl_context_is_current()
+{
+#ifdef COMPOSEUI_CAD_USE_EGL
+  return eglGetCurrentContext() != EGL_NO_CONTEXT;
+#else
+  return false;
+#endif
+}
+
 NB_MODULE(_core, m)
 {
   m.doc() = "composeui-cad module";
@@ -606,6 +615,7 @@ NB_MODULE(_core, m)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 
+  m.def("_egl_context_is_current", &egl_context_is_current);
   m.def("check_step_path", &check_step_path, R"pbdoc(
       Read and check a STEP file.
   )pbdoc");
