@@ -1,4 +1,4 @@
-"""Build both native viewer variants, and test both on X11 and the EGL one on Wayland."""
+"""Build the native viewer and test it on X11 and on Wayland."""
 
 from __future__ import annotations
 
@@ -18,7 +18,11 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 ROOT = Path(__file__).resolve().parents[1]
-EGL_TESTS = ["tests/test_qteglcadwidget.py", "tests/test_model_preparation.py"]
+WAYLAND_TESTS = [
+    "tests/test_qtcadwidget.py",
+    "tests/test_model_preparation.py",
+    "tests/test_model_lifetime.py",
+]
 WESTON_TIMEOUT = 10
 BOOTSTRAP = """
 import os, sys
@@ -28,13 +32,13 @@ sys.meta_path[:] = [
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
 import pytest
-class BackendCheck:
+class StagedPackageCheck:
     @pytest.fixture(scope="session", autouse=True)
-    def check_backend(self, qapp):
-        from composeui_cad._core import render_backend
-        assert render_backend == os.environ["CAD_TEST_BACKEND"], render_backend
+    def check_package_and_platform(self, qapp):
+        from composeui_cad import _core
+        assert _core.__file__.startswith(os.environ["CAD_TEST_PACKAGE"]), _core.__file__
         assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
-raise SystemExit(pytest.main(sys.argv[1:], plugins=[BackendCheck()]))
+raise SystemExit(pytest.main(sys.argv[1:], plugins=[StagedPackageCheck()]))
 """
 SITE_CUSTOMIZE = """
 import sys
@@ -49,12 +53,12 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     subprocess.run(command, cwd=ROOT, env=env, check=True)  # noqa: S603
 
 
-def build_backend(name: str, prefix: Path, nanobind_dir: str) -> Path:
+def build_extension(prefix: Path, nanobind_dir: str) -> Path:
     config = prefix.resolve() / "lib/cmake/opencascade"
     if not (config / "OpenCASCADEConfig.cmake").is_file():
         msg = f"OCCT CMake package not found in {config}"
         raise FileNotFoundError(msg)
-    build = ROOT / "build" / f"test-{name}"
+    build = ROOT / "build/test-egl"
     run(
         [
             "cmake",
@@ -66,7 +70,6 @@ def build_backend(name: str, prefix: Path, nanobind_dir: str) -> Path:
             f"-DPython_EXECUTABLE={sys.executable}",
             f"-Dnanobind_DIR={nanobind_dir}",
             f"-DOpenCASCADE_DIR={config}",
-            f"-DCOMPOSEUI_CAD_USE_EGL={'ON' if name == 'egl' else 'OFF'}",
             "-DCMAKE_BUILD_TYPE=Release",
         ]
     )
@@ -160,8 +163,7 @@ def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--x11-occt", required=True, type=Path)
-    parser.add_argument("--egl-occt", required=True, type=Path)
+    parser.add_argument("--occt", required=True, type=Path)
     args, pytest_args = parser.parse_known_args()
     weston = find_weston()
     # Python skips cleanup on SIGTERM by default, which would leave Weston running.
@@ -170,33 +172,25 @@ def main() -> None:
     nanobind_dir = subprocess.check_output(
         [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
     ).strip()
-    extensions = {
-        "x11": build_backend("x11", args.x11_occt, nanobind_dir),
-        "egl": build_backend("egl", args.egl_occt, nanobind_dir),
-    }
+    extension = build_extension(args.occt, nanobind_dir)
     with tempfile.TemporaryDirectory(prefix="composeui-cad-tests-") as temporary:
         temp = Path(temporary)
-        env = os.environ.copy()
-        env["COVERAGE_FILE"] = str(temp / ".coverage")
+        package_root = temp / "package"
+        stage_package(package_root, extension)
+        env = {
+            **os.environ,
+            "COVERAGE_FILE": str(temp / ".coverage"),
+            "CAD_TEST_PACKAGE": str(package_root),
+            "PYTHONPATH": str(package_root),
+            "QT_QPA_PLATFORM": "xcb",
+        }
         env.pop("QT_XCB_GL_INTEGRATION", None)
-        environments = {}
-        for backend, extension in extensions.items():
-            package_root = temp / backend
-            stage_package(package_root, extension)
-            environments[backend] = {
-                **env,
-                "CAD_TEST_PACKAGE": str(package_root),
-                "CAD_TEST_BACKEND": backend,
-                "PYTHONPATH": str(package_root),
-                "QT_QPA_PLATFORM": "xcb",
-            }
-        run_tests(["tests"], pytest_args, environments["x11"])
-        egl = environments["egl"]
-        run_tests(EGL_TESTS, pytest_args, {**egl, "QT_XCB_GL_INTEGRATION": "xcb_egl"})
+        run_tests(["tests"], pytest_args, {**env, "QT_XCB_GL_INTEGRATION": "xcb_egl"})
         with wayland_compositor(weston) as compositor:
+            wayland_env = {**env, **compositor, "QT_QPA_PLATFORM": "wayland"}
             # Without DISPLAY, nothing can fall back to X11.
-            egl.pop("DISPLAY", None)
-            run_tests(EGL_TESTS, pytest_args, {**egl, **compositor, "QT_QPA_PLATFORM": "wayland"})
+            wayland_env.pop("DISPLAY", None)
+            run_tests(WAYLAND_TESTS, pytest_args, wayland_env)
         run([sys.executable, "-m", "coverage", "report", "--show-missing"], env=env)
 
 

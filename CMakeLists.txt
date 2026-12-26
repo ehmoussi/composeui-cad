@@ -3,28 +3,17 @@ project(${SKBUILD_PROJECT_NAME} LANGUAGES CXX)
 
 find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 
-# One OCCT build supports either GLX or EGL, so the option also selects the local installation.
-option(COMPOSEUI_CAD_USE_EGL "Build the EGL viewer instead of the X11 (GLX) viewer" ON)
-if(COMPOSEUI_CAD_USE_EGL)
-    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-wayland-install")
-else()
-    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-install")
-endif()
+# The viewer needs an OCCT build that uses EGL (USE_XLIB=OFF), as `make install-occt` creates.
+list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-egl-install")
 find_package(nanobind CONFIG REQUIRED)
 
 find_package(OpenCASCADE CONFIG REQUIRED)
 
-if(COMPOSEUI_CAD_USE_EGL)
-    find_package(OpenGL REQUIRED COMPONENTS EGL)
-endif()
+find_package(OpenGL REQUIRED COMPONENTS EGL)
 
 nanobind_add_module(_core src/main.cpp)
 target_compile_features(_core PRIVATE cxx_std_17)
 
-if(COMPOSEUI_CAD_USE_EGL)
-    target_compile_definitions(_core PRIVATE COMPOSEUI_CAD_USE_EGL)
-    target_link_libraries(_core PRIVATE OpenGL::EGL)
-endif()
 target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(_core PRIVATE
     TKernel
@@ -35,6 +24,7 @@ target_link_libraries(_core PRIVATE
     TKService
     TKV3d
     TKOpenGl
+    OpenGL::EGL
 )
 
 # Editable installs use the local OCCT installation, not the wheel's bundled libraries.

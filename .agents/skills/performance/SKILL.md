@@ -72,7 +72,7 @@ For each piece of code, ask how many times it runs and on how much data.
 5. `make test` uses software OpenGL. Its frame times say nothing about a graphics card. State the
    renderer (`GL_RENDERER`) with each rendering time.
 6. Do not measure while tests or other builds run on the machine.
-7. Report the numbers, the size, the OCCT variant, and the machine.
+7. Report the numbers, the size, the OCCT build, and the machine.
 
 ## Test
 

@@ -5,9 +5,9 @@ description: "Use when writing, changing, reviewing, or auditing composeui-cad t
 
 # Test Audit
 
-`make test` builds both variants. It runs the X11 variant on X11, then the EGL variant on X11 and on
-native Wayland, with software OpenGL. `AGENTS.md` ("Tests") gives the commands and their limits. Do
-not claim that a CI workflow or hardware rendering works until it is checked.
+`make test` runs all the tests on X11, then the widget tests on native Wayland, with software
+OpenGL. `AGENTS.md` ("Tests") gives the commands and their limits. Do not claim that a CI workflow
+or hardware rendering works until it is checked.
 
 ## Authoring gate
 
@@ -27,15 +27,15 @@ code before the fix, for the intended reason.
 
 ## Choose the boundary
 
-- **Widget behavior:** a real `QtEglCadWidget` or `QtCadWidget` with `qtbot`. Act with Qt mouse
+- **Widget behavior:** a real `QtCadWidget` with `qtbot`. Act with Qt mouse
   and window events, not direct handler calls. Assert on the rendered image, the signals, and the
   public attributes.
 - **Native behavior:** the Python API. Check return values, types, errors, and edge cases with
   expected results that do not come from the code under test.
 - **Qt platform or OpenGL integration:** a child process for each case. Qt reads
   `QT_QPA_PLATFORM` and `QT_XCB_GL_INTEGRATION` once, when the application starts. Set them
-  explicitly: a child process inherits `xcb` and `xcb_egl` from the EGL suite on X11, and `wayland`
-  from the Wayland suite. That suite has no `DISPLAY`: skip a case that needs X11.
+  explicitly: a child process inherits `xcb` and `xcb_egl` from the X11 suite, and `wayland` from
+  the Wayland suite. That suite has no `DISPLAY`: skip a case that needs X11.
 - **Native failure:** a small `LD_PRELOAD` shim that makes one real call fail, such as
   `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`.
 - **Crash, deadlock, or destruction order:** a child process with a timeout. Assert on its return
@@ -43,10 +43,9 @@ code before the fix, for the intended reason.
 - **Build or packaging:** a real build or an installed wheel, outside the source tree. A test in
   the source tree can miss a missing library.
 
-Test each variant for the code that it owns. Mark an EGL test with
-`skipif(render_backend != "egl")`: the X11 run then skips it. Check that both EGL runs report it
-as passed. A case that needs X11 passes only in the EGL run on X11. Do not repeat the same
-scenario on both variants when they share the code.
+Check that both suites report a new widget test as passed. A case that needs X11 passes only in the
+X11 suite. The Wayland suite runs only the files in `WAYLAND_TESTS` of `scripts/test_backends.py`:
+add a new file that creates a widget.
 
 Keep `src/composeui_cad/_core.pyi` consistent with `src/main.cpp`. Static checks complement runtime
 tests; neither proves the other.
@@ -54,8 +53,9 @@ tests; neither proves the other.
 ## Wait for the result, not for time
 
 - Wait on the state or signal that the test reads: `qtbot.waitUntil(...)`,
-  `qtbot.waitSignal(...)`, `qtbot.wait_exposed(...)`, or `QTest.qWaitForWindowExposed(...)` in a
-  child process, and check its result.
+  `qtbot.waitSignal(...)`, `with qtbot.wait_exposed(widget): widget.show()`, or
+  `QTest.qWaitForWindowExposed(...)` in a child process, and check its result. Without `with`,
+  `qtbot.wait_exposed(...)` does not wait.
 - `grabFramebuffer()` draws at once. `update()` only requests a paint. On the `offscreen` platform,
   `repaint()` can return without calling `paintGL()`.
 - For threads, use joins, events, barriers, or bounded condition waits. A fixed sleep does not

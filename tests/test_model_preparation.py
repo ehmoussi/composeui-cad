@@ -51,11 +51,7 @@ from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad import ViewerInvalidError, check_step_path
-from composeui_cad._core import render_backend
-if render_backend == "egl":
-    from composeui_cad.qteglcadwidget import QtEglCadWidget as Widget
-else:
-    from composeui_cad.qtcadwidget import QtCadWidget as Widget
+from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
 
@@ -68,15 +64,11 @@ def select_model(widget, model):
     raise AssertionError("model is not selectable")
 
 def rendered_image(widget):
-    if render_backend == "egl":
-        image = widget.grabFramebuffer()
-    else:
-        widget.repaint()
-        image = widget.screen().grabWindow(widget.winId()).toImage()
+    image = widget.grabFramebuffer()
     assert not image.isNull()
     return image
 
-widget = Widget()
+widget = QtCadWidget()
 widget.resize(800, 600)
 original = check_step_path(sys.argv[2])
 replacement = check_step_path(sys.argv[3])
@@ -137,7 +129,7 @@ else:
         native.fit_all,
         lambda: native.select_at(1, 1),
         native.redraw,
-        lambda: native.resize(100, 100) if render_backend == "egl" else native.resize(),
+        lambda: native.resize(100, 100),
         lambda: widget.set_model(replacement),
     ):
         try:
@@ -161,7 +153,8 @@ select_model(widget, replacement)
 assert changes == [original, None, original, None, replacement]
 assert rendered_image(widget) != before, "replacement was not rendered after retry"
 widget.close()
-assert not widget._pending_viewers if render_backend == "egl" else widget._viewer is None
+assert not widget._pending_viewers
+assert widget._viewer is None
 widget.close()
 """
     data = Path(__file__).parent / "data" / "step"

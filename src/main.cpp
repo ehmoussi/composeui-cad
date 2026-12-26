@@ -12,18 +12,13 @@
 #include <OpenGl_GraphicDriver.hxx>
 #include <V3d_Viewer.hxx>
 #include <V3d_View.hxx>
-
-#ifdef COMPOSEUI_CAD_USE_EGL
-#include <EGL/egl.h>
 #include <Aspect_NeutralWindow.hxx>
 #include <OpenGl_Context.hxx>
 #include <OpenGl_FrameBuffer.hxx>
 
+#include <EGL/egl.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
-#else
-#include <Xw_Window.hxx>
-#endif
 
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
@@ -32,7 +27,6 @@
 
 namespace nb = nanobind;
 
-#ifdef COMPOSEUI_CAD_USE_EGL
 // OCCT may bind its own EGL surface even when Qt made the same context current.
 class EglCurrentGuard
 {
@@ -160,17 +154,12 @@ private:
   EGLDisplay _display = EGL_NO_DISPLAY;
   EGLSurface _surface = EGL_NO_SURFACE;
 };
-#endif
 
 template <typename Operation>
 auto run_viewer_operation(Operation &&operation) -> decltype(operation())
 {
-#ifdef COMPOSEUI_CAD_USE_EGL
   EglCurrentGuard guard;
   return egl_run_operation(std::forward<Operation>(operation), [&guard]() { guard.restore(); });
-#else
-  return operation();
-#endif
 }
 
 class Model
@@ -194,19 +183,12 @@ public:
 
 struct ViewerResources
 {
-#ifdef COMPOSEUI_CAD_USE_EGL
   // OCCT borrows this surface; release it after the viewer and driver.
   EglSurface _surface;
-#endif
-  Handle(Aspect_DisplayConnection) _display;
   Handle(OpenGl_GraphicDriver) _driver;
   Handle(V3d_Viewer) _viewer;
   Handle(V3d_View) _view;
-#ifdef COMPOSEUI_CAD_USE_EGL
   Handle(Aspect_NeutralWindow) _window;
-#else
-  Handle(Xw_Window) _window;
-#endif
   Handle(AIS_InteractiveContext) _context;
   Handle(AIS_Shape) _shape;
 };
@@ -214,7 +196,6 @@ struct ViewerResources
 class Viewer : private ViewerResources
 {
 public:
-#ifdef COMPOSEUI_CAD_USE_EGL
   explicit Viewer(int width, int height)
   {
     try
@@ -274,23 +255,6 @@ public:
       });
     }
   }
-#else
-  explicit Viewer(unsigned long window_id)
-  {
-    // Initialize the viewer
-    _display = new Aspect_DisplayConnection();
-    _driver = new OpenGl_GraphicDriver(_display);
-    _viewer = new V3d_Viewer(_driver);
-    _view = _viewer->CreateView();
-    _window = new Xw_Window(_display, window_id);
-    _view->SetWindow(_window);
-
-    // Initialize lighting and context
-    _viewer->SetDefaultLights();
-    _viewer->SetLightOn();
-    _context = new AIS_InteractiveContext(_viewer);
-  }
-#endif
 
   ~Viewer()
   {
@@ -300,9 +264,7 @@ public:
     }
     catch (...)
     {
-#ifdef COMPOSEUI_CAD_USE_EGL
       quarantine_if_unsafe();
-#endif
     }
   }
 
@@ -313,12 +275,8 @@ public:
 
   bool egl_owner_context_is_current() const
   {
-#ifdef COMPOSEUI_CAD_USE_EGL
     return _owner_context != EGL_NO_CONTEXT && _owner_display != EGL_NO_DISPLAY &&
            has_owner_context();
-#else
-    return false;
-#endif
   }
 
   void invalidate()
@@ -329,12 +287,10 @@ public:
   void close()
   {
     _valid = false;
-#ifdef COMPOSEUI_CAD_USE_EGL
     if (!_driver.IsNull() && !has_owner_context())
     {
       throw std::runtime_error("Native viewer cleanup requires its owning EGL context");
     }
-#endif
     run_viewer_operation([&]() {
       ViewerResources resources(std::move(static_cast<ViewerResources &>(*this)));
     });
@@ -342,7 +298,6 @@ public:
 
   void close_on_context_destruction()
   {
-#ifdef COMPOSEUI_CAD_USE_EGL
     _valid = false;
     if (_driver.IsNull())
     {
@@ -358,9 +313,6 @@ public:
       }
       close();
     });
-#else
-    close();
-#endif
   }
 
   void display(const Model &model)
@@ -450,7 +402,6 @@ public:
   void redraw()
   {
     run_operation([&]() {
-#ifdef COMPOSEUI_CAD_USE_EGL
       const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
       if (gl_context.IsNull() || !gl_context->MakeCurrent())
       {
@@ -462,11 +413,10 @@ public:
         throw std::runtime_error("Failed to wrap the current frame buffer");
       }
       _view->View()->SetFBO(frame_buffer);
-#endif
       _view->Redraw();
     });
   }
-#ifdef COMPOSEUI_CAD_USE_EGL
+
   void resize(int width, int height)
   {
     run_operation([&]() {
@@ -478,12 +428,6 @@ public:
       _view->MustBeResized();
     });
   }
-#else
-  void resize()
-  {
-    run_operation([&]() { _view->MustBeResized(); });
-  }
-#endif
 
 private:
   void ensure_valid() const
@@ -525,7 +469,6 @@ private:
   }
 
   bool _valid = true;
-#ifdef COMPOSEUI_CAD_USE_EGL
   bool has_owner_context() const
   {
     return eglGetCurrentDisplay() == _owner_display &&
@@ -546,7 +489,6 @@ private:
   EGLContext _owner_context = EGL_NO_CONTEXT;
   EGLSurface _owner_draw = EGL_NO_SURFACE;
   EGLSurface _owner_read = EGL_NO_SURFACE;
-#endif
 };
 
 Model check_step_path(const std::string &path)
@@ -573,11 +515,7 @@ Model check_step_path(const std::string &path)
 
 bool egl_context_is_current()
 {
-#ifdef COMPOSEUI_CAD_USE_EGL
   return eglGetCurrentContext() != EGL_NO_CONTEXT;
-#else
-  return false;
-#endif
 }
 
 NB_MODULE(_core, m)
@@ -586,20 +524,10 @@ NB_MODULE(_core, m)
   nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
   nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
-#ifdef COMPOSEUI_CAD_USE_EGL
-  m.attr("render_backend") = "egl";
-#else
-  m.attr("render_backend") = "x11";
-#endif
-
   nb::class_<Model>(m, "Model");
 
   nb::class_<Viewer>(m, "Viewer")
-#ifdef COMPOSEUI_CAD_USE_EGL
       .def(nb::init<int, int>())
-#else
-      .def(nb::init<unsigned long>())
-#endif
       .def_prop_ro("is_valid", &Viewer::is_valid)
       .def("_egl_owner_context_is_current", &Viewer::egl_owner_context_is_current)
       .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)

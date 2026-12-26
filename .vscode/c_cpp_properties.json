@@ -4,7 +4,7 @@
             "name": "Linux",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${workspaceFolder}/vendors/occt-install/include/opencascade",
+                "${workspaceFolder}/vendors/occt-egl-install/include/opencascade",
                 "${workspaceFolder}/.venv/lib/python3.9/site-packages/nanobind/include"
             ],
             "defines": [],

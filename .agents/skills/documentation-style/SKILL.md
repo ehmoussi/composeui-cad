@@ -15,7 +15,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 
 | Document | Audience | Owns |
 | --- | --- | --- |
-| `README.md` | Users of the package | What exists, installation and build requirements, running the examples, and viewer errors and recovery |
+| `README.md` | Users of the package | What exists, installation and build requirements, running the example, and viewer errors and recovery |
 | Docstrings and `_core.pyi` | Callers of the Python API | The contract at its point of use |
 | `AGENTS.md` | Coding agents | Setup, commands, architecture, and project rules |
 | `.agents/skills/*/SKILL.md` | Coding agents | One focused workflow |
@@ -35,7 +35,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
   imperative verb. Ruff checks the configured docstring rules.
 - Make the first sentence clear without the code. Keep the docstring brief.
 - State what a caller cannot guess: errors, signals, the required context, ownership, and what
-  happens after a failure. `QtEglCadWidget` is an example.
+  happens after a failure. `QtCadWidget` is an example.
 - Use reStructuredText double backticks for names, as the current docstrings do.
 - Leave out plans and internal design. Put them in a code comment or in the plan.
 - Read the docstring again when the code changes.
@@ -48,7 +48,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 - Use direct verbs in instructions, numbered lists for ordered steps, and bullets for
   options. Put conditions before instructions when that makes the order clear.
 - Use consistent terms: Python package, native extension, binding, widget, viewer, model, and
-  OCCT. Say "EGL variant" and "X11 variant" for the two builds.
+  OCCT.
 - Keep Wayland and EGL apart: EGL also works on X11. Explain specialized terms when the reader
   needs it.
 - Avoid ambiguous pronouns, chains of nouns, and unexplained slash combinations.

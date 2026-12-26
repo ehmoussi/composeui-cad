@@ -1,4 +1,4 @@
-"""Check test backend isolation in child processes."""
+"""Check the package isolation and the Wayland compositor of the test runner."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from composeui_cad import _core
 from scripts.test_backends import find_weston, stage_package, wayland_compositor
 
 
-def test_staged_backend_is_used_by_child_process(tmp_path: Path) -> None:
+def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
     extension = Path(_core.__file__).resolve()
     stage_package(tmp_path, extension)
     env = os.environ.copy()

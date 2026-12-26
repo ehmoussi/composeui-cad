@@ -45,7 +45,7 @@ Do this before the code. Keep the table in your notes or in the review.
 4. **List what must never be true together,** such as an OCCT destructor that runs without its
    owning context.
 
-For example, `QtEglCadWidget`, in part:
+For example, `QtCadWidget`, in part:
 
 | State | Paint | Retry | Close | Context destroyed |
 | --- | --- | --- | --- | --- |

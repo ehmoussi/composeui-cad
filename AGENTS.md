@@ -17,18 +17,16 @@ visualization.
 
 ```bash
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
-make build-occt           # download and build both OCCT variants
-make install-occt         # build and install both OCCT variants
-make install-occt-x11     # build and install only the X11 variant
-make install-occt-egl     # build and install only the EGL variant
-uv sync --group dev       # install the project with the EGL extension (the default)
+make build-occt           # download and build OCCT
+make install-occt         # build and install OCCT
+uv sync --group dev       # install the project with its native extension
 make format               # ruff format
 make check_fix            # ruff check --fix
 make lint                 # format and fix lint
 make check                # check formatting, lint, and types without modifying files
 uv run ruff check         # lint without modifying files
-QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_wayland  # EGL example on X11
-uv run python -m examples.qt_window  # X11 example; needs the X11 extension build
+uv run python -m examples.qt_window  # example on Wayland
+QT_XCB_GL_INTEGRATION=xcb_egl uv run python -m examples.qt_window  # example on X11
 ```
 
 `make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
@@ -38,15 +36,12 @@ project code.
 
 `make build-occt` requires CMake, a C++ compiler, and the dependencies required by OCCT's
 enabled modules. The default configuration requires Tcl, Tk, FreeType, and EGL development
-headers, among other platform dependencies. It builds the X11 and EGL Release configurations
-without installing them or linking them to the Python extension. Use `make build-occt-x11` or
-`make build-occt-egl` to build only one variant. Pass additional CMake options with
-`OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the default of four parallel jobs.
-`make install-occt` builds and installs both variants. The X11 installation defaults to
-`vendors/occt-install`; set `OCCT_INSTALL_PREFIX` to change it. The EGL installation defaults to
-`vendors/occt-wayland-install`; set `OCCT_EGL_INSTALL_PREFIX` to change it. Use separate
-installation directories. On Linux, OCCT's installed libraries use relative runtime paths.
-The editable extension records the OCCT library directory
+headers, among other platform dependencies. It builds an OCCT Release configuration that uses EGL
+(`USE_XLIB=OFF`) in `build/occt-egl`, without installing it or linking it to the Python extension.
+Pass additional CMake options with `OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the
+default of four parallel jobs. `make install-occt` also installs it, by default in
+`vendors/occt-egl-install`; set `OCCT_INSTALL_PREFIX` to change it. On Linux, OCCT's installed
+libraries use relative runtime paths. The editable extension records the OCCT library directory
 found by CMake. Reinstall OCCT and rebuild the editable package after changing runtime paths;
 the editable package depends on that installation remaining at the recorded path.
 
@@ -55,25 +50,18 @@ Verify and update these targets when setting up the corresponding workflows. Avo
 without inspecting it first: it removes build artifacts and searches the entire working tree,
 including downloaded dependencies.
 
-The X11 variant builds with `USE_XLIB=ON` in `build/occt`; the EGL variant builds with
-`USE_XLIB=OFF` in `build/occt-egl`.
+CMake adds `vendors/occt-egl-install` to `CMAKE_PREFIX_PATH`. The viewer cannot use an OCCT
+build with `USE_XLIB=ON`, which uses GLX.
 
-The CMake option `COMPOSEUI_CAD_USE_EGL` defaults to `ON`. It selects the EGL viewer and adds
-`vendors/occt-wayland-install` to `CMAKE_PREFIX_PATH`; `OFF` selects the X11 viewer and
-`vendors/occt-install`. The editable package and the wheel use the EGL variant by default. To
-build the X11 extension, pass
-`--config-settings-package 'composeui-cad:cmake.define.COMPOSEUI_CAD_USE_EGL=OFF'` with
-`--reinstall-package composeui-cad` to `uv sync`.
+`make test` builds an isolated extension against the OCCT installation. It runs two suites, one
+after the other: all the tests under Xvfb, then the widget tests on native Wayland in a private
+headless Weston. Both use software OpenGL. It then checks their combined Python coverage against
+the 100% threshold. It requires the OCCT installation, `xvfb-run`, Xauth, Weston, and X11, GLX, and
+EGL support. To use an existing X11 display, run `make test TEST_RUNNER=`. These tests do not verify
+hardware acceleration or real pointer input.
 
-`make test` builds isolated X11 and EGL extensions against the two OCCT installations. It runs
-three suites, one after the other: the X11 suite under Xvfb, the EGL widget tests under Xvfb, and
-the EGL widget tests on native Wayland in a private headless Weston. All use software OpenGL. It
-then checks their combined Python coverage against the 100% threshold. It requires both OCCT
-installations, `xvfb-run`, Xauth, Weston, X11, GLX, and EGL support. To use an existing X11 display,
-run `make test TEST_RUNNER=`. These tests do not verify hardware acceleration or real pointer input.
-
-`.github/workflows/linux.yml` configures a Linux job to build both OCCT variants, repair and
-smoke-test an EGL wheel, and run `make test`. The repair excludes the glvnd libraries
+`.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and
+smoke-test a wheel, and run `make test`. The repair excludes the glvnd libraries
 (`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the system's
 `libGLX`. This workflow has not been verified on a GitHub Actions runner.
 
@@ -82,14 +70,13 @@ smoke-test an EGL wheel, and run `make test`. The repair excludes the glvnd libr
 ```text
 src/composeui_cad/__init__.py        # public Python API
 src/composeui_cad/_core.pyi          # type stub for the native extension
-src/composeui_cad/qteglcadwidget.py  # Qt widget for the EGL variant (the default)
-src/composeui_cad/qtcadwidget.py     # Qt widget for the X11 (GLX) variant
+src/composeui_cad/qtcadwidget.py     # Qt widget
 src/composeui_cad/py.typed           # marks the package as typed
 src/composeui_cad/_version.py        # generated by setuptools-scm
 src/main.cpp                         # nanobind module and native viewer
 src/egl_operation.h                  # runs a native operation and restores the EGL context
-examples/                            # one Qt example for each widget
-scripts/test_backends.py             # builds and tests both variants (`make test`)
+examples/                            # Qt example
+scripts/test_backends.py             # builds the extension and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
 CMakeLists.txt                       # builds and installs the _core extension
 pyproject.toml                       # package, build, lint and development configuration
@@ -103,16 +90,13 @@ dependency artifacts, not sources to edit for a feature.
 
 ## Architecture rules
 
-- **One extension links one OCCT build.** OCCT chooses GLX or EGL when it is compiled. Do not
-  load both variants in one process, and do not put both in one wheel.
+- **The viewer uses EGL only,** on Wayland and on X11. OCCT chooses GLX or EGL when it is compiled,
+  so link the extension to an OCCT build with `USE_XLIB=OFF`.
 - **The native code does not depend on Qt or ComposeUI.** `src/main.cpp` works with the current
-  EGL context, or with an X11 window ID. A message that names a Qt setting belongs in the widget.
+  EGL context. A message that names a Qt setting belongs in the widget.
 - **`import composeui_cad` does not import Qt.** Qt is the optional `qt` extra: only the widget
-  modules import it.
-- **Export the same names in both variants when a module imports them.** The X11 tests also
-  import `qteglcadwidget.py`. Give the other variant a harmless result, as
-  `_egl_context_is_current` does.
-- **An EGL viewer operation leaves the caller's context as it found it.** Run it through
+  module imports it.
+- **A viewer operation leaves the caller's context as it found it.** Run it through
   `run_viewer_operation`, which restores the previous context and surfaces.
 - **An exception does not cross a Qt callback.** A paint, input, or initialization callback
   reports its error through a signal and an attribute, such as `initialization_failed` and
@@ -151,8 +135,7 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Start each Python module with `from __future__ import annotations`, after its docstring. Ruff
   enforces it. Put an import that only typing needs under `if TYPE_CHECKING:`.
 - Mark a method that overrides a base class's method with `@override` from `typing_extensions`.
-- Import Qt through `qtpy`, never directly from `PySide6` or `PyQt*`. `qtcadwidget.py` still has
-  direct imports: do not copy them.
+- Import Qt through `qtpy`, never directly from `PySide6` or `PyQt*`.
 - Fix a lint error instead of adding `noqa`. A justified `noqa` gives its reason, for example
   `# noqa: BLE001  # Do not raise across a Qt callback.`
 - Prefer a type that makes an invalid state impossible to a test that checks for it. For
@@ -167,7 +150,7 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Before you change code, tests, or documentation, give the user a plan and wait for approval.
 - Start the plan with the problem as a user meets it: what they do, what they see, and why it is
   wrong. Then show the solution on the same example. For a bug, give the cause that you found.
-- Say what changes in the public API and in each variant, which tests you add and what each one
+- Say what changes in the public API, which tests you add and what each one
   protects, and which documentation changes. Say what cannot be checked, such as hardware
   rendering or real pointer input. Compare the plan with the simplest option.
 - Explain a function, class, or file in one line before the plan relies on its name.
@@ -183,7 +166,7 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Add a focused test for each behavior change, through the Python API or a real widget. A bug
   fix gets a test that fails without the fix.
 - `make test` is the reference run. It fails below 100% line coverage of `src/`, for both
-  variants together. Branch coverage is not enabled.
+  suites together. Branch coverage is not enabled.
 - During the work, run only the affected tests, for example:
 
   ```bash
@@ -197,7 +180,7 @@ change. Do not assume that a feature mentioned as a future example is already im
   the child process cannot find `composeui_cad._core`. Use the reference run for them.
 - After a change to `src/main.cpp` or `src/egl_operation.h`, run
   `uv sync --group dev --reinstall-package composeui-cad` before you use the editable package.
-  `make test` builds its own extensions.
+  `make test` builds its own extension.
 - Before you push, run the full `make test` and `make check` on the final code.
   Report each check that could not run.
 
