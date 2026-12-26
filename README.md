@@ -62,7 +62,8 @@ Qt provides no EGL context, or no OpenGL context at all, `QtEglCadWidget` emits
 `initialization_failed` and keeps the message in `initialization_error`. On X11, the message names
 the variable to set. A retry cannot fix this error: restart the application with the variable set.
 
-The `QtEglCadWidget` widget in this example is experimental. No test runs it on native Wayland.
+The `QtEglCadWidget` widget in this example is experimental. The tests run it on X11 and on native
+Wayland, with software OpenGL only.
 
 The editable extension records the local OCCT library directory, so the example does not
 require `LD_LIBRARY_PATH`. If OCCT was installed before the runtime paths were configured,
@@ -127,10 +128,16 @@ The combined test run needs both OCCT installations described above:
 make test
 ```
 
-`make test` builds both extension variants, runs their tests using Xvfb and software OpenGL,
-and checks combined Python coverage. It requires `xvfb-run`, Xauth, and X11, GLX, and EGL
-support. To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`.
-This does not test native Wayland or GPU acceleration.
+`make test` builds both extension variants, then runs three test suites with software OpenGL:
+
+- the X11 variant on X11;
+- the EGL variant on X11;
+- the EGL variant on native Wayland, in a private headless Weston compositor.
+
+It then checks their combined Python coverage. It requires `xvfb-run`, Xauth, Weston, and X11, GLX,
+and EGL support. On Ubuntu, install the display servers with `sudo apt install xvfb xauth weston`.
+To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`. The Wayland suite
+always uses its own compositor. These tests do not check GPU acceleration or a real mouse.
 
 EGL viewer operations restore the previous native context and surfaces, including an initially
 unbound context. If restoration fails, the operation raises

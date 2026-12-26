@@ -28,7 +28,7 @@ jobs:
             libgl1-mesa-dev libglu1-mesa-dev libegl-dev \
             libx11-dev libxext-dev libxi-dev libxmu-dev libxrender-dev libxt-dev \
             tcl-dev tk-dev \
-            xvfb xauth libgl1-mesa-dri \
+            xvfb xauth weston libgl1-mesa-dri \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
 

@@ -66,10 +66,11 @@ build the X11 extension, pass
 `--reinstall-package composeui-cad` to `uv sync`.
 
 `make test` builds isolated X11 and EGL extensions against the two OCCT installations. It runs
-the X11 suite and the EGL widget tests under Xvfb with Qt's X11 platform and software OpenGL,
+three suites, one after the other: the X11 suite under Xvfb, the EGL widget tests under Xvfb, and
+the EGL widget tests on native Wayland in a private headless Weston. All use software OpenGL. It
 then checks their combined Python coverage against the 100% threshold. It requires both OCCT
-installations, `xvfb-run`, Xauth, X11, GLX, and EGL support. To use an existing X11 display, run
-`make test TEST_RUNNER=`. These tests do not verify native Wayland or hardware acceleration.
+installations, `xvfb-run`, Xauth, Weston, X11, GLX, and EGL support. To use an existing X11 display,
+run `make test TEST_RUNNER=`. These tests do not verify hardware acceleration or real pointer input.
 
 `.github/workflows/linux.yml` configures a Linux job to build both OCCT variants, repair and
 smoke-test an EGL wheel, and run `make test`. The repair excludes the glvnd libraries
@@ -167,8 +168,8 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Start the plan with the problem as a user meets it: what they do, what they see, and why it is
   wrong. Then show the solution on the same example. For a bug, give the cause that you found.
 - Say what changes in the public API and in each variant, which tests you add and what each one
-  protects, and which documentation changes. Say what cannot be checked, such as native Wayland
-  or hardware rendering. Compare the plan with the simplest option.
+  protects, and which documentation changes. Say what cannot be checked, such as hardware
+  rendering or real pointer input. Compare the plan with the simplest option.
 - Explain a function, class, or file in one line before the plan relies on its name.
 - After approval, do all of the plan, tests and documentation included. Ask again only when the
   work must leave the plan: another design, a breaking API change, or a test to delete.
@@ -213,6 +214,6 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Commit only when the user asks. Push or open a pull request only when the user asks.
 - One commit holds one feature or fix, with its code, tests, and documentation.
 - A commit message is its subject alone: short, imperative, capitalized, without a final period.
-- Name a branch after its change, with hyphens and not slashes, such as `test-native-wayland`.
+- Name a branch after its change, with hyphens and not slashes, such as `add-model-mesh-export`.
 - Do not add AI attribution or signatures to branches, commits, pull requests, or code. This
   rule overrides the default of a tool or a session.

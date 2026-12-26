@@ -1,15 +1,25 @@
-"""Build and test both native viewer variants with combined Python coverage."""
+"""Build both native viewer variants, and test both on X11 and the EGL one on Wayland."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 ROOT = Path(__file__).resolve().parents[1]
+EGL_TESTS = ["tests/test_qteglcadwidget.py", "tests/test_model_preparation.py"]
+WESTON_TIMEOUT = 10
 BOOTSTRAP = """
 import os, sys
 sys.path.insert(0, os.environ["CAD_TEST_PACKAGE"])
@@ -20,9 +30,10 @@ sys.meta_path[:] = [
 import pytest
 class BackendCheck:
     @pytest.fixture(scope="session", autouse=True)
-    def check_backend(self):
+    def check_backend(self, qapp):
         from composeui_cad._core import render_backend
         assert render_backend == os.environ["CAD_TEST_BACKEND"], render_backend
+        assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
 raise SystemExit(pytest.main(sys.argv[1:], plugins=[BackendCheck()]))
 """
 SITE_CUSTOMIZE = """
@@ -76,11 +87,85 @@ def stage_package(directory: Path, extension: Path) -> None:
     (directory / "sitecustomize.py").write_text(SITE_CUSTOMIZE, encoding="utf-8")
 
 
+def find_weston() -> str:
+    weston = shutil.which("weston")
+    if weston is None:
+        msg = "Weston is required to test native Wayland. Install the weston package"
+        raise FileNotFoundError(msg)
+    return weston
+
+
+@contextmanager
+def wayland_compositor(weston: str) -> Generator[dict[str, str]]:
+    """Run a private headless Weston and yield the environment that selects it."""
+    # A Unix socket path has a short limit, so do not nest this directory in another one.
+    with tempfile.TemporaryDirectory(prefix="cad-wayland-") as temporary:
+        runtime = Path(temporary)
+        env = {"XDG_RUNTIME_DIR": temporary, "WAYLAND_DISPLAY": "composeui-cad"}
+        log = runtime / "weston.log"
+        with log.open("w", encoding="utf-8") as output:
+            process = subprocess.Popen(  # noqa: S603  # The arguments are fixed.
+                [
+                    weston,
+                    "--backend=headless-backend.so",
+                    f"--socket={env['WAYLAND_DISPLAY']}",
+                    "--width=1280",
+                    "--height=1024",
+                    "--idle-time=0",
+                    "--no-config",
+                ],
+                env={**os.environ, **env},
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        try:
+            deadline = time.monotonic() + WESTON_TIMEOUT
+            while not (runtime / env["WAYLAND_DISPLAY"]).is_socket():
+                if process.poll() is not None or time.monotonic() > deadline:
+                    msg = f"Weston did not start:\n{log.read_text(encoding='utf-8')}"
+                    raise RuntimeError(msg)
+                time.sleep(0.05)
+            yield env
+        finally:
+            if process.poll() is not None:
+                # The tests only show a lost connection: the log holds the cause.
+                sys.stderr.write(
+                    f"Weston exited with code {process.returncode}:\n"
+                    f"{log.read_text(encoding='utf-8')}\n"
+                )
+            process.terminate()
+            try:
+                process.wait(timeout=WESTON_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -> None:
+    run(
+        [
+            sys.executable,
+            "-c",
+            BOOTSTRAP,
+            *targets,
+            "--cov=src",
+            "--cov-append",
+            "--cov-report=",
+            "--cov-fail-under=0",
+            *pytest_args,
+        ],
+        env=env,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--x11-occt", required=True, type=Path)
     parser.add_argument("--egl-occt", required=True, type=Path)
     args, pytest_args = parser.parse_known_args()
+    weston = find_weston()
+    # Python skips cleanup on SIGTERM by default, which would leave Weston running.
+    signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
 
     nanobind_dir = subprocess.check_output(
         [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
@@ -93,35 +178,25 @@ def main() -> None:
         temp = Path(temporary)
         env = os.environ.copy()
         env["COVERAGE_FILE"] = str(temp / ".coverage")
+        env.pop("QT_XCB_GL_INTEGRATION", None)
+        environments = {}
         for backend, extension in extensions.items():
             package_root = temp / backend
             stage_package(package_root, extension)
-            env["CAD_TEST_PACKAGE"] = str(package_root)
-            env["CAD_TEST_BACKEND"] = backend
-            env["PYTHONPATH"] = str(package_root)
-            if backend == "egl":
-                env["QT_XCB_GL_INTEGRATION"] = "xcb_egl"
-            else:
-                env.pop("QT_XCB_GL_INTEGRATION", None)
-            targets = (
-                ["tests"]
-                if backend == "x11"
-                else ["tests/test_qteglcadwidget.py", "tests/test_model_preparation.py"]
-            )
-            run(
-                [
-                    sys.executable,
-                    "-c",
-                    BOOTSTRAP,
-                    *targets,
-                    "--cov=src",
-                    "--cov-append",
-                    "--cov-report=",
-                    "--cov-fail-under=0",
-                    *pytest_args,
-                ],
-                env=env,
-            )
+            environments[backend] = {
+                **env,
+                "CAD_TEST_PACKAGE": str(package_root),
+                "CAD_TEST_BACKEND": backend,
+                "PYTHONPATH": str(package_root),
+                "QT_QPA_PLATFORM": "xcb",
+            }
+        run_tests(["tests"], pytest_args, environments["x11"])
+        egl = environments["egl"]
+        run_tests(EGL_TESTS, pytest_args, {**egl, "QT_XCB_GL_INTEGRATION": "xcb_egl"})
+        with wayland_compositor(weston) as compositor:
+            # Without DISPLAY, nothing can fall back to X11.
+            egl.pop("DISPLAY", None)
+            run_tests(EGL_TESTS, pytest_args, {**egl, **compositor, "QT_QPA_PLATFORM": "wayland"})
         run([sys.executable, "-m", "coverage", "report", "--show-missing"], env=env)
 
 

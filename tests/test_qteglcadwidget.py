@@ -46,6 +46,9 @@ def test_rejects_x11_viewer_backend() -> None:
 
 
 @pytest.mark.skipif(render_backend != "egl", reason="Requires the EGL viewer build")
+@pytest.mark.skipif(
+    os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Checks Qt platforms that need X11"
+)
 @pytest.mark.parametrize(
     ("platform", "integration", "problem"),
     [
@@ -411,6 +414,7 @@ sys.meta_path[:] = [
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
 from qtpy.QtGui import QOpenGLContext
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad import EglContextRestoreError
 from composeui_cad.qteglcadwidget import QtEglCadWidget
@@ -419,7 +423,8 @@ app = QApplication([])
 widget = QtEglCadWidget()
 widget.resize(400, 300)
 widget.show()
-app.processEvents()
+# The first paint binds the framebuffer that a direct redraw needs. Wayland paints it later.
+assert QTest.qWaitForWindowExposed(widget, 5000)
 assert widget.initialization_error is None
 egl = ctypes.CDLL("libEGL.so.1")
 egl.eglGetCurrentContext.restype = ctypes.c_void_p
@@ -1386,6 +1391,7 @@ sys.meta_path[:] = [
     finder for finder in sys.meta_path
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad import EglContextRestoreError, ViewerInvalidError
 from composeui_cad.qteglcadwidget import QtEglCadWidget
@@ -1394,7 +1400,7 @@ app = QApplication([])
 widget = QtEglCadWidget()
 widget.resize(100, 100)
 widget.show()
-app.processEvents()
+assert QTest.qWaitForWindowExposed(widget, 5000)
 assert widget.initialization_error is None
 widget.makeCurrent()
 try:
@@ -1415,7 +1421,7 @@ try:
         raise AssertionError("Expected the native viewer to reject reuse")
     assert widget.viewer_error is not None
     widget.retry_rendering()
-    app.processEvents()
+    widget.grabFramebuffer()
     assert widget.viewer_error is None
     assert widget._viewer.is_valid
 finally:
