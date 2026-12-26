@@ -1,5 +1,10 @@
+#include <atomic>
+#include <chrono>
+#include <cstring>
 #include <dlfcn.h>
 #include <stdexcept>
+#include <sys/mman.h>
+#include <thread>
 
 namespace
 {
@@ -8,6 +13,9 @@ bool armed = false;
 bool fail_cleanup = false;
 bool fail_remove = false;
 bool fail_fit = false;
+std::atomic<int> triangulations = 0;
+std::atomic<bool> hold_triangulation = false;
+bool crash_triangulation = false;
 
 template <typename Function> Function load_occt_function(const char *name)
 {
@@ -37,6 +45,43 @@ extern "C" void inject_occt_remove_failure()
 extern "C" void inject_occt_fit_failure()
 {
   fail_fit = true;
+}
+
+extern "C" int count_occt_triangulations()
+{
+  return triangulations;
+}
+
+extern "C" void hold_occt_triangulation(bool hold)
+{
+  hold_triangulation = hold;
+}
+
+extern "C" void inject_occt_triangulation_crash()
+{
+  crash_triangulation = true;
+}
+
+extern "C" bool
+_ZN28StdPrs_ToolTriangulatedShape10TessellateERK12TopoDS_ShapeRKN11opencascade6handleI12Prs3d_DrawerEE(
+    const void *shape, const void *drawer)
+{
+  using Tessellate = bool (*)(const void *, const void *);
+  static const auto tessellate =
+      load_occt_function<Tessellate>("_ZN28StdPrs_ToolTriangulatedShape10TessellateERK12TopoDS_"
+                                     "ShapeRKN11opencascade6handleI12Prs3d"
+                                     "_DrawerEE");
+  ++triangulations;
+  while (hold_triangulation)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  if (crash_triangulation)
+  {
+    void *protected_page = mmap(nullptr, 1, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    std::memset(protected_page, 0, 1);
+  }
+  return tessellate(shape, drawer);
 }
 
 extern "C" void

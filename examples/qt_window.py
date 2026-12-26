@@ -3,16 +3,38 @@
 from __future__ import annotations
 
 import sys
-from itertools import cycle
 from pathlib import Path
 
+from qtpy.QtCore import QThread, Signal
 from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import QApplication
+from typing_extensions import override
 
-from composeui_cad import read_step
+from composeui_cad import Model, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
+
+
+class Loader(QThread):
+    """Read a STEP file on a thread, so that the window does not freeze."""
+
+    loaded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, path: Path) -> None:
+        """Keep the path of the file to read."""
+        super().__init__()
+        self._path = path
+
+    @override
+    def run(self) -> None:
+        """Read the file and send the model or the error to the thread of the window."""
+        try:
+            self.loaded.emit(read_step(self._path))
+        except ValueError as error:
+            self.failed.emit(str(error))
+
 
 app = QApplication(sys.argv)
 widget = QtCadWidget()
@@ -22,21 +44,36 @@ widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
 widget.selection_changed.connect(lambda selected_model: print("Selected model:", selected_model))  # noqa: T201
 widget.show()
-screw_model = read_step(STEP_FILES / "screw.step")
-linkrods_model = read_step(STEP_FILES / "linkrods.step")
-widget.set_model(screw_model)
 
 print("Qt platform:", app.platformName())  # noqa: T201
 
-models = cycle((linkrods_model, screw_model))
+models: list[Model] = []
+
+
+def add_model(model: Model) -> None:
+    """Display the first model. Keep the others for the Space key."""
+    models.append(model)
+    if len(models) == 1:
+        widget.set_model(model)
 
 
 def switch_model() -> None:
-    widget.set_model(next(models))
+    """Display the next model that is loaded."""
+    if models:
+        models.append(models.pop(0))
+        widget.set_model(models[0])
 
 
 switch_shortcut = QShortcut(QKeySequence("Space"), widget)
 switch_shortcut.activated.connect(switch_model)
 
+loaders = [Loader(STEP_FILES / name) for name in ("screw.step", "linkrods.step")]
+for loader in loaders:
+    loader.loaded.connect(add_model)
+    loader.failed.connect(lambda message: print("Error:", message))  # noqa: T201
+    loader.start()
 
-sys.exit(app.exec())
+exit_code = app.exec()
+for loader in loaders:
+    loader.wait()  # Qt aborts when a running thread is destroyed.
+sys.exit(exit_code)

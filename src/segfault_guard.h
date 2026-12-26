@@ -1,0 +1,76 @@
+#pragma once
+
+#ifndef _WIN32
+#include <pthread.h>
+#include <signal.h>
+
+#include <OSD_SIGSEGV.hxx>
+#include <Standard_ErrorHandler.hxx>
+#endif
+
+// OCCT dereferences a null pointer when it converts some damaged STEP files. Its conversion code
+// can turn this crash into a failed shape, but only while a signal handler asks for it. While this
+// guard lives, a crash of the thread that created it goes to OCCT. The handler belongs to the whole
+// process, so the caller must hold a lock that allows one guard at a time.
+//
+// OCCT jumps over the destructors between the crash and its `try` block, so the guarded code must
+// not hold a lock of OCCT. `STEPControl_Reader::ReadFile` holds one: call it before.
+class SegfaultGuard
+{
+public:
+  SegfaultGuard()
+  {
+#ifndef _WIN32
+    state().thread = pthread_self();
+    struct sigaction action = {};
+    action.sa_handler = handle;
+    // The jump leaves the handler without a return. A stack overflow needs the alternate stack.
+    action.sa_flags = SA_NODEFER | SA_ONSTACK;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, &state().previous);
+#endif
+  }
+  ~SegfaultGuard()
+  {
+#ifndef _WIN32
+    // Keep a handler that another thread installed in the meantime, for example `faulthandler`.
+    struct sigaction current = {};
+    sigaction(SIGSEGV, nullptr, &current);
+    if (current.sa_handler == handle)
+    {
+      sigaction(SIGSEGV, &state().previous, nullptr);
+    }
+#endif
+  }
+
+  SegfaultGuard(const SegfaultGuard &) = delete;
+  SegfaultGuard &operator=(const SegfaultGuard &) = delete;
+  SegfaultGuard(SegfaultGuard &&) = delete;
+  SegfaultGuard &operator=(SegfaultGuard &&) = delete;
+
+#ifndef _WIN32
+private:
+  struct State
+  {
+    pthread_t thread = {};
+    struct sigaction previous = {};
+  };
+
+  static State &state()
+  {
+    static State state;
+    return state;
+  }
+
+  static void handle(int /*signal*/)
+  {
+    if (pthread_equal(pthread_self(), state().thread) != 0 && Standard_ErrorHandler::IsInTryBlock())
+    {
+      Standard_ErrorHandler::Abort(OSD_SIGSEGV("OCCT crashed"));
+    }
+    // Not a crash that OCCT can handle: the instruction runs again and reaches the previous
+    // handler.
+    sigaction(SIGSEGV, &state().previous, nullptr);
+  }
+#endif
+};

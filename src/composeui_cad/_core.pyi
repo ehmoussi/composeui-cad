@@ -8,6 +8,8 @@ class Model:
     def missing_shapes(
         self,
     ) -> dict[Literal["boundary", "edge", "face", "solid", "surface"], int]: ...
+    @property
+    def undefined_references(self) -> int: ...
 
 class Viewer:
     @property

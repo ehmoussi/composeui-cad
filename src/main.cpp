@@ -3,16 +3,20 @@
 #include <nanobind/stl/string.h>
 
 #include "egl_operation.h"
+#include "segfault_guard.h"
 
 #include <array>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_Check.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
 #include <Interface_InterfaceModel.hxx>
@@ -55,6 +59,8 @@
 #include <AIS_DisplayMode.hxx>
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
+#include <Prs3d_Drawer.hxx>
+#include <StdPrs_ToolTriangulatedShape.hxx>
 
 namespace nb = nanobind;
 
@@ -220,8 +226,9 @@ using MissingShapes = std::map<std::string, int>;
 class Model
 {
 public:
-  Model(TopoDS_Shape shape, MissingShapes missing_shapes)
-      : _shape(std::move(shape)), _missing_shapes(std::move(missing_shapes))
+  Model(TopoDS_Shape shape, MissingShapes missing_shapes, int undefined_references)
+      : _shape(std::move(shape)), _missing_shapes(std::move(missing_shapes)),
+        _undefined_references(undefined_references)
   {
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
@@ -232,10 +239,15 @@ public:
   {
     return _missing_shapes;
   }
+  [[nodiscard]] int undefined_references() const
+  {
+    return _undefined_references;
+  }
 
 private:
   TopoDS_Shape _shape;
   MissingShapes _missing_shapes;
+  int _undefined_references;
 };
 
 class ViewerInvalidError : public std::runtime_error
@@ -387,6 +399,9 @@ public:
     run_operation(
         [&] {
           Handle(AIS_Shape) candidate = make_handle<AIS_Shape>(model.shape());
+          // `read_step` created the triangles. OCCT would check them again, and try again to create
+          // those that it could not.
+          candidate->Attributes()->SetAutoTriangulation(false);
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -745,14 +760,33 @@ private:
   std::set<const Standard_Transient *> _surfaces;
 };
 
+// The reader reports each reference to an entity that the file does not define. The original form
+// of its message is constant: the final form adds the identifiers.
+int count_undefined_references(const STEPControl_Reader &reader)
+{
+  const Handle(Interface_Check) check = reader.WS()->Model()->GlobalCheck();
+  int count = 0;
+  for (int index = 1; index <= check->NbFails(); ++index)
+  {
+    count += std::string_view(check->CFail(index, false)) == "Unresolved Reference" ? 1 : 0;
+  }
+  return count;
+}
+
+// This function runs without the GIL, so that a thread can read a file while the others run. It
+// must not use a Python object.
 Model read_step(const std::string &path)
 {
+  // The first reader initializes global data of OCCT without a lock.
+  static std::mutex mutex;
+  const std::scoped_lock lock(mutex);
   STEPControl_Reader reader;
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
   {
     const std::string message = "Failed to read the step file: " + path;
     throw nb::value_error(message.c_str());
   }
+  const SegfaultGuard guard;
   if (reader.TransferRoots() == 0)
   {
     const std::string message = "Failed to transfer shapes from the STEP file: " + path;
@@ -764,7 +798,10 @@ Model read_step(const std::string &path)
     const std::string message = "The STEP file produced nothing to display: " + path;
     throw nb::value_error(message.c_str());
   }
-  return {shape, MissingShapeCounter(reader.WS()).count()};
+  MissingShapes missing_shapes = MissingShapeCounter(reader.WS()).count();
+  // The viewer reuses these triangles. It would otherwise create them on the thread of the window.
+  StdPrs_ToolTriangulatedShape::Tessellate(shape, make_handle<Prs3d_Drawer>());
+  return {shape, std::move(missing_shapes), count_undefined_references(reader)};
 }
 
 bool egl_context_is_current()
@@ -782,9 +819,13 @@ NB_MODULE(_core, m)
   nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
   nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
-  nb::class_<Model>(m, "Model").def_prop_ro("missing_shapes", &Model::missing_shapes, R"pbdoc(
+  nb::class_<Model>(m, "Model")
+      .def_prop_ro("missing_shapes", &Model::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
+  )pbdoc")
+      .def_prop_ro("undefined_references", &Model::undefined_references, R"pbdoc(
+      The number of references in the file to an entity that the file does not define.
   )pbdoc");
 
   nb::class_<Viewer>(m, "Viewer")
@@ -805,7 +846,7 @@ NB_MODULE(_core, m)
       .def("resize", &Viewer::resize);
 
   m.def("_egl_context_is_current", &egl_context_is_current);
-  m.def("read_step", &read_step, R"pbdoc(
+  m.def("read_step", &read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(
       Read a STEP file.
   )pbdoc");
 }

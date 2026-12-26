@@ -1,5 +1,8 @@
 # composeui-cad
 
+`composeui-cad` is checked only on Linux. The viewer requires EGL, which Windows and macOS do not
+provide.
+
 ## Build the OCCT vendor
 
 The OCCT build requires CMake, a C++ compiler, and development packages for its enabled
@@ -108,6 +111,61 @@ other losses can go unreported. For example, `read_step` does not check coordina
 geometry, or an outline that the file defines but OCCT cannot convert.
 `QtCadWidget` displays an incomplete model without a warning: check `missing_shapes` in the
 application.
+
+`undefined_references` counts the references in the file to an entity that the file does not define.
+If it is not 0, the file is damaged, for example by a manual change. The model can still be
+complete, because the reference can belong to data that `read_step` does not use.
+
+### Keep the window responsive
+
+A large file can take several seconds. `read_step` releases Python's global lock (the GIL), so
+another thread can call it. Give the model to the widget on the thread of the window. In this
+example, `widget` is a `QtCadWidget`:
+
+```python
+from qtpy.QtCore import QThread, Signal
+
+from composeui_cad import read_step
+
+
+class Loader(QThread):
+    loaded = Signal(object)
+    failed = Signal(str)
+
+    def run(self):
+        try:
+            self.loaded.emit(read_step("assembly.step"))
+        except ValueError as error:
+            self.failed.emit(str(error))
+
+
+loader = Loader()
+loader.loaded.connect(widget.set_model)
+loader.failed.connect(print)
+loader.start()
+```
+
+Keep a reference to the thread, and call `loader.wait()` before the application exits.
+`examples/qt_window.py` is a complete example. Concurrent reads run one after the other. Do not fork
+the process during a read: a read in the child process would wait forever. With `multiprocessing`,
+use the `spawn` method.
+
+`read_step` also creates the triangles that the viewer displays, so that the first display does less
+work on the thread of the window. The display of a large model can still block the window for a
+moment.
+
+### Files that crash OCCT
+
+OCCT crashes on some damaged files. On Linux, `read_step` lets OCCT turn an invalid memory access
+during the conversion into missing shapes. If nothing is left to display, it raises `ValueError`.
+This protection has limits:
+
+- The memory that OCCT used for the lost shapes is not released.
+- It does not cover a crash while OCCT parses the file, a crash in the viewer, or another type of
+  crash. These still end the process.
+- OCCT can also crash while it creates the triangles of a face. `read_step` then keeps the face, but
+  the viewer can display it incompletely, and `missing_shapes` does not count it.
+- It is not checked on macOS. Windows has no protection.
 
 ## Viewer failures and recovery
 

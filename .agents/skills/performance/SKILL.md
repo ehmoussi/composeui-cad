@@ -40,9 +40,11 @@ For each piece of code, ask how many times it runs and on how much data.
 ### The GIL and threads
 
 - **Keep the Qt thread free.** Loading a large STEP file on it blocks the window.
-- **A Python thread helps only if the native code releases the GIL.** `read_step` holds it
-  today, so a loading thread still blocks the interface. Before you release it, check that the code
-  touches no Python object and that OCCT supports the concurrent use.
+- **A Python thread helps only if the native code releases the GIL.** `read_step` releases it. The
+  viewer operations hold it. Before you release it elsewhere, check that the code touches no Python
+  object and that OCCT supports the concurrent use.
+- **`read_step` creates the triangles,** and the viewer never does: it turns off OCCT's automatic
+  triangulation. Change the deflection in `read_step`.
 - **OpenGL work stays on the thread of its context.** Load the `state-machines` skill before you
   add a thread.
 

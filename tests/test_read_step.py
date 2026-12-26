@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,13 @@ SECOND_BROKEN_SOLID = {
     PART: "#11 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#12,#9001),#1236);\n"
     "#9001 = MANIFOLD_SOLID_BREP('',#9999);"
 }
+# Without this point of a curve, OCCT dereferences a null pointer.
+CRASH = {"#91 = CARTESIAN_POINT('',(1.7084874644,-1.89248391648));\n": ""}
+SECOND_SOLID = {
+    PART: "#11 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#12,#9001),#1236);\n"
+    "#9001 = MANIFOLD_SOLID_BREP('',#9002);\n"
+    "#9002 = CLOSED_SHELL('',(#709));"
+}
 
 
 def _edited_screw(path: Path, changes: dict[str, str]) -> Path:
@@ -36,6 +44,17 @@ def _edited_screw(path: Path, changes: dict[str, str]) -> Path:
         content = content.replace(old, new)
     path.write_text(content)
     return path
+
+
+def _run_child(script: str, *arguments: Path) -> subprocess.CompletedProcess[str]:
+    """Run a script that can crash or block the process."""
+    return subprocess.run(  # noqa: S603  # Interpreter and script are fixed.
+        [sys.executable, "-c", script, *map(str, arguments)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
 
 
 def test_load_valid_step_file() -> None:
@@ -185,6 +204,120 @@ def test_file_without_shape_raises(tmp_path: Path) -> None:
     path.write_text(f"{header}DATA;\n#1 = APPLICATION_CONTEXT('');\nENDSEC;\nEND-ISO-10303-21;\n")
     with pytest.raises(ValueError, match="Failed to transfer"):
         read_step(path)
+
+
+@pytest.mark.parametrize(
+    ("changes", "count"),
+    [
+        pytest.param({}, 0, id="complete file"),
+        pytest.param(BROKEN_EDGE, 1, id="one reference"),
+        pytest.param(
+            {FACE: "#14 = ADVANCED_FACE('',(#15,#9998,#9999),#49,.F.);"}, 2, id="two references"
+        ),
+        pytest.param(
+            {FACE: "#14 = ADVANCED_FACE('',(#15,#9999,#9999),#49,.F.);"}, 2, id="same entity twice"
+        ),
+        # OCCT keeps this syntax error in the same list as the undefined references.
+        pytest.param({SOLID: f"{SOLID}\n;"}, 0, id="syntax error"),
+    ],
+)
+def test_undefined_references_are_counted(
+    tmp_path: Path, changes: dict[str, str], count: int
+) -> None:
+    path = _edited_screw(tmp_path / "references.step", changes)
+    assert read_step(path).undefined_references == count
+
+
+def test_complete_model_can_have_an_undefined_reference(tmp_path: Path) -> None:
+    unused = f"{SOLID}\n#9001 = VERTEX_POINT('',#9999);"
+    model = read_step(_edited_screw(tmp_path / "unused.step", {SOLID: unused}))
+    assert model.undefined_references == 1
+    assert model.missing_shapes == {}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The crash handler is checked on Linux only")
+def test_occt_crash_raises_and_the_next_read_works(tmp_path: Path) -> None:
+    script = """
+import sys
+from composeui_cad import read_step
+
+for _ in range(2):
+    try:
+        read_step(sys.argv[1])
+    except ValueError as error:
+        assert "nothing to display" in str(error), error
+    else:
+        raise AssertionError("the damaged file gave a model")
+    assert read_step(sys.argv[2]).missing_shapes == {}
+"""
+    result = _run_child(script, _edited_screw(tmp_path / "crash.step", CRASH), STEP_FILE)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The crash handler is checked on Linux only")
+def test_occt_crash_keeps_the_other_solid(tmp_path: Path) -> None:
+    script = """
+import sys
+from composeui_cad import read_step
+
+assert read_step(sys.argv[1]).missing_shapes == {}
+assert read_step(sys.argv[2]).missing_shapes == {"solid": 1}
+"""
+    result = _run_child(
+        script,
+        _edited_screw(tmp_path / "two_solids.step", SECOND_SOLID),
+        _edited_screw(tmp_path / "one_crash.step", {**SECOND_SOLID, **CRASH}),
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The crash handler is checked on Linux only")
+def test_concurrent_reads_restore_the_crash_handler(tmp_path: Path) -> None:
+    script = """
+import ctypes, faulthandler, sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from composeui_cad import read_step
+
+faulthandler.enable()
+barrier = Barrier(4)
+
+def read(path):
+    barrier.wait()
+    try:
+        return read_step(path).missing_shapes
+    except ValueError:
+        return "error"
+
+with ThreadPoolExecutor(4) as executor:
+    for _ in range(5):
+        assert list(executor.map(read, sys.argv[1:] * 2)) == ["error", {}] * 2
+print("read", flush=True)
+ctypes.string_at(0)
+"""
+    result = _run_child(script, _edited_screw(tmp_path / "crash.step", CRASH), STEP_FILE)
+    assert result.stdout.splitlines()[-1:] == ["read"], result.stderr
+    assert result.returncode == -signal.SIGSEGV
+    assert "Fatal Python error: Segmentation fault" in result.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a named pipe")
+def test_other_threads_run_during_a_read(tmp_path: Path) -> None:
+    # The read waits for the content of the pipe, which only the main thread can give.
+    script = """
+import os, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from composeui_cad import read_step
+
+os.mkfifo(sys.argv[2])
+with ThreadPoolExecutor(1) as executor:
+    future = executor.submit(read_step, sys.argv[2])
+    Path(sys.argv[2]).write_bytes(Path(sys.argv[1]).read_bytes())
+    assert future.result().missing_shapes == {}
+"""
+    result = _run_child(script, STEP_FILE, tmp_path / "pipe.step")
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux dynamic loader behavior")

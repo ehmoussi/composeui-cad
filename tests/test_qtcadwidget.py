@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
 
 import pytest
-from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
+from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt, QThread, Signal
 from qtpy.QtGui import QMouseEvent, QOffscreenSurface, QOpenGLContext, QWheelEvent
+from typing_extensions import override
 
 import composeui_cad
 from composeui_cad import ViewerInvalidError, read_step
@@ -208,6 +209,29 @@ def _drawn_model(widget: QtCadWidget) -> tuple[QImage, QRect]:
     assert points
     columns, rows = zip(*points)
     return image, QRect(QPoint(min(columns), min(rows)), QPoint(max(columns), max(rows)))
+
+
+class _Loader(QThread):
+    loaded = Signal(object)
+
+    @override
+    def run(self) -> None:
+        self.loaded.emit(read_step(SCREW_STEP_FILE))
+
+
+def test_model_read_on_a_thread_is_displayed(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    loader = _Loader()
+    loader.loaded.connect(widget.set_model)
+    with qtbot.waitSignal(loader.loaded, timeout=10_000) as loaded:
+        loader.start()
+    assert loader.wait(10_000)
+    assert loaded.args is not None
+    _select_model(qtbot, widget, loaded.args[0])
 
 
 def test_incomplete_model_is_displayed(qtbot: QtBot, tmp_path: Path) -> None:

@@ -18,6 +18,9 @@ def read_step(path: StrPath) -> Model:
 
     Raise ``ValueError`` if the file cannot be read or if it gives nothing to display.
 
+    Call it from a thread to keep a window responsive: it releases the GIL. Concurrent calls run
+    one after the other. The function also creates the triangles that the viewer displays.
+
     OCCT can convert some shapes and fail on others, for example in a damaged file. The model then
     omits the shapes that failed, and ``Model.missing_shapes`` counts them by type, for example
     ``{"face": 2, "solid": 1}``. A type without a missing shape has no key. The types are:
@@ -27,6 +30,12 @@ def read_step(path: StrPath) -> Model:
       them stay in the model, but their shape can be wrong.
 
     An empty dictionary does not prove that the model is correct: other losses can go unreported.
+    ``Model.undefined_references`` counts the references in the file to an entity that the file does
+    not define. Such a file is damaged, even if no shape is missing.
+
+    Some damaged files make OCCT crash. On Linux, OCCT can turn an invalid memory access during the
+    conversion into missing shapes. The memory that it used for them is not released. Other crashes
+    still end the process.
     """
     return _read_step(str(path))
 

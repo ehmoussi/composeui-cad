@@ -14,6 +14,11 @@ find_package(OpenGL REQUIRED COMPONENTS EGL)
 nanobind_add_module(_core src/main.cpp)
 target_compile_features(_core PRIVATE cxx_std_17)
 
+# OCCT is compiled with this definition, except by MSVC. src/segfault_guard.h needs the same one.
+if(NOT MSVC)
+    target_compile_definitions(_core PRIVATE OCC_CONVERT_SIGNALS)
+endif()
+
 target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(_core PRIVATE
     TKernel
