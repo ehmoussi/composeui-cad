@@ -1,69 +1,112 @@
 ---
 name: test-audit
-description: "Use when writing, changing, reviewing, or auditing composeui-cad tests, including Python-to-C++ bindings, packaging, native lifetimes, concurrency, and property-based tests. Focus on independent behavioral evidence and avoid redundant implementation-coupled tests."
+description: "Use when writing, changing, reviewing, or auditing composeui-cad tests, including Python-to-C++ bindings, Qt widgets, packaging, native lifetimes, concurrency, and property-based tests. Focus on independent behavioral evidence and avoid redundant implementation-coupled tests."
 ---
 
 # Test Audit
 
-The repository has a test suite under `tests/`. `make test` runs it with pytest and
-pytest-cov under Xvfb, with a 100% coverage threshold. It needs the X11 and OCCT setup
-described in `AGENTS.md`. Do not claim a CI workflow works until verified.
+`make test` builds both variants and runs the suite under Xvfb with software OpenGL. `AGENTS.md`
+("Tests") gives the commands and their limits. Do not claim that a CI workflow, native Wayland, or
+hardware rendering works until it is checked.
 
 ## Authoring gate
 
-Before adding a test, identify:
+Before you add a test, answer these questions. A missing answer means: do not add it yet.
 
-1. The observable behavior or independent contract it protects.
-2. A plausible regression that would make it fail.
-3. Why existing tests do not already cover that risk.
-4. The right boundary and a way to test it without adding production code only for tests.
+1. What observable behavior or independent contract does it protect?
+2. What credible regression makes it fail?
+3. Why do existing tests not catch that failure? Prefer a new `parametrize` case to a
+   near-duplicate test.
+4. Does it need production code that no production caller needs? If so, test at the real boundary.
+5. If timing matters, how does it prove that the intended order occurred?
+6. Can a type make the failure impossible? If so, change the type instead (`AGENTS.md`, "Code
+   style").
 
-Prefer a small parametrized test to near-duplicates. Avoid assertions that repeat the
-implementation, expected results produced by the function under test, assertion-free
-coverage probes, and mocks that implement the behavior being checked. A refactor that
-preserves behavior should not normally break the test.
+A refactor that preserves behavior should not break the test. A regression test must fail on the
+code before the fix, for the intended reason.
 
-## Python and native boundaries
+## Choose the boundary
 
-- Test user-visible behavior through the installed Python package, not only a private C++
-  helper. When a native export is public in its own right, test that contract too.
-- Check return values, types, errors, and edge cases using independent expected results.
-  Check ownership and lifetime behavior when objects or callbacks cross the binding boundary.
-- Keep `src/composeui_cad/_core.pyi` consistent with exports in `src/main.cpp`. Static
-  checks complement runtime tests; neither proves the other.
-- For build or distribution changes, test an actual build or installation when feasible,
-  including import of the installed extension. A source-tree-only test may miss packaging
-  or missing native library dependencies.
-- For native crashes or deadlocks, run the scenario in a subprocess with a timeout so a
-  failure does not bring down or hang the whole suite. When relevant, use available native
-  diagnostics or sanitizers and report the platform and configuration.
+- **Widget behavior:** a real `QtEglCadWidget` or `QtCadWidget` with `qtbot`. Act with real mouse
+  and window events. Assert on the rendered image, the signals, and the public attributes.
+- **Native behavior:** the Python API. Check return values, types, errors, and edge cases with
+  expected results that do not come from the code under test.
+- **Qt platform or OpenGL integration:** a child process for each case. Qt reads
+  `QT_QPA_PLATFORM` and `QT_XCB_GL_INTEGRATION` once, when the application starts. Set them
+  explicitly: the EGL suite inherits `xcb_egl`.
+- **Native failure:** a small `LD_PRELOAD` shim that makes one real call fail, such as
+  `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`.
+- **Crash, deadlock, or destruction order:** a child process with a timeout. Assert on its return
+  code, and show its output on failure.
+- **Build or packaging:** a real build or an installed wheel, outside the source tree. A test in
+  the source tree can miss a missing library.
 
-## Concurrency and properties
+Test each variant for the code that it owns. Mark an EGL test with
+`skipif(render_backend != "egl")`: the X11 run then skips it. Check that the EGL run reports it as
+passed. Do not repeat the same scenario on both variants when they share the code.
 
-Wait for work using joins, events, barriers, or bounded condition waits, not fixed sleeps.
-Use the `state-machines` skill to enumerate lifecycle and ordering cases.
+Keep `src/composeui_cad/_core.pyi` consistent with `src/main.cpp`. Static checks complement runtime
+tests; neither proves the other.
 
-Use property-based tests when a pure rule, round trip, or independent implementation gives
-a useful oracle. Hypothesis is not currently a project dependency: add it only when needed
-and authorized by the task. Choose inputs that reach edge cases, retain known regression
-inputs, and do not discard unexpected exceptions. Avoid expensive native setup per input
-unless the test needs isolation.
+## Wait for the result, not for time
 
-## Auditing existing tests
+- Wait on the state or signal that the test reads: `qtbot.waitUntil(...)`,
+  `qtbot.waitSignal(...)`, `qtbot.wait_exposed(...)`, or `QTest.qWaitForWindowExposed(...)` in a
+  child process, and check its result.
+- `grabFramebuffer()` draws at once. `update()` only requests a paint. On the `offscreen` platform,
+  `repaint()` can return without calling `paintGL()`.
+- For threads, use joins, events, barriers, or bounded condition waits. A fixed sleep does not
+  prove an order.
+- Fix a flaky test from a failure that you can cause. Do not hide it with a retry.
 
-Read the full test, its production owner, callers, and neighboring tests before proposing
-removal. Record the behavior protected, plausible failures, overlapping coverage, and risks.
-Keep tests for independent contracts and credible regressions even if they look similar.
-Do not delete production code or test support just to reduce line count; verify non-test
-callers and preserve unrelated work. For a broad audit, report evidence and get the user's
-approval before a large deletion or restructuring.
+## Property-based tests
+
+Use one when a pure rule, a round trip, or another implementation gives a useful oracle.
+Hypothesis is not a project dependency: add it only when the task authorizes it. Do not use it for
+rendered widgets, which are too slow for many inputs. Keep each input that found a bug as a fixed
+case, and do not discard unexpected exceptions.
+
+## Junk patterns
+
+Reject a new test that matches one of these, and look for them in an audit:
+
+- no assertion, or an assertion only that code ran, to raise coverage;
+- a value set and read back without passing through the widget or the native code;
+- an expected value that the code under test produced;
+- a mock that implements the behavior that the test checks;
+- an assertion on private calls that a real widget test already covers;
+- a copied list of exports, fields, or build options that must change with each refactor;
+- an exact copy of a message, when only one part of it is the contract;
+- a test that passes for an unrelated reason, such as a skip or an error from another guard;
+- a name that promises more than the inputs exercise;
+- a fixed pause before reading the result of asynchronous work.
+
+A private function or a patch is acceptable when no real event can reach a defensive path. Say why
+in a comment.
+
+## Audit existing tests
+
+Read the full test, its production owner, callers, neighboring tests, and history before you
+propose a removal. For each candidate, record:
+
+- its name and location, and the failure that it can detect;
+- the stronger test that remains, or why none is needed;
+- the production or support code that the removal unlocks;
+- the risk, and the command that validates the change.
+
+Keep a test of an independent contract or a credible regression even if it is slow or looks like
+another one. Keep tests of public API, errors, object lifetime, context restoration, Python 3.9
+compatibility, and packaging. If a test fails before your change, treat it as a possible product
+bug. For a broad audit, report the evidence and get the user's approval before you delete.
 
 ## Validation
 
-Run focused tests using the established runner when tests exist, for example
-`uv run pytest tests/test_example.py -k <case>` after confirming the file exists. For a bug
-regression, demonstrate failure before the fix for the intended reason when practical,
-without discarding other work. Run relevant broader tests, `uv run ruff check`, and
-`git diff --check`; report any missing dependencies or unavailable checks. Coverage is a
-signal, not proof of a useful assertion. Do not claim CI, browser, or 100% branch coverage
-unless it is configured and actually checked.
+1. Run the affected tests, as `AGENTS.md` ("Tests") describes.
+2. Break the protected code temporarily and check that the test fails for the intended reason.
+   Restore the code without discarding other work.
+3. For a timing test, delay the work or hold it with an event. The test must still pass.
+4. Run `uv run ruff check`, `make mypy`, and `git diff --check`.
+5. Run the full `make test` on the final code. Compare passed and skipped counts with the
+   previous run, and explain a difference.
+6. Report the checks that ran and those that could not. Coverage is a signal, not proof of a
+   useful assertion.
