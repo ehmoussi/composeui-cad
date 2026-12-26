@@ -1,0 +1,8 @@
+# The shims replace functions of EGL and OCCT to simulate failures.
+InheritParentConfig: true
+# Removed: a shim must have the exact name of the function that it replaces, the loader and Python
+# must find its functions from outside the file, and a global variable arms each failure.
+Checks: >-
+  -bugprone-reserved-identifier,
+  -misc-use-internal-linkage,
+  -cppcoreguidelines-avoid-non-const-global-variables

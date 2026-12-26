@@ -161,3 +161,9 @@ unbound context. If restoration fails, the operation raises
 `composeui_cad.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
 the message reports both failures. The operation might already have changed the viewer; the
 exception does not guarantee rollback.
+
+## Check the code
+
+`make check` checks the formatting, the lint rules, and the types of the Python code, then the
+formatting and the lint rules of the C and C++ code. The C++ checks need the OCCT installation. To
+check only one language, run `make check-python` or `make check-cpp`. `make format` formats both.

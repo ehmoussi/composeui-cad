@@ -4,15 +4,22 @@
 
 #include "egl_operation.h"
 
+#include <array>
+#include <exception>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
+#include <IFSelect_ReturnStatus.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
 #include <Interface_InterfaceModel.hxx>
 #include <STEPControl_Reader.hxx>
+#include <Standard_Handle.hxx>
+#include <Standard_Transient.hxx>
+#include <Standard_Type.hxx>
 #include <StepRepr_RepresentationItem.hxx>
 #include <StepShape_ConnectedFaceSet.hxx>
 #include <StepShape_EdgeCurve.hxx>
@@ -20,15 +27,14 @@
 #include <StepShape_Face.hxx>
 #include <StepShape_FaceBasedSurfaceModel.hxx>
 #include <StepShape_FaceBound.hxx>
-#include <StepShape_Loop.hxx>
 #include <StepShape_OrientedEdge.hxx>
 #include <StepShape_ShapeRepresentation.hxx>
 #include <StepShape_ShellBasedSurfaceModel.hxx>
 #include <StepShape_SolidModel.hxx>
+#include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TransferBRep.hxx>
-#include <Transfer_Binder.hxx>
 #include <Transfer_TransientProcess.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
@@ -42,15 +48,36 @@
 #include <V3d_Viewer.hxx>
 
 #include <EGL/egl.h>
+#include <EGL/eglplatform.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
 
+#include <AIS_DisplayMode.hxx>
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 
-#include <stdexcept>
-
 namespace nb = nanobind;
+
+namespace
+{
+
+// Create an OCCT object. Use it instead of `new`, so that a handle always owns the object.
+template <typename T, typename... Args> Handle(T) make_handle(Args &&...args)
+{
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)  # The handle releases the object.
+  return Handle(T)(new T(std::forward<Args>(args)...));
+}
+
+template <typename Function> Function load_gl_function(const char *name)
+{
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)  # EGL returns a generic pointer.
+  const auto function = reinterpret_cast<Function>(eglGetProcAddress(name));
+  if (function == nullptr)
+  {
+    throw std::runtime_error("Could not load OpenGL framebuffer functions");
+  }
+  return function;
+}
 
 // OCCT may bind its own EGL surface even when Qt made the same context current.
 class EglCurrentGuard
@@ -61,14 +88,16 @@ public:
         _draw(eglGetCurrentSurface(EGL_DRAW)), _read(eglGetCurrentSurface(EGL_READ))
   {
   }
+  ~EglCurrentGuard() = default;
 
   void restore()
   {
     if (_display == EGL_NO_DISPLAY)
     {
-      const EGLDisplay current_display = eglGetCurrentDisplay();
+      EGLDisplay current_display = eglGetCurrentDisplay();
       if (current_display != EGL_NO_DISPLAY &&
-          !eglMakeCurrent(current_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+          eglMakeCurrent(current_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) !=
+              EGL_TRUE)
       {
         throw EglContextRestoreError("Failed to restore the previous unbound EGL context");
       }
@@ -76,7 +105,7 @@ public:
     }
     if ((eglGetCurrentDisplay() != _display || eglGetCurrentContext() != _context ||
          eglGetCurrentSurface(EGL_DRAW) != _draw || eglGetCurrentSurface(EGL_READ) != _read) &&
-        !eglMakeCurrent(_display, _draw, _read, _context))
+        eglMakeCurrent(_display, _draw, _read, _context) != EGL_TRUE)
     {
       throw EglContextRestoreError("Failed to restore the previous EGL context and surfaces");
     }
@@ -84,6 +113,8 @@ public:
 
   EglCurrentGuard(const EglCurrentGuard &) = delete;
   EglCurrentGuard &operator=(const EglCurrentGuard &) = delete;
+  EglCurrentGuard(EglCurrentGuard &&) = delete;
+  EglCurrentGuard &operator=(EglCurrentGuard &&) = delete;
 
 private:
   EGLDisplay _display;
@@ -99,15 +130,7 @@ public:
   {
     using GetInteger = void(APIENTRYP)(GLenum, GLint *);
 
-    const auto get_integer = reinterpret_cast<GetInteger>(eglGetProcAddress("glGetIntegerv"));
-    _bind_framebuffer =
-        reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(eglGetProcAddress("glBindFramebuffer"));
-
-    if (get_integer == nullptr || _bind_framebuffer == nullptr)
-    {
-      throw std::runtime_error("Could not load OpenGL framebuffer functions");
-    }
-
+    const auto get_integer = load_gl_function<GetInteger>("glGetIntegerv");
     get_integer(GL_DRAW_FRAMEBUFFER_BINDING, &_draw_framebuffer);
     get_integer(GL_READ_FRAMEBUFFER_BINDING, &_read_framebuffer);
     _bind_framebuffer(GL_FRAMEBUFFER, 0);
@@ -120,9 +143,12 @@ public:
 
   DefaultFramebufferGuard(const DefaultFramebufferGuard &) = delete;
   DefaultFramebufferGuard &operator=(const DefaultFramebufferGuard &) = delete;
+  DefaultFramebufferGuard(DefaultFramebufferGuard &&) = delete;
+  DefaultFramebufferGuard &operator=(DefaultFramebufferGuard &&) = delete;
 
 private:
-  PFNGLBINDFRAMEBUFFERPROC _bind_framebuffer = nullptr;
+  PFNGLBINDFRAMEBUFFERPROC _bind_framebuffer =
+      load_gl_function<PFNGLBINDFRAMEBUFFERPROC>("glBindFramebuffer");
   GLint _draw_framebuffer = 0;
   GLint _read_framebuffer = 0;
 };
@@ -133,26 +159,27 @@ public:
   void create(EGLDisplay display, EGLContext context)
   {
     EGLint config_id = 0;
-    if (!eglQueryContext(display, context, EGL_CONFIG_ID, &config_id))
+    if (eglQueryContext(display, context, EGL_CONFIG_ID, &config_id) != EGL_TRUE)
     {
       throw std::runtime_error("Could not query the EGL context configuration");
     }
 
-    const EGLint config_attributes[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
+    const std::array<EGLint, 3> config_attributes = {EGL_CONFIG_ID, config_id, EGL_NONE};
     EGLConfig config = nullptr;
     EGLint count = 0;
-    if (!eglChooseConfig(display, config_attributes, &config, 1, &count) || count != 1)
+    if (eglChooseConfig(display, config_attributes.data(), &config, 1, &count) != EGL_TRUE ||
+        count != 1)
     {
       throw std::runtime_error("Could not find the EGL context configuration");
     }
-    const EGLint surface_attributes[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    const std::array<EGLint, 5> surface_attributes = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
     _display = display;
-    _surface = eglCreatePbufferSurface(display, config, surface_attributes);
+    _surface = eglCreatePbufferSurface(display, config, surface_attributes.data());
     if (_surface == EGL_NO_SURFACE)
     {
       throw std::runtime_error("Could not create an EGL offscreen surface");
     }
-    if (!eglMakeCurrent(display, _surface, _surface, context))
+    if (eglMakeCurrent(display, _surface, _surface, context) != EGL_TRUE)
     {
       throw std::runtime_error("Could not make the EGL offscreen surface current");
     }
@@ -173,6 +200,7 @@ public:
   }
   EglSurface(const EglSurface &) = delete;
   EglSurface &operator=(const EglSurface &) = delete;
+  EglSurface &operator=(EglSurface &&) = delete;
 
 private:
   EGLDisplay _display = EGL_NO_DISPLAY;
@@ -183,7 +211,7 @@ template <typename Operation>
 auto run_viewer_operation(Operation &&operation) -> decltype(operation())
 {
   EglCurrentGuard guard;
-  return egl_run_operation(std::forward<Operation>(operation), [&guard]() { guard.restore(); });
+  return egl_run_operation(std::forward<Operation>(operation), [&guard] { guard.restore(); });
 }
 
 // The number of missing shapes of each type. A type without a missing shape has no entry.
@@ -192,15 +220,15 @@ using MissingShapes = std::map<std::string, int>;
 class Model
 {
 public:
-  Model(const TopoDS_Shape &shape, MissingShapes missing_shapes)
-      : _shape(shape), _missing_shapes(std::move(missing_shapes))
+  Model(TopoDS_Shape shape, MissingShapes missing_shapes)
+      : _shape(std::move(shape)), _missing_shapes(std::move(missing_shapes))
   {
   }
-  const TopoDS_Shape &shape() const
+  [[nodiscard]] const TopoDS_Shape &shape() const
   {
     return _shape;
   }
-  const MissingShapes &missing_shapes() const
+  [[nodiscard]] const MissingShapes &missing_shapes() const
   {
     return _missing_shapes;
   }
@@ -235,7 +263,7 @@ public:
   {
     try
     {
-      run_viewer_operation([&]() {
+      run_viewer_operation([&] {
         EGLDisplay display = eglGetCurrentDisplay();
         EGLContext context = eglGetCurrentContext();
         if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
@@ -255,30 +283,30 @@ public:
         }
         _owner_draw = eglGetCurrentSurface(EGL_DRAW);
         _owner_read = eglGetCurrentSurface(EGL_READ);
-        _driver = new OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false);
+        _driver = make_handle<OpenGl_GraphicDriver>(Handle(Aspect_DisplayConnection)(), false);
         if (!_driver->InitEglContext(display, context, nullptr))
         {
           throw std::runtime_error("Failed to initialize the OCCT EGL driver");
         }
         _driver->SetBuffersNoSwap(true);
-        _viewer = new V3d_Viewer(_driver);
+        _viewer = make_handle<V3d_Viewer>(_driver);
         _view = _viewer->CreateView();
         _view->SetImmediateUpdate(false);
-        _window = new Aspect_NeutralWindow();
+        _window = make_handle<Aspect_NeutralWindow>();
         _window->SetSize(width, height);
         _window->SetVirtual(true);
         {
-          DefaultFramebufferGuard framebuffer_guard;
+          const DefaultFramebufferGuard framebuffer_guard;
           _view->SetWindow(_window, context);
         }
         _viewer->SetDefaultLights();
         _viewer->SetLightOn();
-        _context = new AIS_InteractiveContext(_viewer);
+        _context = make_handle<AIS_InteractiveContext>(_viewer);
       });
     }
     catch (...)
     {
-      egl_finish_operation(std::current_exception(), [&]() {
+      egl_finish_operation(std::current_exception(), [&] {
         if (!_driver.IsNull() && !has_owner_context())
         {
           quarantine_if_unsafe();
@@ -303,12 +331,17 @@ public:
     }
   }
 
-  bool is_valid() const
+  Viewer(const Viewer &) = delete;
+  Viewer &operator=(const Viewer &) = delete;
+  Viewer(Viewer &&) = delete;
+  Viewer &operator=(Viewer &&) = delete;
+
+  [[nodiscard]] bool is_valid() const
   {
     return _valid;
   }
 
-  bool egl_owner_context_is_current() const
+  [[nodiscard]] bool egl_owner_context_is_current() const
   {
     return _owner_context != EGL_NO_CONTEXT && _owner_display != EGL_NO_DISPLAY &&
            has_owner_context();
@@ -327,7 +360,7 @@ public:
       throw std::runtime_error("Native viewer cleanup requires its owning EGL context");
     }
     run_viewer_operation(
-        [&]() { ViewerResources resources(std::move(static_cast<ViewerResources &>(*this))); });
+        [&] { const ViewerResources resources(std::move(static_cast<ViewerResources &>(*this))); });
   }
 
   void close_on_context_destruction()
@@ -339,9 +372,9 @@ public:
     }
     // Only called during Qt's aboutToBeDestroyed signal: the native context and
     // offscreen surface still exist even if their Python wrappers are invalid.
-    run_viewer_operation([&]() {
+    run_viewer_operation([&] {
       if (!has_owner_context() &&
-          !eglMakeCurrent(_owner_display, _owner_draw, _owner_read, _owner_context))
+          eglMakeCurrent(_owner_display, _owner_draw, _owner_read, _owner_context) != EGL_TRUE)
       {
         throw std::runtime_error("Could not acquire the owning EGL context for destruction");
       }
@@ -352,8 +385,8 @@ public:
   void display(const Model &model)
   {
     run_operation(
-        [&]() {
-          Handle(AIS_Shape) candidate = new AIS_Shape(model.shape());
+        [&] {
+          Handle(AIS_Shape) candidate = make_handle<AIS_Shape>(model.shape());
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -381,7 +414,7 @@ public:
             {
               _context->Remove(_shape, false);
             }
-            _shape = candidate;
+            _shape = std::move(candidate);
             _view->FitAll();
           }
           catch (...)
@@ -396,17 +429,17 @@ public:
 
   void start_rotation(int x, int y)
   {
-    run_operation([&]() { _view->StartRotation(x, y); });
+    run_operation([&] { _view->StartRotation(x, y); });
   }
 
   void rotate(int x, int y)
   {
-    run_operation([&]() { _view->Rotation(x, y); });
+    run_operation([&] { _view->Rotation(x, y); });
   }
 
   void zoom(double factor)
   {
-    run_operation([&]() {
+    run_operation([&] {
       if (factor <= 0.0)
       {
         throw nb::value_error("Zoom factor must be positive");
@@ -417,17 +450,17 @@ public:
 
   void pan(int dx, int dy)
   {
-    run_operation([&]() { _view->Pan(dx, dy); });
+    run_operation([&] { _view->Pan(dx, dy); });
   }
 
   void fit_all()
   {
-    run_operation([&]() { _view->FitAll(); });
+    run_operation([&] { _view->FitAll(); });
   }
 
   bool select_at(int x, int y)
   {
-    return run_operation([&]() {
+    return run_operation([&] {
       _context->MoveTo(x, y, _view, false);
       _context->SelectDetected();
       return _context->NbSelected() > 0;
@@ -436,13 +469,13 @@ public:
 
   void redraw()
   {
-    run_operation([&]() {
+    run_operation([&] {
       const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
       if (gl_context.IsNull() || !gl_context->MakeCurrent())
       {
         throw std::runtime_error("The OCCT OpenGL context is not current");
       }
-      Handle(OpenGl_FrameBuffer) frame_buffer = new OpenGl_FrameBuffer();
+      Handle(OpenGl_FrameBuffer) frame_buffer = make_handle<OpenGl_FrameBuffer>();
       if (!frame_buffer->InitWrapper(gl_context))
       {
         throw std::runtime_error("Failed to wrap the current frame buffer");
@@ -454,7 +487,7 @@ public:
 
   void resize(int width, int height)
   {
-    run_operation([&]() {
+    run_operation([&] {
       if (width <= 0 || height <= 0)
       {
         throw nb::value_error("Viewer dimension must be positive");
@@ -504,7 +537,7 @@ private:
   }
 
   bool _valid = true;
-  bool has_owner_context() const
+  [[nodiscard]] bool has_owner_context() const
   {
     return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;
   }
@@ -591,93 +624,126 @@ int count_undefined_faces(const Handle(StepShape_ConnectedFaceSet) & shell)
   return count;
 }
 
+bool has_result(const Handle(Transfer_TransientProcess) & process,
+                const Handle(Standard_Transient) & entity)
+{
+  return !TransferBRep::ShapeResult(process, entity).IsNull();
+}
+
+// OCCT skips on purpose the entities that no part uses, such as construction planes. These have no
+// binder. The faces and edges of a solid get one when their conversion fails.
+bool has_failed(const Handle(Transfer_TransientProcess) & process,
+                const Handle(Standard_Transient) & entity)
+{
+  return !process->Find(entity).IsNull() && !has_result(process, entity);
+}
+
+bool is_surface(const Handle(StepRepr_RepresentationItem) & item)
+{
+  return item->IsKind(STANDARD_TYPE(StepShape_ShellBasedSurfaceModel)) ||
+         item->IsKind(STANDARD_TYPE(StepShape_FaceBasedSurfaceModel));
+}
+
 // OCCT's own messages do not say reliably what is lost: it reports a lost solid as a warning.
 // Compare the STEP entities with their results instead.
-MissingShapes find_missing_shapes(const STEPControl_Reader &reader)
+class MissingShapeCounter
 {
-  const Handle(XSControl_WorkSession) session = reader.WS();
-  const Handle(Interface_InterfaceModel) entities = session->Model();
-  const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
-
-  MissingShapes missing;
-  // Two representations can share a solid or a surface.
-  std::set<const Standard_Transient *> missing_solids;
-  std::set<const Standard_Transient *> missing_surfaces;
-  for (int index = 1; index <= entities->NbEntities(); ++index)
+public:
+  explicit MissingShapeCounter(const Handle(XSControl_WorkSession) & session)
+      : _session(session), _process(session->TransferReader()->TransientProcess())
   {
-    const Handle(Standard_Transient) entity = entities->Value(index);
-    const Handle(StepShape_Face) face = Handle(StepShape_Face)::DownCast(entity);
-    if (!face.IsNull() || entity->IsKind(STANDARD_TYPE(StepShape_EdgeCurve)))
+  }
+
+  MissingShapes count()
+  {
+    const Handle(Interface_InterfaceModel) entities = _session->Model();
+    for (int index = 1; index <= entities->NbEntities(); ++index)
     {
-      // OCCT skips on purpose the entities that no part uses, such as construction planes. These
-      // have no binder. The faces and edges of a solid get one when their conversion fails.
-      if (process->Find(entity).IsNull())
-      {
-        continue;
-      }
-      if (TransferBRep::ShapeResult(process, entity).IsNull())
-      {
-        ++missing[face.IsNull() ? "edge" : "face"];
-      }
-      else if (!face.IsNull())
-      {
-        const int missing_boundaries = count_missing_boundaries(face);
-        if (missing_boundaries > 0)
-        {
-          missing["boundary"] += missing_boundaries;
-        }
-      }
-      continue;
+      visit(entities->Value(index));
     }
-    const Handle(StepShape_ConnectedFaceSet) shell =
-        Handle(StepShape_ConnectedFaceSet)::DownCast(entity);
-    if (!shell.IsNull())
+    add("solid", static_cast<int>(_solids.size()));
+    add("surface", static_cast<int>(_surfaces.size()));
+    return std::move(_missing);
+  }
+
+private:
+  // A type without a missing shape must have no entry.
+  void add(const char *type, int count)
+  {
+    if (count > 0)
+    {
+      _missing[type] += count;
+    }
+  }
+
+  void visit(const Handle(Standard_Transient) & entity)
+  {
+    if (const auto face = Handle(StepShape_Face)::DownCast(entity); !face.IsNull())
+    {
+      visit_face(face);
+    }
+    else if (entity->IsKind(STANDARD_TYPE(StepShape_EdgeCurve)))
+    {
+      add("edge", has_failed(_process, entity) ? 1 : 0);
+    }
+    else if (const auto shell = Handle(StepShape_ConnectedFaceSet)::DownCast(entity);
+             !shell.IsNull())
     {
       // Without a result, the shell is unused or its whole solid or surface is missing.
-      const int undefined_faces =
-          TransferBRep::ShapeResult(process, shell).IsNull() ? 0 : count_undefined_faces(shell);
-      if (undefined_faces > 0)
-      {
-        missing["face"] += undefined_faces;
-      }
-      continue;
+      add("face", has_result(_process, shell) ? count_undefined_faces(shell) : 0);
     }
-    // A lost solid or surface can have no binder, so look for those of the representations in use.
-    const Handle(StepShape_ShapeRepresentation) representation =
-        Handle(StepShape_ShapeRepresentation)::DownCast(entity);
-    if (representation.IsNull() || representation->Items().IsNull() ||
-        session->Graph().Sharings(representation).NbEntities() == 0)
+    else if (const auto representation = Handle(StepShape_ShapeRepresentation)::DownCast(entity);
+             !representation.IsNull())
     {
-      continue;
+      visit_representation(representation);
     }
-    for (int item_index = 1; item_index <= representation->NbItems(); ++item_index)
+  }
+
+  void visit_face(const Handle(StepShape_Face) & face)
+  {
+    if (has_failed(_process, face))
     {
-      const Handle(StepRepr_RepresentationItem) item = representation->ItemsValue(item_index);
-      if (item.IsNull() || !TransferBRep::ShapeResult(process, item).IsNull())
+      add("face", 1);
+    }
+    else if (has_result(_process, face))
+    {
+      add("boundary", count_missing_boundaries(face));
+    }
+  }
+
+  // A lost solid or surface can have no binder, so look for those of the representations in use.
+  void visit_representation(const Handle(StepShape_ShapeRepresentation) & representation)
+  {
+    if (representation->Items().IsNull() ||
+        _session->Graph().Sharings(representation).NbEntities() == 0)
+    {
+      return;
+    }
+    for (int index = 1; index <= representation->NbItems(); ++index)
+    {
+      const Handle(StepRepr_RepresentationItem) item = representation->ItemsValue(index);
+      if (item.IsNull() || has_result(_process, item))
       {
         continue;
       }
       if (item->IsKind(STANDARD_TYPE(StepShape_SolidModel)))
       {
-        missing_solids.insert(item.get());
+        _solids.insert(item.get());
       }
-      else if (item->IsKind(STANDARD_TYPE(StepShape_ShellBasedSurfaceModel)) ||
-               item->IsKind(STANDARD_TYPE(StepShape_FaceBasedSurfaceModel)))
+      else if (is_surface(item))
       {
-        missing_surfaces.insert(item.get());
+        _surfaces.insert(item.get());
       }
     }
   }
-  if (!missing_solids.empty())
-  {
-    missing["solid"] = static_cast<int>(missing_solids.size());
-  }
-  if (!missing_surfaces.empty())
-  {
-    missing["surface"] = static_cast<int>(missing_surfaces.size());
-  }
-  return missing;
-}
+
+  Handle(XSControl_WorkSession) _session;
+  Handle(Transfer_TransientProcess) _process;
+  MissingShapes _missing;
+  // Two representations can share a solid or a surface.
+  std::set<const Standard_Transient *> _solids;
+  std::set<const Standard_Transient *> _surfaces;
+};
 
 Model read_step(const std::string &path)
 {
@@ -698,7 +764,7 @@ Model read_step(const std::string &path)
     const std::string message = "The STEP file produced nothing to display: " + path;
     throw nb::value_error(message.c_str());
   }
-  return Model(shape, find_missing_shapes(reader));
+  return {shape, MissingShapeCounter(reader.WS()).count()};
 }
 
 bool egl_context_is_current()
@@ -706,6 +772,10 @@ bool egl_context_is_current()
   return eglGetCurrentContext() != EGL_NO_CONTEXT;
 }
 
+} // namespace
+
+// The macro and the class wrappers of nanobind generate code that these checks reject.
+// NOLINTBEGIN(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)
 NB_MODULE(_core, m)
 {
   m.doc() = "composeui-cad module";
@@ -739,3 +809,4 @@ NB_MODULE(_core, m)
       Read a STEP file.
   )pbdoc");
 }
+// NOLINTEND(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)

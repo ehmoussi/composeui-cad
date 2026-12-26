@@ -1,0 +1,40 @@
+# Like Ruff's `select = ["ALL"]`: enable whole families, then remove a check for a stated reason.
+# `tests/.clang-tidy` removes more checks for the test shims.
+Checks: >-
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  clang-diagnostic-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  google-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -modernize-use-trailing-return-type,
+  -portability-avoid-pragma-once,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cppcoreguidelines-avoid-c-arrays
+# Removed: `auto f() -> int` is a matter of taste, common compilers support `#pragma once`, and the
+# last three are other names of bugprone-reserved-identifier and modernize-avoid-c-arrays.
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/(src|tests)/[^/]+\.h$'
+ExtraArgs:
+  - -Wall
+  - -Wextra
+  - -Wpedantic
+  - -Wshadow
+  - -Wconversion
+  - -Wsign-conversion
+  - -Wold-style-cast
+  - -Wnon-virtual-dtor
+  - -Woverloaded-virtual
+CheckOptions:
+  # `nanobind/nanobind.h` includes nanobind's other headers. The `stl` headers register conversions
+  # to Python types, and the code does not name what they define.
+  misc-include-cleaner.IgnoreHeaders: 'nanobind/.*'
+  readability-identifier-length.IgnoredParameterNames: '^(d?[xy]|m)$'

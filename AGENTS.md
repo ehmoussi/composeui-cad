@@ -20,10 +20,12 @@ make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/oc
 make build-occt           # download and build OCCT
 make install-occt         # build and install OCCT
 uv sync --group dev       # install the project with its native extension
-make format               # ruff format
+make format               # ruff format, and clang-format for C and C++
 make check_fix            # ruff check --fix
-make lint                 # format and fix lint
+make lint                 # format, and fix Python lint
 make check                # check formatting, lint, and types without modifying files
+make check-python         # the same, for Python only
+make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
 uv run ruff check         # lint without modifying files
 uv run python -m examples.qt_window  # Qt example, on Wayland or X11
 ```
@@ -43,6 +45,10 @@ default of four parallel jobs. `make install-occt` also installs it, by default 
 libraries use relative runtime paths. The editable extension records the OCCT library directory
 found by CMake. Reinstall OCCT and rebuild the editable package after changing runtime paths;
 the editable package depends on that installation remaining at the recorded path.
+
+`make check-cpp` configures the extension in `build/lint`, so it requires the OCCT installation.
+clang-tidy reads the compiler options of `src/main.cpp` from there. The `Makefile` gives the options
+of the files in `tests/`. `.clang-tidy` also enables stricter compiler warnings.
 
 The inherited type checker targets other than `make mypy` refer to undefined dependency groups.
 Verify and update these targets when setting up the corresponding workflows. Avoid `make clean`
@@ -78,6 +84,7 @@ examples/                            # Qt example
 scripts/test_backends.py             # builds the extension and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
 CMakeLists.txt                       # builds and installs the _core extension
+.clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it
 pyproject.toml                       # package, build, lint and development configuration
 Makefile                             # development commands and OCCT download
 .agents/skills/                      # focused workflows for coding agents
@@ -138,6 +145,10 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Import Qt through `qtpy`, never directly from `PySide6` or `PyQt*`.
 - Fix a lint error instead of adding `noqa`. A justified `noqa` gives its reason, for example
   `# noqa: BLE001  # Do not raise across a Qt callback.`
+- For C and C++, follow `.clang-format` and `.clang-tidy`, which enables whole families of checks.
+  Fix a finding instead of adding `NOLINT`. A justified `NOLINT` names the check and gives its
+  reason. Ask the user before you add one or remove a check from the configuration.
+- Create an OCCT object that a `Handle` owns with `make_handle<T>(...)`, not with `new`.
 - Prefer a type that makes an invalid state impossible to a test that checks for it. For
   example, use one `Optional` object with required fields, not two `Optional` fields that must
   agree. A type cannot see the native side, the order of events, or a widget's life: these need

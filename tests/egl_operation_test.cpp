@@ -1,12 +1,20 @@
 #include "../src/egl_operation.h"
 
 #include <cassert>
+#include <exception>
+#include <iostream>
+#include <stdexcept>
 #include <string>
 
-int main()
+namespace
+{
+
+void test_egl_run_operation()
 {
   int restores = 0;
-  assert(egl_run_operation([] { return 42; }, [&] { ++restores; }) == 42);
+  constexpr int expected = 42;
+  const int result = egl_run_operation([] { return expected; }, [&] { ++restores; });
+  assert(result == expected);
   assert(restores == 1);
 
   try
@@ -51,4 +59,20 @@ int main()
     assert(message.find("restore error") != std::string::npos);
   }
   assert(restores == 4);
+}
+
+} // namespace
+
+int main()
+{
+  try
+  {
+    test_egl_run_operation();
+  }
+  catch (const std::exception &error)
+  {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+  return 0;
 }

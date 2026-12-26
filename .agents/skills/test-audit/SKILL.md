@@ -111,7 +111,7 @@ bug. For a broad audit, report the evidence and get the user's approval before y
 2. Break the protected code temporarily and check that the test fails for the intended reason.
    Restore the code without discarding other work.
 3. For a timing test, delay the work or hold it with an event. The test must still pass.
-4. Run `uv run ruff check`, `make mypy`, and `git diff --check`.
+4. Run `make check` and `git diff --check`. `make check-python` is enough when no C or C++ changes.
 5. Run the full `make test` on the final code. Compare passed and skipped counts with the
    previous run, and explain a difference.
 6. Report the checks that ran and those that could not. Coverage is a signal, not proof of a

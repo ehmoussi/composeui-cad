@@ -34,7 +34,7 @@ void egl_finish_operation(const std::exception_ptr &operation_error, Restore &&r
 {
   try
   {
-    restore();
+    std::forward<Restore>(restore)();
   }
   catch (...)
   {
@@ -62,7 +62,7 @@ auto egl_run_operation(Operation &&operation, Restore &&restore) -> decltype(ope
   {
     try
     {
-      operation();
+      std::forward<Operation>(operation)();
     }
     catch (...)
     {
@@ -75,7 +75,7 @@ auto egl_run_operation(Operation &&operation, Restore &&restore) -> decltype(ope
     std::optional<Result> result;
     try
     {
-      result.emplace(operation());
+      result.emplace(std::forward<Operation>(operation)());
     }
     catch (...)
     {

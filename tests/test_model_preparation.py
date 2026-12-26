@@ -22,11 +22,6 @@ def test_native_failure_preservation_and_recovery(tmp_path: Path, failure_stage:
     assert compiler is not None
     shim = tmp_path / "occt_display_failure.so"
     source = Path(__file__).with_name("occt_display_failure_shim.cpp")
-    subprocess.run(  # noqa: S603  # Compile the fixed test shim.
-        [compiler, "-shared", "-fPIC", str(source), "-ldl", "-o", str(shim)],
-        check=True,
-        timeout=30,
-    )
     ldd = shutil.which("ldd")
     assert ldd is not None
     dependencies = subprocess.run(  # noqa: S603  # Inspect the loaded extension.
@@ -34,9 +29,23 @@ def test_native_failure_preservation_and_recovery(tmp_path: Path, failure_stage:
     ).stdout
     match = re.search(r"libTKV3d\.so\S*\s+=>\s+(.+?)\s+\(0x", dependencies)
     assert match is not None, dependencies
+    subprocess.run(  # noqa: S603  # Compile the fixed test shim.
+        [
+            compiler,
+            "-std=c++17",
+            "-shared",
+            "-fPIC",
+            f'-DOCCT_LIBRARY="{match.group(1)}"',
+            str(source),
+            "-ldl",
+            "-o",
+            str(shim),
+        ],
+        check=True,
+        timeout=30,
+    )
     env = os.environ.copy()
     env["LD_PRELOAD"] = str(shim)
-    env["CAD_TEST_OCCT_LIBRARY"] = match.group(1)
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     script = """
 import ctypes, sys

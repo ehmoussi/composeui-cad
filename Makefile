@@ -38,14 +38,31 @@ build-occt: download-occt
 install-occt: build-occt
 	cmake --install build/occt-egl --config Release
 
+CPP_FILES = $(wildcard src/*.cpp src/*.h tests/*.c tests/*.cpp tests/*.h)
+
 .PHONY: format
 format:
 	uv run ruff format
+	uv run clang-format -i $(CPP_FILES)
 
-.PHONY: check
-check: mypy
+.PHONY: check check-python check-cpp
+check: check-python check-cpp
+
+check-python: mypy
 	uv run ruff format --check
 	uv run ruff check
+
+# clang-tidy reads the compiler options of the extension from the CMake configuration.
+check-cpp:
+	uv run clang-format --dry-run --Werror $(CPP_FILES)
+	cmake -S . -B build/lint -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSKBUILD_PROJECT_NAME=composeui_cad \
+		-DPython_EXECUTABLE="$$(uv run python -c 'import sys; print(sys.executable)')" \
+		-Dnanobind_DIR="$$(uv run python -m nanobind --cmake_dir)" \
+		-DOpenCASCADE_DIR="$(OCCT_INSTALL_PREFIX)/lib/cmake/opencascade"
+	uv run clang-tidy --quiet -p build/lint $(wildcard src/*.cpp)
+	uv run clang-tidy --quiet $(wildcard tests/*.c) -- -std=c17
+	uv run clang-tidy --quiet $(wildcard tests/*.cpp) -- \
+		-std=c++17 -DOCCT_LIBRARY='"libTKV3d.so"'
 
 .PHONY: check_fix
 check_fix:

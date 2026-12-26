@@ -41,6 +41,8 @@ build-backend = "scikit_build_core.build"
 
 [dependency-groups]
 dev = [
+    "clang-format>=23.1.8",
+    "clang-tidy>=23.1.8",
     "mypy>=1.19.1",
     "nanobind>=2.15.0",
     "pyside6>=6.10.3",
