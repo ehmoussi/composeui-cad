@@ -35,13 +35,14 @@ from composeui_cad._viewer import _egl_context_is_current
 from composeui_cad.viewer import (
     Camera,
     EglContextRestoreError,
+    FaceGroup,
     FacePick,
     Viewer,
     ViewerInvalidError,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterable
 
     from qtpy.QtWidgets import QWidget
 
@@ -52,6 +53,8 @@ if TYPE_CHECKING:
 GL_FRAMEBUFFER = 0x8D40
 # The model's color on a light and on a dark background: the first color of ComposeUI's meshes
 _MODEL_COLORS = {False: "#3a6ea5", True: "#5b8fd0"}
+# The same for the faces in none of the groups shown
+_OTHER_COLORS = {False: "#a0a0a0", True: "#707070"}
 # The lightness of a color past which a background is light
 _LIGHT = 128
 # The sine of the angle below which two directions are parallel
@@ -135,7 +138,7 @@ class QtCadWidget(QOpenGLWidget):
     The same error is not emitted again when Qt recreates the context.
     Call ``retry_initialization()`` to retry on the next paint.
     ``rendering_failed`` reports the first error of a paint, an input event, or a change of the
-    colors or the camera. ``rendering_error`` retains it, and the widget stops drawing
+    colors, the groups, or the camera. ``rendering_error`` retains it, and the widget stops drawing
     until ``retry_rendering()``.
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
@@ -186,6 +189,8 @@ class QtCadWidget(QOpenGLWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._edges = _Edges()
+        self._groups: tuple[FaceGroup, ...] = ()
+        self._other_opacity = 1.0
         self._axes = OrientationAxes(self)
         self._axes.hide()
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
@@ -241,6 +246,26 @@ class QtCadWidget(QOpenGLWidget):
             raise ValueError(msg)
         self._edges = _Edges(is_shown, width, color)
         self._change_viewer(self._apply_colors)
+
+    def set_groups(self, groups: Iterable[FaceGroup], *, other_opacity: float = 1.0) -> None:
+        """Draw groups of faces in their colors, and the other faces in gray without edges.
+
+        A face of several groups has the color of the last one. ``other_opacity`` goes from 0,
+        which hides the other faces, to 1. The user cannot click hidden faces, and a fit ignores
+        them. Without a group, the whole model has one color. A failure emits
+        ``rendering_failed``.
+        """
+        if not 0 <= other_opacity <= 1:
+            msg = "The opacity of the other faces must be between 0 and 1"
+            raise ValueError(msg)
+        self._groups, self._other_opacity = tuple(groups), other_opacity
+        self._change_viewer(self._apply_groups)
+        self._point_again()
+
+    def _apply_groups(self, viewer: Viewer) -> None:
+        self._apply_colors(viewer)
+        if not self._is_moving and isinstance(self._view, _Side):
+            self._place_camera(viewer)  # The faces shown can be others.
 
     def set_orientation_axes(self, *, is_shown: bool) -> None:
         """Show the x, y, and z axes in the top right corner or not.
@@ -441,10 +466,15 @@ class QtCadWidget(QOpenGLWidget):
         viewer.set_background(_rgb(background))
         edges = self._edges
         viewer.set_style(
-            _rgb(_MODEL_COLORS[is_dark]),
+            _rgb((_OTHER_COLORS if self._groups else _MODEL_COLORS)[is_dark]),
             edges.is_shown,
             edges.width * scale,
             _rgb(edges.color),
+            [
+                (list(group.faces), _rgb(group.dark_color if is_dark else group.color))
+                for group in self._groups
+            ],
+            self._other_opacity,
         )
 
     @override

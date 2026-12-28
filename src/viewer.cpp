@@ -3,6 +3,7 @@
 #include <nanobind/stl/optional.h> // IWYU pragma: keep
 #include <nanobind/stl/pair.h>     // IWYU pragma: keep
 #include <nanobind/stl/tuple.h>    // IWYU pragma: keep
+#include <nanobind/stl/vector.h>   // IWYU pragma: keep
 
 #include "egl_operation.h"
 #include "model.h"
@@ -11,11 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <exception>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <Standard_Handle.hxx>
 
@@ -32,11 +35,14 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 
+#include <AIS_ColoredDrawer.hxx>
+#include <AIS_ColoredShape.hxx>
 #include <AIS_DisplayMode.hxx>
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 #include <Aspect_TypeOfDeflection.hxx>
 #include <Aspect_TypeOfLine.hxx>
+#include <BRep_Builder.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
@@ -51,6 +57,7 @@
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
@@ -254,23 +261,81 @@ gp_Vec to_vec(const Vector &vector)
 // The faces of a model by their numbers, from 1
 using FaceMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
 
+// The numbers of the faces of a group, from 0, and their color.
+using FaceGroup = std::pair<std::vector<int>, Color>;
+
 struct Style
 {
+  // Of the model, or of the faces in no group
   Color color = {0.23, 0.43, 0.65};
   bool has_edges = true;
   double edge_width = 1.0;
   Color edge_color = {0.25, 0.25, 0.25};
+  // Without a group, the whole model has the color. A face of several groups has the last one's.
+  std::vector<FaceGroup> groups;
+  // Of the faces in no group: 0 hides them.
+  double other_opacity = 1.0;
 };
 
 bool is_same(const Style &first, const Style &second)
 {
   const auto tie = [](const Style &style) {
-    return std::tie(style.color, style.has_edges, style.edge_width, style.edge_color);
+    return std::tie(style.color, style.has_edges, style.edge_width, style.edge_color, style.groups,
+                    style.other_opacity);
   };
   return tie(first) == tie(second);
 }
 
-void apply_style(const Handle(AIS_Shape) & shape, const Style &style)
+bool hides_faces(const Style &style)
+{
+  return !style.groups.empty() && style.other_opacity <= 0.0;
+}
+
+// Give each group its color, and draw the other faces without edges.
+void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
+{
+  shape->ClearCustomAspects();
+  if (style.groups.empty())
+  {
+    return;
+  }
+  const std::size_t others = style.groups.size();
+  std::vector<std::size_t> group_of_face(static_cast<std::size_t>(faces.Extent()), others);
+  for (std::size_t group = 0; group < others; ++group)
+  {
+    for (const int face : style.groups.at(group).first)
+    {
+      // A group can name faces that this model does not have.
+      if (face >= 0 && face < faces.Extent())
+      {
+        group_of_face.at(static_cast<std::size_t>(face)) = group;
+      }
+    }
+  }
+  const BRep_Builder builder;
+  std::vector<TopoDS_Compound> parts(others + 1);
+  for (TopoDS_Compound &part : parts)
+  {
+    builder.MakeCompound(part);
+  }
+  for (int face = 0; face < faces.Extent(); ++face)
+  {
+    builder.Add(parts.at(group_of_face.at(static_cast<std::size_t>(face))), faces(face + 1));
+  }
+  for (std::size_t group = 0; group < others; ++group)
+  {
+    const TopoDS_Compound &part = parts.at(group);
+    shape->SetCustomColor(part, to_occt_color(style.groups.at(group).second));
+    // The color also went to the edges.
+    shape->CustomAspects(part)->SetFaceBoundaryAspect(shape->Attributes()->FaceBoundaryAspect());
+  }
+  const Handle(AIS_ColoredDrawer) drawer = shape->CustomAspects(parts.back());
+  drawer->SetHidden(style.other_opacity <= 0.0);
+  drawer->SetFaceBoundaryDraw(false);
+  shape->SetCustomTransparency(parts.back(), 1.0 - style.other_opacity);
+}
+
+void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
 {
   Graphic3d_MaterialAspect material(Graphic3d_NameOfMaterial_DEFAULT);
   material.SetAmbientColor(to_occt_color({AMBIENT_SHARE, AMBIENT_SHARE, AMBIENT_SHARE}));
@@ -286,6 +351,7 @@ void apply_style(const Handle(AIS_Shape) & shape, const Style &style)
   drawer->SetFaceBoundaryUpperContinuity(GeomAbs_C0);
   drawer->SetFaceBoundaryAspect(make_handle<Prs3d_LineAspect>(to_occt_color(style.edge_color),
                                                               Aspect_TOL_SOLID, style.edge_width));
+  apply_groups(shape, faces, style);
 }
 
 class ViewerInvalidError : public std::runtime_error
@@ -303,7 +369,7 @@ struct ViewerResources
   Handle(V3d_View) _view;
   Handle(Aspect_NeutralWindow) _window;
   Handle(AIS_InteractiveContext) _context;
-  Handle(AIS_Shape) _shape;
+  Handle(AIS_ColoredShape) _shape;
 };
 
 class Viewer : private ViewerResources
@@ -447,7 +513,7 @@ public:
   {
     run_operation(
         [&] {
-          Handle(AIS_Shape) candidate = make_handle<AIS_Shape>(model.shape());
+          Handle(AIS_ColoredShape) candidate = make_handle<AIS_ColoredShape>(model.shape());
           FaceMap faces;
           TopExp::MapShapes(model.shape(), TopAbs_FACE, faces);
           // `read_step` created the triangles. OCCT would check them again, and try again to create
@@ -456,7 +522,7 @@ public:
           // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for
           // a relative one, before the first pick.
           candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
-          apply_style(candidate, _style);
+          apply_style(candidate, faces, _style);
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -516,19 +582,27 @@ public:
     run_operation([&] { _view->SetBackgroundColor(to_occt_color(color)); });
   }
 
-  void set_style(const Color &color, bool has_edges, double edge_width, const Color &edge_color)
+  void set_style(const Color &color, bool has_edges, double edge_width, const Color &edge_color,
+                 std::vector<FaceGroup> groups, double other_opacity)
   {
     run_operation([&] {
-      const Style style = {color, has_edges, edge_width, edge_color};
+      const Style style = {
+          color, has_edges, edge_width, edge_color, std::move(groups), other_opacity,
+      };
       if (is_same(style, _style))
       {
         return; // A new display creates all the triangles and edges again.
       }
+      const bool changes_hidden_faces = hides_faces(_style) || hides_faces(style);
       _style = style;
       if (_shape)
       {
-        apply_style(_shape, _style);
+        apply_style(_shape, _faces, _style);
         _context->RecomputePrsOnly(_shape, false);
+        if (changes_hidden_faces)
+        {
+          _context->RecomputeSelectionOnly(_shape);
+        }
       }
     });
   }

@@ -6,7 +6,8 @@ import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from composeui import CameraPreset, CameraSide, MeshCamera, MeshView
+from composeui import CameraPreset, CameraSide, MeshCamera, MeshView, OtherCells
+from composeui.core.chartcolors import series_color
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from qtpy.QtWidgets import QFileDialog
 from typing_extensions import override
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from composeui_cad.qtcadwidget import QtCadWidget
     from composeui_cad.viewer import FacePick
 
+# The opacity of the faces in no shown group, as in ComposeUI's meshes
+_OTHER_OPACITIES = {OtherCells.HIDDEN: 0.0, OtherCells.TRANSPARENT: 0.2, OtherCells.SHOWN: 1.0}
 _LOGGER = logging.getLogger(__name__)
 _MINIMUM_FILLED_HEIGHT = 200
 
@@ -48,6 +51,9 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._refresh_dispatcher.update(
             {
                 "cad_model": self._refresh_cad_model,
+                "groups": self._refresh_groups,
+                "shown_groups": self._refresh_shown_groups,
+                "other_faces": self._refresh_other_faces,
                 "camera": self._refresh_camera,
                 "edges": self._refresh_edges,
                 "edge_width": self._refresh_edge_width,
@@ -134,6 +140,39 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
             )
         self._view.camera_changed.emit()
 
+    def _refresh_groups(
+        self, view: GeometryView, widget: QGeometry, value: dict[str, list[int]]
+    ) -> None:
+        self._show_groups(widget, value, view.shown_groups, view.other_faces)
+
+    def _refresh_shown_groups(
+        self, view: GeometryView, widget: QGeometry, value: list[str]
+    ) -> None:
+        self._show_groups(widget, view.groups, value, view.other_faces)
+
+    def _refresh_other_faces(
+        self, view: GeometryView, widget: QGeometry, value: OtherCells
+    ) -> None:
+        self._show_groups(widget, view.groups, view.shown_groups, value)
+
+    @staticmethod
+    def _show_groups(
+        widget: QGeometry, groups: dict[str, list[int]], names: list[str], others: OtherCells
+    ) -> None:
+        from composeui_cad.viewer import FaceGroup  # noqa: PLC0415  # Loads OpenGL.
+
+        widget.canvas.set_groups(
+            [
+                FaceGroup(
+                    groups.get(name, []),
+                    series_color(index, is_dark=False),
+                    series_color(index, is_dark=True),
+                )
+                for index, name in enumerate(names)
+            ],
+            other_opacity=_OTHER_OPACITIES[others],
+        )
+
     @staticmethod
     def _refresh_edges(view: GeometryView, widget: QGeometry, value: bool) -> None:
         widget.canvas.set_edges(is_shown=value, width=view.edge_width, color=view.edge_color)
@@ -216,7 +255,10 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._reported_error = _get_error(widget.canvas)
 
     def _click(self, pick: FacePick) -> None:
-        self._view.clicked.emit(GeometryPick(pick.face, pick.point))
+        view = self._view
+        groups = tuple(name for name, faces in view.groups.items() if pick.face in faces)
+        group = next((name for name in reversed(view.shown_groups) if name in groups), None)
+        view.clicked.emit(GeometryPick(pick.face, pick.point, group, groups))
 
     def _hover(self, pick: FacePick | None) -> None:
         if pick is not None:  # else the widget hides the text

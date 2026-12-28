@@ -26,7 +26,7 @@ from typing_extensions import override
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
-from composeui_cad.viewer import FacePick, ViewerInvalidError
+from composeui_cad.viewer import FaceGroup, FacePick, ViewerInvalidError
 from tests.images import count_red
 from tests.mouse import move_mouse, rest_mouse
 
@@ -474,6 +474,7 @@ _CHANGES_UNDER_THE_MOUSE: dict[str, Callable[[QtCadWidget], object]] = {
     ),
     "model": lambda widget: widget.set_model(read_step(LINKRODS_STEP_FILE)),
     "clear": lambda widget: widget.clear_model(),
+    "groups": lambda widget: widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")]),
     "side": lambda widget: widget.set_side((0, 0, 1), (0, 1, 0)),
     "fit": lambda widget: widget.fit_all(),
     "resize": lambda widget: widget.resize(640, 480),
@@ -510,6 +511,111 @@ def test_rest_of_the_mouse_gives_the_face_until_a_change(qtbot: QtBot, change: s
     _CHANGES_UNDER_THE_MOUSE[change](widget)
     qtbot.waitUntil(lambda: hovers != [])
     assert hovers == [None]
+
+
+def _count_groups(widget: QtCadWidget) -> dict[str, int]:
+    """Count the pixels of the model by hue, which neither the light nor the smoothing changes."""
+    image = widget.grabFramebuffer()
+    background = image.pixel(0, 0)
+    names = {0: "red", 120: "green"}
+    counts = {"red": 0, "green": 0, "other": 0}
+    for x in range(0, image.width(), 2):
+        for y in range(0, image.height(), 2):
+            if image.pixel(x, y) != background:
+                counts[names.get(image.pixelColor(x, y).hslHue(), "other")] += 1
+    return counts
+
+
+def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.setPalette(_palette("#ffffff"))
+    widget.set_edges(is_shown=False)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    plain = widget.grabFramebuffer()
+    picks: list[FacePick] = []
+    widget.clicked.connect(picks.append)
+    place = _click_model(qtbot, widget)
+    face = picks[-1].face
+    red = FaceGroup([face, 10_000, -1], "#ff0000", "#00ff00")
+
+    widget.set_groups([red])
+    opaque = _count_groups(widget)
+    assert opaque["red"] > 0
+    assert opaque["green"] == 0
+    scale = widget.devicePixelRatioF()
+    color = widget.grabFramebuffer().pixelColor(round(place.x() * scale), round(place.y() * scale))
+    assert color.red() > 0
+    assert color.green() == color.blue() == 0
+
+    # The last group of a face wins, and a dark theme has its own color.
+    widget.set_groups([red, FaceGroup([face], "#00ff00", "#ff0000")])
+    assert _count_groups(widget)["red"] == 0
+    assert _count_groups(widget)["green"] == opaque["red"]
+    widget.setPalette(_palette("#1e1e1e"))
+    assert _count_groups(widget)["red"] == opaque["red"]
+    widget.setPalette(_palette("#ffffff"))
+
+    # The hidden faces leave the group alone, which then fits the view and takes the clicks alone.
+    widget.set_groups([red], other_opacity=0)
+    alone = _count_groups(widget)
+    assert alone["other"] == 0
+    assert alone["red"] > opaque["red"]
+    picks.clear()
+    for x in range(20, 800, 40):
+        for y in range(20, 600, 40):
+            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+    assert {pick.face for pick in picks} == {face}
+
+    widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)
+    assert _count_groups(widget) == {"red": 0, "green": 0, "other": 0}
+    widget.set_groups([])
+    assert widget.grabFramebuffer() == plain
+
+
+def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.setPalette(_palette("#ffffff"))
+    widget.set_edges(is_shown=True, color="#ff0000")
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    widget.set_groups([FaceGroup([], "#00ff00", "#00ff00")])
+    grey = widget.grabFramebuffer()
+    assert count_red(grey) == 0  # The other faces have no edges.
+    widget.set_groups([FaceGroup(range(1000), "#00ff00", "#00ff00")])
+    assert count_red(widget.grabFramebuffer()) > 0  # Those of a group keep their color.
+    widget.set_groups([FaceGroup([], "#00ff00", "#00ff00")], other_opacity=0.2)
+    clear = widget.grabFramebuffer()
+    center = QPoint(clear.width() // 2, clear.height() // 2)
+    assert clear.pixelColor(center).lightness() > grey.pixelColor(center).lightness()
+    assert clear.pixelColor(center) != clear.pixelColor(0, 0)
+    for opacity in (-0.1, 1.1):
+        with pytest.raises(ValueError, match="opacity"):
+            widget.set_groups([], other_opacity=opacity)
+
+
+def test_groups_stay_for_a_new_viewer_and_a_new_model(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.set_edges(is_shown=False)
+    widget.set_groups([FaceGroup(range(1000), "#ff0000", "#ff0000")], other_opacity=0)
+    for step_file in (SCREW_STEP_FILE, LINKRODS_STEP_FILE):
+        widget.set_model(read_step(step_file))
+        with qtbot.wait_exposed(widget):
+            widget.show()
+        counts = _count_groups(widget)
+        assert counts["red"] > 0
+        assert counts["other"] == 0
+        widget.set_model(read_step(step_file))
+        assert _count_groups(widget) == counts
+        widget.close()
 
 
 def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None:
@@ -777,7 +883,7 @@ def test_fit_looks_from_its_side(qtbot: QtBot) -> None:
     assert widget.camera.view_up == pytest.approx((0, 1, 0))
 
 
-@pytest.mark.parametrize("change", ["none", "resize", "wheel", "other button"])
+@pytest.mark.parametrize("change", ["none", "resize", "groups", "wheel", "other button"])
 def test_move_goes_on_through_another_event(qtbot: QtBot, change: str) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
@@ -797,6 +903,10 @@ def test_move_goes_on_through_another_event(qtbot: QtBot, change: str) -> None:
         widget.grabFramebuffer()
         widget.resize(800, 600)
         qtbot.waitUntil(lambda: widget.width() == 800)  # noqa: PLR2004
+        assert widget.grabFramebuffer() == moved
+    elif change == "groups":
+        widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)
+        widget.set_groups([])
         assert widget.grabFramebuffer() == moved
     elif change == "wheel":
         _send_wheel(widget, 120)

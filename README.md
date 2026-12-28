@@ -10,7 +10,8 @@ geometry. The application does not need to use Open CASCADE Technology (OCCT), t
 behind it.
 
 Today, the package loads STEP files, displays a model in a Qt widget or in a
-[ComposeUI](https://github.com/ehmoussi/composeui) view, and tells which face the user clicks.
+[ComposeUI](https://github.com/ehmoussi/composeui) view, tells which face the user clicks, and shows
+groups of faces in color.
 
 These features are planned, and are not available yet:
 
@@ -263,12 +264,21 @@ deformations: use a `MeshView` for them.
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the
   size of the view. If this fails, the reason is in the Python log.
-- `clicked` emits a `GeometryPick`: the number of the `face`, and the `point` in
-  millimeters: `read_step` converts the lengths of the file. The face numbers start at 0. They can
-  change with the file or with the version of `composeui-cad`. Enter clicks at the center of the
-  view.
+- `clicked` emits a `GeometryPick`: the number of the `face`, the `point`, and the groups of the
+  face. The point is in millimeters: `read_step` converts the lengths of the file. The face numbers
+  start at 0. They can change with the file or with the version of `composeui-cad`. Enter clicks at
+  the center of the view.
 - `hover_texts` changes the text shown where the mouse rests. By default, it gives the face number
   and the point. `{"face": "Face {number}"}` keeps one line, and an empty dictionary shows nothing.
+- `groups` names groups of faces, `shown_groups` gives each of the named groups a color, and
+  `other_faces` draws the other faces transparent, opaque, or not at all (`OtherCells`):
+
+  ```python
+  self.geometry.groups = {"inlet": [4, 5], "wall": [0, 1, 2]}
+  self.geometry.shown_groups = ["inlet", "wall"]
+  ```
+
+  A saved study contains `shown_groups` and `other_faces`, but not `groups`: set `groups` again.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
   When a new model fails, the view becomes empty. Without an EGL context, each try fails: correct
@@ -306,7 +316,7 @@ the viewer's owning native context to be current.
 a retry recreates it without a model.
 
 `QtCadWidget` exposes `viewer_error` when the viewer becomes invalid. It retains the last committed
-model, the camera, and the colors. Call `retry_initialization()` or `retry_rendering()`
+model, the camera, the colors, and the groups. Call `retry_initialization()` or `retry_rendering()`
 to recreate the viewer from that model on the next paint. After a normal paint error,
 `retry_rendering()` draws again without recreating the valid viewer. Recovery does not roll back the
 failed native operation.

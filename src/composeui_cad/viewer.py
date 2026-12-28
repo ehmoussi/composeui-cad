@@ -5,13 +5,17 @@ Importing this module loads EGL and OpenGL. Reading a file with ``composeui_cad`
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from composeui_cad._viewer import EglContextRestoreError, Viewer, ViewerInvalidError
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 __all__ = [
     "Camera",
     "EglContextRestoreError",
+    "FaceGroup",
     "FacePick",
     "Vector",
     "Viewer",
@@ -28,6 +32,16 @@ class Camera(NamedTuple):
     position: Vector
     focal_point: Vector
     view_up: Vector
+
+
+class FaceGroup(NamedTuple):
+    """Faces of a model that the viewer draws in one color."""
+
+    #: Their numbers, from 0, as in ``FacePick``. A number that the model does not have is ignored
+    faces: Sequence[int]
+    #: The color as ``#rrggbb``, and the one on a dark background
+    color: str
+    dark_color: str
 
 
 class FacePick(NamedTuple):

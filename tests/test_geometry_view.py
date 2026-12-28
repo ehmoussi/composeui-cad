@@ -249,6 +249,51 @@ def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) ->
     assert len(picks) == 1
 
 
+def test_view_shows_its_groups_and_names_them_in_a_click(qtbot: QtBot, tmp_path: Path) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.edges = False
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+    plain = widget.grabFramebuffer()
+    picks: list[GeometryPick] = []
+    view.clicked.connect(picks.append)
+    place = _click_model(qtbot, view, widget)
+
+    def click() -> GeometryPick:
+        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+        return picks[-1]
+
+    face = picks[-1].face
+    view.groups = {"head": [face], "all": list(range(1000)), "none": []}
+    assert widget.grabFramebuffer() == plain
+    pick = click()
+    assert (pick.face, pick.group, pick.groups) == (face, None, ("head", "all"))
+
+    images = [plain]
+    for names in (["head"], ["all", "head"], ["none", "all"], ["missing"]):
+        view.shown_groups = names
+        images.append(widget.grabFramebuffer())
+    assert all(image not in images[:index] for index, image in enumerate(images))
+    view.shown_groups = ["all", "head"]
+    assert click().group == "head"
+    view.shown_groups = ["head", "all"]
+    assert click().group == "all"
+
+    view.shown_groups = ["missing"]
+    view.other_faces = cui.OtherCells.SHOWN
+    assert widget.grabFramebuffer() not in images
+    view.other_faces = cui.OtherCells.HIDDEN
+    view.cad_model, shown = None, widget.grabFramebuffer()
+    assert widget.grabFramebuffer() == shown  # Nothing was drawn.
+
+    main_view.save_state(tmp_path / "study.json")
+    opened = _MainView()
+    opened.load_state(tmp_path / "study.json")
+    assert opened.geometry.shown_groups == ["missing"]
+    assert opened.geometry.other_faces is cui.OtherCells.HIDDEN
+
+
 def test_text_at_the_mouse_stays_inside_the_view(qtbot: QtBot) -> None:
     main_view = _MainView()
     view = main_view.geometry

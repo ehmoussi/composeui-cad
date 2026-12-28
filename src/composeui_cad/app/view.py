@@ -12,6 +12,7 @@ from composeui import (
     CameraSide,
     EnlargeMixin,
     MeshCamera,
+    OtherCells,
     Signal,
     T,
     View,
@@ -37,6 +38,10 @@ class GeometryPick:
     #: the point of the model there: x, y, and z, in millimeters. ``read_step`` converts
     #: the lengths of the file
     point: tuple[float, float, float]
+    #: the shown group whose color the face has, or ``None``
+    group: Optional[str] = None
+    #: all the groups that have the face, in the order of ``GeometryView.groups``
+    groups: tuple[str, ...] = ()
 
 
 def write_hover_text(texts: Mapping[str, str], pick: GeometryPick) -> str:
@@ -69,7 +74,8 @@ class GeometryView(EnlargeMixin, View):
 
     Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
     left button, moves it with the middle button, and zooms with the wheel. ``clicked`` emits the
-    face that the user clicks. A saved study contains the camera, not the model.
+    face that the user clicks. A saved study contains ``camera``,
+    ``shown_groups``, and ``other_faces``, not the model nor ``groups``.
 
     The viewer needs an EGL context from Qt, so the view works on Linux only, on Wayland and on
     X11. ``failed`` tells when the view cannot show the model.
@@ -82,6 +88,14 @@ class GeometryView(EnlargeMixin, View):
     description: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the model shown; ``None`` leaves the view empty
     cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
+    #: the numbers of the faces of each group, by its name; see ``GeometryPick.face``. A number that
+    #: the model does not have is ignored
+    groups: dict[str, list[int]] = attrs.field(factory=dict, metadata={OMIT: True})
+    #: the names of the groups shown, each in its color; empty: the whole model, in one color. A
+    #: name that ``groups`` does not have shows nothing. A face of several has the last one's color
+    shown_groups: list[str] = attrs.field(factory=list)
+    #: how the faces in none of the shown groups are drawn, while groups are shown
+    other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
     #: ``None`` fits the model, from +x, -y, and +z; a preset or a ``CameraSide`` fits it from its
     #: side; a ``MeshCamera`` stays where it is, also for a new model
     camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(default=None)

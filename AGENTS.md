@@ -1,8 +1,8 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display
-STEP files, and give the face that the user clicks. `GeometryView` shows a model in a ComposeUI
-application with Qt. The web view is not implemented yet.
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and
+display STEP files, give the face that the user clicks, and color groups of faces. `GeometryView`
+shows a model in a ComposeUI application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
 nanobind. Both link Open CASCADE Technology (OCCT): `_core` loads STEP files, and `_viewer` displays
@@ -136,8 +136,8 @@ dependency artifacts, not sources to edit for a feature.
   object. It takes its lock after it releases the GIL: the other order can block every thread.
 - **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
   a lock would stay closed. `STEPControl_Reader::ReadFile` holds one and stays outside the guard.
-- **The Python widget holds the camera and the colors.** Qt can destroy the context and its
-  viewer at any time. `_create_viewer` gives this state to the next viewer.
+- **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
+  its viewer at any time. `_create_viewer` gives this state to the next viewer.
 - **A viewer that can be half changed becomes invalid.** Raise `ViewerInvalidError` and let the
   widget create a new viewer. Do not continue with an unknown OCCT state.
 

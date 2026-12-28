@@ -71,10 +71,11 @@ class AppView(cui.MainView):
 
     def show_model(self, cad_model: CadModel) -> None:
         """Display the model that the task read."""
-        self.show_message("Click a face to get its number")
+        self.show_message("Click a face to color it")
         if cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
+        self.geometry.shown_groups = []
         self.geometry.fit_camera()  # The camera of the user stays for a new model.
         self.geometry.cad_model = cad_model
         self.geometry.title = str(self.file.value)
@@ -94,7 +95,9 @@ class AppView(cui.MainView):
         self.geometry.camera = preset
 
     def show_face(self, pick: GeometryPick) -> None:
-        """Give the number of the face that the user clicked."""
+        """Color the face that the user clicked."""
+        self.geometry.groups = {"clicked": [pick.face]}
+        self.geometry.shown_groups = ["clicked"]
         self.show_message(f"Face {pick.face}")
 
 
