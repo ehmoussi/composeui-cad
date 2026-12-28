@@ -26,7 +26,11 @@ from composeui_cad._up_axis import UpAxis
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-HOVER_TEXTS: Mapping[str, str] = {"face": "Face: {number}", "point": "Point: {x}, {y}, {z}"}
+HOVER_TEXTS: Mapping[str, str] = {
+    "part": "Part: {name}",
+    "face": "Face: {number}",
+    "point": "Point: {x}, {y}, {z}",
+}
 
 
 @attrs.frozen
@@ -43,16 +47,24 @@ class GeometryPick:
     group: Optional[str] = None
     #: all the groups that have the face, in the order of ``GeometryView.groups``
     groups: tuple[str, ...] = ()
+    #: the number of the part that has the face: its index in ``CadModel.parts``
+    part: Optional[int] = None
 
 
-def write_hover_text(texts: Mapping[str, str], pick: GeometryPick) -> str:
-    """Return the text of the place where the mouse rests."""
+def write_hover_text(texts: Mapping[str, str], pick: GeometryPick, part_name: str | None) -> str:
+    """Return the text of the place where the mouse rests. A part without a name has no line."""
     x, y, z = (f"{coordinate:.6g}" for coordinate in pick.point)
     values: dict[str, dict[str, object]] = {
         "face": {"number": pick.face},
         "point": {"x": x, "y": y, "z": z},
     }
-    return "\n".join(texts[name].format(**values[name]) for name in HOVER_TEXTS if name in texts)
+    if part_name is not None:
+        values["part"] = {"name": part_name}
+    return "\n".join(
+        texts[name].format(**values[name])
+        for name in HOVER_TEXTS
+        if name in texts and name in values
+    )
 
 
 def _check_hover_texts(
@@ -63,7 +75,7 @@ def _check_hover_texts(
         msg = f"A geometry view has no text {sorted(unknown)} at the mouse"
         raise ValueError(msg)
     try:
-        write_hover_text(texts, GeometryPick(0, (0.0, 0.0, 0.0)))
+        write_hover_text(texts, GeometryPick(0, (0.0, 0.0, 0.0)), "")
     except (ValueError, LookupError, AttributeError) as error:
         msg = f"Cannot write a text at the mouse: see {dict(HOVER_TEXTS)}"
         raise ValueError(msg) from error
@@ -92,11 +104,15 @@ class GeometryView(EnlargeMixin, View):
     #: the numbers of the faces of each group, by its name; see ``GeometryPick.face``. A number that
     #: the model does not have is ignored
     groups: dict[str, list[int]] = attrs.field(factory=dict, metadata={OMIT: True})
-    #: the names of the groups shown, each in its color; empty: the whole model, in one color. A
-    #: name that ``groups`` does not have shows nothing. A face of several has the last one's color
+    #: the names of the groups shown, each in its color; empty: the whole model, in the colors
+    #: that ``file_colors`` gives. A name that ``groups`` does not have shows nothing. A face of
+    #: several has the last one's color
     shown_groups: list[str] = attrs.field(factory=list)
     #: how the faces in none of the shown groups are drawn, while groups are shown
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
+    #: ``True`` draws the model in the colors of its file, while no group is shown. A face without a
+    #: color in the file, or ``False``, has the color of the view
+    file_colors: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the axis of the model that points up: "x", "y", or "z". It applies when ``camera`` is
     #: ``None`` or a preset, and to a click on an axis. It does not change the model or its points
     up: UpAxis = attrs.field(
@@ -122,8 +138,9 @@ class GeometryView(EnlargeMixin, View):
     orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the text of the button that saves the view's image
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
-    #: the text that shows where the mouse rests, by line: "face", with ``{number}``, and "point",
-    #: with ``{x}``, ``{y}``, and ``{z}``. A line left out does not show, and an empty dict shows
+    #: the text that shows where the mouse rests, by line: "part", with ``{name}``, "face", with
+    #: ``{number}``, and "point", with ``{x}``, ``{y}``, and ``{z}``. The line of a part without a
+    #: name does not show. A line left out does not show, and an empty dict shows
     #: nothing. Another line or placeholder raises a ``ValueError``
     hover_texts: dict[str, str] = attrs.field(
         factory=lambda: dict(HOVER_TEXTS),

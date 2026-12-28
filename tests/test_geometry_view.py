@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 DATA = Path(__file__).parent / "data" / "step"
 SCREW_STEP_FILE = DATA / "screw.step"
+ASSEMBLY_STEP_FILE = DATA / "assembly.step"
 LINKRODS_STEP_FILE = DATA / "linkrods.step"
 ANTENNA_STEP_FILE = DATA / "antenna.step"
 # Import the tested package, not the editable one that a finder can add.
@@ -300,6 +301,49 @@ def test_unknown_axis_up_is_rejected() -> None:
     assert view.up == "z"
 
 
+def test_view_shows_the_parts_and_colors_of_the_file(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(ASSEMBLY_STEP_FILE)
+    view.camera = cui.CameraPreset.TOP
+    window, widget = _show(qtbot, main_view)
+    colored = widget.grabFramebuffer()
+    picks: list[GeometryPick] = []
+    view.clicked.connect(picks.append)
+    center = widget.rect().center()
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=center)
+    assert [(pick.face, pick.part) for pick in picks] == [(17, 2)]
+    view.hover_texts = {"part": "{name}"}
+    rest_mouse(qtbot, widget, center)
+    assert _hover_text(window) == "bolt"
+
+    view.file_colors = False
+    plain = widget.grabFramebuffer()
+    middle = QPoint(plain.width() // 2, plain.height() // 2)
+    assert colored.pixelColor(middle).red() > colored.pixelColor(middle).blue()
+    assert plain.pixelColor(middle).red() < plain.pixelColor(middle).blue()
+
+
+def test_part_without_a_name_has_no_text_at_the_mouse(qtbot: QtBot, tmp_path: Path) -> None:
+    content = ASSEMBLY_STEP_FILE.read_text(encoding="utf-8")
+    path = tmp_path / "unnamed.step"
+    for name in ("bolt", "pair", "machine"):
+        content = content.replace(f"PRODUCT('{name}','{name}'", "PRODUCT('',''")
+    for use in ("bolts", "right bolt"):
+        content = content.replace(f"'{use}'", "''")
+    path.write_text(content, encoding="utf-8")
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(path)
+    # The left bolt still has the name of its use.
+    assert [part.name for part in view.cad_model.parts[1:3]] == ["left bolt", None]
+    view.camera = cui.CameraPreset.TOP
+    view.hover_texts = {"part": "{name}", "face": "{number}"}
+    window, widget = _show(qtbot, main_view)
+    rest_mouse(qtbot, widget, widget.rect().center())
+    assert _hover_text(window) == "17"
+
+
 def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) -> None:
     main_view = _MainView()
     view = main_view.geometry
@@ -314,7 +358,8 @@ def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) ->
 
     rest_mouse(qtbot, widget, place)
     x, y, z = (f"{value:.6g}" for value in pick.point)
-    assert _hover_text(window) == f"Face: {pick.face}\nPoint: {x}, {y}, {z}"
+    lines = ("Part: the product name", f"Face: {pick.face}", f"Point: {x}, {y}, {z}")
+    assert _hover_text(window) == "\n".join(lines)
     label = next(label for label in widget.findChildren(QLabel) if label.isVisible())
     assert widget.rect().contains(label.geometry())
     assert not label.geometry().contains(place)

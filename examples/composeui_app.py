@@ -53,6 +53,8 @@ class AppView(cui.MainView):
         default=cui.child(GeometryView, orientation_axes=True, can_enlarge=True),
         metadata={cui.FILL: True},
     )
+    # The parts of the model, by number: several can have the same name.
+    part: cui.ComboBoxView[int] = cui.child(cui.ComboBoxView[int], values={})
     status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
     def __attrs_post_init__(self) -> None:
@@ -64,6 +66,7 @@ class AppView(cui.MainView):
         self.file.value_changed.connect(self.load_file)
         self.side.value_changed.connect(self.look_from)
         self.up.value_changed.connect(self.turn_up)
+        self.part.value_changed.connect(self.show_part)
         self.geometry.clicked.connect(self.show_face)
         self.geometry.failed.connect(self.show_message)
 
@@ -80,6 +83,7 @@ class AppView(cui.MainView):
         if cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
+        self.show_parts(cad_model)
         self.geometry.shown_groups = []
         self.geometry.fit_camera()  # The camera of the user stays for a new model.
         self.geometry.cad_model = cad_model
@@ -89,6 +93,7 @@ class AppView(cui.MainView):
         """Show why the file cannot be read, and let the user choose it again."""
         self.file.value = None
         self.geometry.cad_model = None
+        self.part.values = {}
         self.show_message(str(error))
 
     def show_message(self, message: str) -> None:
@@ -104,11 +109,30 @@ class AppView(cui.MainView):
         self.geometry.up = "y" if axis == "y" else "z"
         self.geometry.camera = self.side.value
 
+    def show_parts(self, cad_model: CadModel) -> None:
+        """List the parts of the model."""
+        self.part.value = None
+        self.part.values = {
+            f"{number}: {part.name or 'without a name'}": number
+            for number, part in enumerate(cad_model.parts)
+        }
+
+    def show_part(self, number: int | None) -> None:
+        """Color the chosen part, and see through the others."""
+        cad_model = self.geometry.cad_model
+        if number is None or cad_model is None:
+            return
+        part = cad_model.parts[number]
+        self.geometry.groups = {"part": list(part.faces)}
+        self.geometry.shown_groups = ["part"]
+        self.show_message(" / ".join([*part.path, part.name or "Part without a name"]))
+
     def show_face(self, pick: GeometryPick) -> None:
         """Color the face that the user clicked."""
+        self.part.value = None  # The list no longer says what has a color.
         self.geometry.groups = {"clicked": [pick.face]}
         self.geometry.shown_groups = ["clicked"]
-        self.show_message(f"Face {pick.face}")
+        self.show_message(f"Face {pick.face} of part {pick.part}")
 
 
 if __name__ == "__main__":

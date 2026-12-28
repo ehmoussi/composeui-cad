@@ -290,7 +290,10 @@ for meshes, where both do the same. It does not show results, such as fields or 
 - `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
   it.
 - `edges`, `edge_width`, and `edge_color` draw the edges of the faces, except between two faces that
-  continue each other smoothly. The background and the color of the model follow the theme.
+  continue each other smoothly. The background follows the theme.
+- `file_colors` draws the model in the colors of its file, while no group is shown. The faces
+  without a color in the file have the color of the view, which follows the theme. With `False`, all
+  the faces have it.
 - `camera` is `None` to fit the model, a `CameraPreset`, such as `FRONT`, `TOP`, or `ISO`, or a
   `CameraSide` to fit it from a side, or a `MeshCamera`. When the user moves the camera, the view
   stores a `MeshCamera` and emits `camera_changed`. A saved study contains it. A new model does not
@@ -305,12 +308,13 @@ for meshes, where both do the same. It does not show results, such as fields or 
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the
   size of the view. If this fails, the reason is in the Python log.
-- `clicked` emits a `GeometryPick`: the number of the `face`, the `point`, and the groups of the
-  face. The point is in millimeters: `read_step` converts the lengths of the file. The face numbers
-  start at 0. They can change with the file or with the version of `composeui-cad`. Enter clicks at
-  the center of the view.
-- `hover_texts` changes the text shown where the mouse rests. By default, it gives the face number
-  and the point. `{"face": "Face {number}"}` keeps one line, and an empty dictionary shows nothing.
+- `clicked` emits a `GeometryPick`: the number of the `face`, the `point`, the groups of the face,
+  and the number of its `part` in `cad_model.parts`. The point is in millimeters: `read_step`
+  converts the lengths of the file. The face numbers start at 0. They can change with the file or
+  with the version of `composeui-cad`. Enter clicks at the center of the view.
+- `hover_texts` changes the text shown where the mouse rests. By default, it gives the name of the
+  part, if it has one, the face number, and the point. `{"face": "Face {number}"}` keeps one line,
+  and an empty dictionary shows nothing.
 - `groups` names groups of faces, `shown_groups` gives each of the named groups a color, and
   `other_faces` draws the other faces transparent, opaque, or not at all (`OtherCells`):
 
@@ -319,6 +323,7 @@ for meshes, where both do the same. It does not show results, such as fields or 
   self.geometry.shown_groups = ["inlet", "wall"]
   ```
 
+  To show one part, use its faces: `groups = {"nut": list(cad_model.parts[3].faces)}`.
   A saved study contains `shown_groups` and `other_faces`, but not `groups`: set `groups` again.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.

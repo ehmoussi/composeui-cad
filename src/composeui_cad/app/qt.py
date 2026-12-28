@@ -56,6 +56,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
                 "groups": self._refresh_groups,
                 "shown_groups": self._refresh_shown_groups,
                 "other_faces": self._refresh_other_faces,
+                "file_colors": self._refresh_file_colors,
                 "up": self._refresh_up,
                 "camera": self._refresh_camera,
                 "edges": self._refresh_edges,
@@ -169,6 +170,10 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._show_groups(widget, view.groups, view.shown_groups, value)
 
     @staticmethod
+    def _refresh_file_colors(_view: GeometryView, widget: QGeometry, value: bool) -> None:
+        widget.canvas.set_file_colors(is_shown=value)
+
+    @staticmethod
     def _show_groups(
         widget: QGeometry, groups: dict[str, list[int]], names: list[str], others: OtherCells
     ) -> None:
@@ -271,7 +276,8 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         view = self._view
         groups = tuple(name for name, faces in view.groups.items() if pick.face in faces)
         group = next((name for name in reversed(view.shown_groups) if name in groups), None)
-        view.clicked.emit(GeometryPick(pick.face, pick.point, group, groups))
+        part = None if view.cad_model is None else view.cad_model.part_of_face(pick.face)
+        view.clicked.emit(GeometryPick(pick.face, pick.point, group, groups, part))
 
     def _hover(self, pick: FacePick | None) -> None:
         if pick is not None:  # else the widget hides the text
@@ -280,11 +286,15 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
 
     @staticmethod
     def _refresh_hover_texts(
-        _view: GeometryView, widget: QGeometry, value: Mapping[str, str]
+        view: GeometryView, widget: QGeometry, value: Mapping[str, str]
     ) -> None:
-        pick = widget.canvas.hovered_pick
-        if pick is not None:
-            widget.show_hover_text(write_hover_text(value, GeometryPick(pick.face, pick.point)))
+        pick, cad_model = widget.canvas.hovered_pick, view.cad_model
+        if pick is None:
+            return
+        part = None if cad_model is None else cad_model.part_of_face(pick.face)
+        name = None if cad_model is None or part is None else cad_model.parts[part].name
+        geometry_pick = GeometryPick(pick.face, pick.point, part=part)
+        widget.show_hover_text(write_hover_text(value, geometry_pick, name))
 
     def _report_failure(self, message: str) -> None:
         _LOGGER.warning("The view cannot show the CAD model: %s", message)
