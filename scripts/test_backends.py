@@ -22,6 +22,7 @@ WAYLAND_TESTS = [
     "tests/test_qtcadwidget.py",
     "tests/test_model_preparation.py",
     "tests/test_model_lifetime.py",
+    "tests/test_geometry_view.py",
 ]
 WESTON_TIMEOUT = 10
 BOOTSTRAP = """
@@ -89,8 +90,11 @@ def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
 def stage_package(directory: Path, extensions: list[Path]) -> None:
     package = directory / "composeui_cad"
     package.mkdir(parents=True)
-    for source in (ROOT / "src/composeui_cad").glob("*.py"):
-        (package / source.name).symlink_to(source)
+    sources = ROOT / "src/composeui_cad"
+    for source in sources.rglob("*.py"):
+        target = package / source.relative_to(sources)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(source)
     for extension in extensions:
         (package / extension.name).symlink_to(extension)
     (directory / "sitecustomize.py").write_text(SITE_CUSTOMIZE, encoding="utf-8")

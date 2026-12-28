@@ -21,6 +21,7 @@ from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
+from composeui_cad._qt_platform import select_egl
 from composeui_cad._viewer import _egl_context_is_current
 from composeui_cad.viewer import EglContextRestoreError, Viewer, ViewerInvalidError
 
@@ -34,11 +35,7 @@ if TYPE_CHECKING:
 
 GL_FRAMEBUFFER = 0x8D40
 
-# Qt's xcb platform uses GLX by default, but the viewer needs EGL. Qt reads this variable when it
-# first needs OpenGL, not when the application starts, so this import can still select EGL.
-# Qt treats an empty value as unset.
-if not os.environ.get("QT_XCB_GL_INTEGRATION"):
-    os.environ["QT_XCB_GL_INTEGRATION"] = "xcb_egl"
+select_egl()
 
 
 def _release_context_viewers(viewers: list[Viewer]) -> None:
@@ -102,6 +99,29 @@ class QtCadWidget(QOpenGLWidget):
             with self._current_context():
                 self._viewer.display(model)
         self._model = model
+        if self.selected_model is not None:
+            self.selected_model = None
+            self.selection_changed.emit(None)
+        self.update()
+
+    def clear_model(self) -> None:
+        """Remove the model and leave the widget empty.
+
+        A removal that fails invalidates the viewer and raises a ``RuntimeError``, such as
+        ``ViewerInvalidError``. A viewer that is already invalid stays invalid, without an error. In
+        both cases, a retry recreates the viewer without a model.
+        """
+        if self._viewer is not None and self.viewer_error is None:
+            try:
+                with self._current_context():
+                    self._viewer.clear()
+            except Exception as error:
+                # Neither this viewer nor the next one must draw the model that the caller removed.
+                self._model = None
+                if self.viewer_error is None:
+                    self._invalidate_viewer(error)
+                raise
+        self._model = None
         if self.selected_model is not None:
             self.selected_model = None
             self.selection_changed.emit(None)

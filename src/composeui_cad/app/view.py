@@ -1,0 +1,40 @@
+"""View of a CAD model for ComposeUI, without a toolkit."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import attrs
+from composeui import OMIT, Signal, View, define_view
+
+from composeui_cad import CadModel
+
+
+@define_view(renderer_key="composeui_cad.geometry")
+class GeometryView(View):
+    """An interactive 3D view of a CAD model.
+
+    Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
+    left button, moves it with the middle button, zooms with the wheel, and selects the whole model
+    with the right button. A saved study does not contain the model.
+
+    The viewer needs an EGL context from Qt, so the view works on Linux only, on Wayland and on
+    X11. ``failed`` tells when the view cannot show the model.
+    """
+
+    can_fill = True
+
+    #: the model shown; ``None`` leaves the view empty
+    cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
+    #: whether the user selected the model; a new model is not selected. Read it only: a value set
+    #: by code does not change the view
+    is_selected: bool = attrs.field(
+        default=False, metadata={OMIT: True}, on_setattr=attrs.setters.NO_OP
+    )
+    #: the height in pixels, unless the view fills its column
+    height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
+    #: the model on the screen became selected or not; not emitted when code changes ``cad_model``
+    selection_changed: Signal[bool] = attrs.Factory(Signal[bool])
+    #: the view cannot show the model; it emits the reason. A new ``cad_model`` tries again.
+    #: It does not emit for a model that is already replaced
+    failed: Signal[str] = attrs.Factory(Signal[str])

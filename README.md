@@ -3,6 +3,30 @@
 `composeui-cad` is checked only on Linux. The viewer requires EGL, which Windows and macOS do not
 provide.
 
+## Scope
+
+`composeui-cad` aims to let a Python application open, display, query, and transform existing CAD
+geometry. The application does not need to use Open CASCADE Technology (OCCT), the CAD library
+behind it.
+
+Today, the package loads STEP files, displays a model in a Qt widget or in a
+[ComposeUI](https://github.com/ehmoussi/composeui) view, and selects the whole model.
+
+These features are planned, and are not available yet:
+
+- **Exchange:** parts with their names and colors, and STEP export.
+- **Display:** the ComposeUI view on the web.
+- **Interaction:** selection of parts, faces, and edges, and access to the mouse events and to
+  temporary drawings, so that an application can build its own tools.
+- **Queries:** measurements, such as distances, areas, and volumes.
+- **Transformations:** operations on existing parts, such as move, fuse, cut, and partition.
+
+The package does not aim at these features for now. This can change if applications need them:
+
+- the design of new geometry, such as sketches, extrusions, and fillets;
+- meshing for simulation;
+- direct access to OCCT classes.
+
 ## Build the OCCT vendor
 
 The OCCT build requires CMake, a C++ compiler, and development packages for its enabled
@@ -65,8 +89,9 @@ If Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
 error: correct the cause, then restart the application. On X11, the message says what to check. To
 see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
 
-This example uses the `QtCadWidget` widget. The automated tests run the widget on X11 and on native
-Wayland, with software OpenGL only.
+This example uses the `QtCadWidget` widget. `examples/composeui_app.py` shows the same models in a
+ComposeUI application: run `uv run python -m examples.composeui_app`. The automated tests run the
+widget on X11 and on native Wayland, with software OpenGL only.
 
 The editable extensions record the local OCCT library directory, so the example does not
 require `LD_LIBRARY_PATH`. If OCCT was installed before the runtime paths were configured,
@@ -169,6 +194,59 @@ This protection has limits:
   the viewer can display it incompletely, and `missing_shapes` does not count it.
 - It is not checked on macOS. Windows has no protection.
 
+## Show a model in a ComposeUI application
+
+`GeometryView` is a view for ComposeUI applications. It needs the `pyside6` extra. The `ui` extra
+installs ComposeUI without Qt: an application can then define the view, but not show it. Only the Qt
+backend shows the view.
+
+`GeometryView` needs a version of ComposeUI after 0.7.0. That version is not released yet. In this
+repository, `uv sync --group dev` installs it from Git. In another project, give the same Git source
+as `[tool.uv.sources]` in `pyproject.toml`.
+
+```python
+import composeui as cui
+
+from composeui_cad import read_step
+from composeui_cad.app import GeometryView
+
+
+@cui.define_view
+class AppView(cui.MainView):
+    geometry: GeometryView = cui.child(GeometryView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.geometry.failed.connect(print)
+        self.geometry.cad_model = read_step("assembly.step")
+
+
+cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
+```
+
+The user rotates the model with the left button, moves it with the middle button, zooms with the
+wheel, and selects it with the right button.
+
+- `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
+  it.
+- `is_selected` tells whether the user selected the model, and `selection_changed` emits each
+  change. A change of `cad_model`, also to `None`, clears `is_selected` without this signal.
+- `failed` emits the reason when the view cannot show the model. The reason is also in the Python
+  log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
+  Without an EGL context, each try fails: correct the cause, then restart the application.
+- `height` is the height in pixels, 400 by default. To fill the column instead, declare the field
+  with `attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})`. `height` then has
+  no effect.
+
+`examples/composeui_app.py` reads the files in a task, so that the window stays responsive. Set
+`cad_model` on the thread of the window: the `finished` signal of a task runs there. The view shows
+an incomplete model without a warning: check `missing_shapes` in the application.
+
+The view can share a page with a `MeshView`, which needs the `vtk` extra of ComposeUI. ComposeUI
+imports the renderer of the view before it creates its first widget. This import selects EGL for the
+whole application, as the import of `composeui_cad.qtcadwidget` does. The renderer loads the viewer
+when the view first shows.
+
 ## Viewer failures and recovery
 
 When replacing a model, the native viewer prepares the new shape before removing the current
@@ -181,9 +259,12 @@ The native viewer and its errors are in `composeui_cad.viewer`. Importing this m
 OpenGL.
 
 `Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
-display, drawing, picking, and view controls. `Viewer.invalidate()` blocks use without releasing
-resources. `Viewer.close()` releases resources and is safe to repeat. It requires the viewer's
-owning native context to be current.
+display, removal of the model, drawing, picking, and view controls. `Viewer.invalidate()` blocks use
+without releasing resources. `Viewer.close()` releases resources and is safe to repeat. It requires
+the viewer's owning native context to be current.
+
+`QtCadWidget.clear_model()` removes the model. If the removal fails, the viewer becomes invalid, and
+a retry recreates it without a model.
 
 `QtCadWidget` exposes `viewer_error` and clears selection when the viewer becomes invalid. It
 retains the last committed model. Call `retry_initialization()` or `retry_rendering()` to recreate

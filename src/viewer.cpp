@@ -373,6 +373,17 @@ public:
         false);
   }
 
+  void clear()
+  {
+    run_operation([&] {
+      if (_shape)
+      {
+        _context->Remove(_shape, false);
+        _shape.Nullify();
+      }
+    });
+  }
+
   void start_rotation(int x, int y)
   {
     run_operation([&] { _view->StartRotation(x, y); });
@@ -527,6 +538,7 @@ NB_MODULE(_viewer, m)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
       .def("display", &Viewer::display)
+      .def("clear", &Viewer::clear)
       .def("start_rotation", &Viewer::start_rotation)
       .def("rotate", &Viewer::rotate)
       .def("zoom", &Viewer::zoom)

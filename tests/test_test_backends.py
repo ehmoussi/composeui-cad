@@ -26,8 +26,8 @@ def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
             sys.executable,
             "-c",
             (
-                "from composeui_cad import _core, _viewer; "
-                "print(_core.__file__, _viewer.__file__, sep='\\n')"
+                "from composeui_cad import _core, _viewer, app; "
+                "print(_core.__file__, _viewer.__file__, app.__file__, sep='\\n')"
             ),
         ],
         cwd=tmp_path,
@@ -38,7 +38,8 @@ def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
         timeout=30,
     )
     package = tmp_path / "composeui_cad"
-    assert result.stdout.splitlines() == [str(package / path.name) for path in extensions]
+    expected = [package / path.name for path in extensions] + [package / "app/__init__.py"]
+    assert result.stdout.splitlines() == [str(path) for path in expected]
 
 
 def test_missing_weston_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

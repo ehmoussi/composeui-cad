@@ -152,6 +152,7 @@ else:
     assert changes == [original, None]
     for operation in (
         lambda: native.display(replacement),
+        native.clear,
         lambda: native.start_rotation(1, 1),
         lambda: native.rotate(2, 2),
         lambda: native.zoom(2),
@@ -185,6 +186,102 @@ assert rendered_image(widget) != before, "replacement was not rendered after ret
 widget.close()
 assert not widget._pending_viewers
 assert widget._viewer is None
+widget.close()
+"""
+    _run_with_shim(
+        tmp_path, script, str(DATA / "screw.step"), str(DATA / "linkrods.step"), failure_stage
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")
+def test_failed_clear_does_not_bring_the_model_back(tmp_path: Path) -> None:
+    script = """
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication
+from composeui_cad import read_step
+from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import ViewerInvalidError
+
+app = QApplication([])
+widget = QtCadWidget()
+widget.resize(400, 300)
+widget.show()
+assert QTest.qWaitForWindowExposed(widget, 5000)
+empty = widget.grabFramebuffer()
+widget.set_model(read_step(sys.argv[2]))
+assert widget.grabFramebuffer() != empty
+ctypes.CDLL(None).inject_occt_remove_failure()
+try:
+    widget.clear_model()
+except ViewerInvalidError as error:
+    assert "injected removal failure" in str(error), str(error)
+else:
+    raise AssertionError("Expected the removal to fail")
+assert widget.viewer_error is not None
+widget.retry_rendering()
+assert widget.grabFramebuffer() == empty
+assert widget.viewer_error is None
+
+widget.set_model(read_step(sys.argv[2]))
+ctypes.CDLL(None).inject_occt_fit_failure()
+try:
+    widget.fit_all()
+except ViewerInvalidError:
+    pass
+else:
+    raise AssertionError("Expected the fitting to fail")
+widget.clear_model()  # An invalid viewer is not used, but its replacement must be empty.
+assert widget.viewer_error is not None
+widget.retry_rendering()
+assert widget.grabFramebuffer() == empty
+widget.close()
+"""
+    _run_with_shim(tmp_path, script, str(DATA / "screw.step"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")
+@pytest.mark.parametrize("failure_stage", ["display", "remove"])
+def test_view_reports_a_native_failure_and_shows_the_next_model(
+    tmp_path: Path, failure_stage: str
+) -> None:
+    script = """
+import composeui as cui
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication
+from composeui_cad import read_step
+from composeui_cad.app import GeometryView
+
+app = QApplication([])
+view = GeometryView()
+view.render(cui.RendererType.QT)
+widget = view.renderer.qt_object
+widget.show()
+assert QTest.qWaitForWindowExposed(widget, 5000)
+empty = widget.grabFramebuffer()
+messages = []
+view.failed.connect(messages.append)
+first, second = read_step(sys.argv[2]), read_step(sys.argv[3])
+view.cad_model = first
+shown = widget.grabFramebuffer()
+assert shown != empty
+stage = sys.argv[4]
+getattr(ctypes.CDLL(None), "inject_occt_" + stage + "_failure")()
+view.cad_model = second
+assert messages == []  # Not during the change of the field.
+app.processEvents()
+assert len(messages) == 1, messages
+assert "injected" in messages[0], messages
+assert widget.grabFramebuffer() == empty, "the view still shows the previous model"
+view.cad_model = first
+assert widget.grabFramebuffer() == shown
+app.processEvents()
+assert len(messages) == 1, messages
+getattr(ctypes.CDLL(None), "inject_occt_" + stage + "_failure")()
+view.cad_model = second
+view.cad_model = first  # The failure of a replaced model is no longer true.
+app.processEvents()
+assert len(messages) == 1, messages
+assert widget.grabFramebuffer() == shown
 widget.close()
 """
     _run_with_shim(

@@ -1,0 +1,405 @@
+"""Check the view for ComposeUI in real windows."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+from unittest.mock import patch
+
+import attrs
+import composeui as cui
+import pytest
+from qtpy.QtCore import QPoint, Qt
+from qtpy.QtWidgets import QWidget
+
+import composeui_cad
+from composeui_cad import read_step
+from composeui_cad.app import GeometryView
+from composeui_cad.qtcadwidget import QtCadWidget
+
+if TYPE_CHECKING:
+    from pytestqt.qtbot import QtBot
+
+DATA = Path(__file__).parent / "data" / "step"
+SCREW_STEP_FILE = DATA / "screw.step"
+LINKRODS_STEP_FILE = DATA / "linkrods.step"
+# Import the tested package, not the editable one that a finder can add.
+FIND_PACKAGE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+"""
+# PySide has no `QTest.qWaitFor`.
+WAIT_FOR = """
+import time
+from qtpy.QtTest import QTest
+
+def wait_for(condition):
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    return condition()
+"""
+
+
+def _run_child(script: str, *arguments: str, **env: str) -> None:
+    """Run a script in a process: Qt selects its OpenGL integration once per process."""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    child_env = {**os.environ, **env}
+    if "QT_XCB_GL_INTEGRATION" not in env:
+        # The import of the widget in this process set it. The child must select EGL itself.
+        child_env.pop("QT_XCB_GL_INTEGRATION", None)
+    result = subprocess.run(  # noqa: S603  # Interpreter and script are fixed.
+        [sys.executable, "-c", FIND_PACKAGE + script, package_root, *arguments],
+        env=child_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@cui.define_view
+class _MainView(cui.MainView):
+    geometry: GeometryView = cui.child(GeometryView)
+
+
+@cui.define_view
+class _FilledMainView(cui.MainView):
+    geometry: GeometryView = attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})
+
+
+def _show(qtbot: QtBot, main_view: cui.MainView) -> tuple[QWidget, QtCadWidget]:
+    main_view.render(cui.RendererType.QT)
+    window = main_view.renderer.qt_object  # type: ignore[union-attr]
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    window.resize(700, 700)
+    with qtbot.waitExposed(window):
+        window.show()
+    widget = window.findChild(QtCadWidget)
+    assert isinstance(widget, QtCadWidget)
+    return window, widget
+
+
+def _click_model(qtbot: QtBot, view: GeometryView, widget: QtCadWidget) -> None:
+    for x in range(20, widget.width(), 25):
+        for y in range(20, widget.height(), 25):
+            qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
+            if view.is_selected:
+                return
+    pytest.fail("Model was not selectable")
+
+
+def test_view_follows_its_model(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    _window, widget = _show(qtbot, main_view)
+    empty = widget.grabFramebuffer()
+
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    screw = widget.grabFramebuffer()
+    view.cad_model = read_step(LINKRODS_STEP_FILE)
+    linkrods = widget.grabFramebuffer()
+    view.cad_model = None
+
+    assert empty not in (screw, linkrods)
+    assert screw != linkrods
+    assert widget.grabFramebuffer() == empty
+
+
+def test_view_shows_a_model_set_before_its_widget_exists(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    main_view.geometry.cad_model = read_step(SCREW_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+    shown = widget.grabFramebuffer()
+    main_view.geometry.cad_model = None
+    assert shown != widget.grabFramebuffer()
+
+
+@pytest.mark.parametrize("has_next_model", [True, False])
+def test_view_reports_the_selection_of_the_user_only(qtbot: QtBot, has_next_model: bool) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    selections: list[bool] = []
+    view.selection_changed.connect(selections.append)
+    _window, widget = _show(qtbot, main_view)
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    widget.grabFramebuffer()
+
+    _click_model(qtbot, view, widget)
+    assert selections == [True]
+    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(1, 1))
+    assert not view.is_selected
+    assert selections == [True, False]
+
+    _click_model(qtbot, view, widget)
+    view.cad_model = read_step(LINKRODS_STEP_FILE) if has_next_model else None
+    assert not view.is_selected
+    assert selections == [True, False, True]
+
+
+@pytest.mark.parametrize("is_growing", [True, False])
+def test_view_reports_a_viewer_lost_in_a_paint(
+    qtbot: QtBot, caplog: pytest.LogCaptureFixture, is_growing: bool
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    messages: list[str] = []
+    selections: list[bool] = []
+    view.failed.connect(messages.append)
+    _window, widget = _show(qtbot, main_view)
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    height = view.height
+    shown = widget.grabFramebuffer()
+    _click_model(qtbot, view, widget)
+    view.selection_changed.connect(selections.append)
+
+    assert widget._viewer is not None  # noqa: SLF001  # No real event invalidates it alone.
+    widget._viewer.invalidate()  # noqa: SLF001
+    if is_growing:
+        # Qt can paint the taller widget at once, while ComposeUI blocks the widget's signals.
+        view.height += 50
+    else:
+        widget.update()
+    qtbot.waitUntil(lambda: len(messages) == 1 and selections == [False])
+    assert not view.is_selected
+    assert messages[0] in caplog.text
+
+    view.height = height
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    qtbot.waitUntil(lambda: widget.grabFramebuffer() == shown)
+    assert len(messages) == 1
+
+
+@pytest.mark.parametrize("has_next_model", [True, False])
+def test_view_does_not_draw_a_model_that_it_could_not_remove(
+    qtbot: QtBot, has_next_model: bool
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    messages: list[str] = []
+    view.failed.connect(messages.append)
+    _window, widget = _show(qtbot, main_view)
+    empty = widget.grabFramebuffer()
+    first = read_step(SCREW_STEP_FILE)
+    view.cad_model = first
+    shown = widget.grabFramebuffer()
+
+    widget.doneCurrent()
+    with patch.object(widget, "makeCurrent"):  # The context is not available.
+        view.cad_model = read_step(LINKRODS_STEP_FILE) if has_next_model else None
+        # The viewer is now invalid and cannot be released. Only the last failure is reported.
+        view.cad_model = None if has_next_model else read_step(LINKRODS_STEP_FILE)
+    qtbot.waitUntil(lambda: len(messages) == 1)
+    assert "context current" in messages[0]
+    widget.retry_rendering()
+    assert widget.grabFramebuffer() == empty
+
+    view.cad_model = first
+    assert widget.grabFramebuffer() == shown
+    assert len(messages) == 1
+
+
+def test_view_can_be_declared_with_a_model(qtbot: QtBot) -> None:
+    cad_model = read_step(SCREW_STEP_FILE)
+
+    @cui.define_view
+    class MainView(cui.MainView):
+        # ComposeUI copies the arguments of `child`.
+        geometry: GeometryView = cui.child(GeometryView, cad_model=cad_model)
+
+    main_view = MainView()
+    assert main_view.geometry.cad_model is cad_model
+    _window, widget = _show(qtbot, main_view)
+    shown = widget.grabFramebuffer()
+    main_view.geometry.cad_model = None
+    assert widget.grabFramebuffer() != shown
+
+
+def test_saved_study_omits_the_view_state(tmp_path: Path) -> None:
+    main_view = _MainView()
+    unchanged = main_view.file_data()
+    main_view.geometry.cad_model = read_step(SCREW_STEP_FILE)
+    main_view.geometry.height = 250
+    assert main_view.file_data() == unchanged
+    main_view.save_state(tmp_path / "study.json")
+
+
+def test_view_keeps_its_height(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    first, second = 250, 300
+    main_view.geometry.height = first
+    _window, widget = _show(qtbot, main_view)
+    assert widget.height() == first
+    main_view.geometry.height = second
+    qtbot.waitUntil(lambda: widget.height() == second)
+
+
+def test_view_fills_its_column(qtbot: QtBot) -> None:
+    main_view = _FilledMainView()
+    window, widget = _show(qtbot, main_view)
+    height = widget.height()
+    assert height > main_view.geometry.height
+    main_view.geometry.height = 250  # The column decides.
+    window.resize(700, 900)
+    qtbot.waitUntil(lambda: widget.height() > height)
+
+
+@pytest.mark.parametrize("mesh_page", ["same page", "first tab", "none"])
+def test_application_shows_a_mesh_and_a_cad_model(mesh_page: str) -> None:
+    # A mesh shown first makes Qt select its OpenGL integration before the CAD widget exists.
+    # Without a mesh, only the CAD view makes ComposeUI prepare the window for OpenGL.
+    script = """
+import composeui as cui
+from composeui.qtcore.qtapplication import QtApplication
+from qtpy.QtCore import QTimer
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtWidgets import QApplication
+from composeui_cad import read_step
+from composeui_cad.app import GeometryView
+
+step_file, mesh_page = sys.argv[2:]
+
+@cui.define_view
+class MeshTab(cui.TabPage):
+    title = "Mesh"
+    if mesh_page == "none":
+        label: cui.LabelView = cui.child(cui.LabelView, text="No mesh")
+    else:
+        mesh: cui.MeshView = cui.child(cui.MeshView)
+    if mesh_page == "same page":
+        geometry: GeometryView = cui.child(GeometryView)
+
+@cui.define_view
+class CadTab(cui.TabPage):
+    title = "CAD"
+    if mesh_page != "same page":
+        geometry: GeometryView = cui.child(GeometryView)
+
+@cui.define_view
+class Tabs(cui.TabView):
+    mesh: MeshTab = cui.child(MeshTab)
+    cad: CadTab = cui.child(CadTab)
+
+@cui.define_view
+class MainView(cui.MainView):
+    tabs: Tabs = cui.child(Tabs)
+
+def build():
+    main_view = MainView()
+    if mesh_page != "none":
+        main_view.tabs.mesh.mesh.mesh = cui.Mesh(
+            [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], {cui.CellType.TETRA: [[0, 1, 2, 3]]}
+        )
+    return main_view
+
+passed = []
+
+def check(main_view):
+    try:
+        tabs = main_view.tabs
+        window = main_view.renderer.qt_object
+        assert QTest.qWaitForWindowExposed(window, 5000)
+        native_window = window.winId()
+        if mesh_page != "none":
+            mesh = tabs.mesh.mesh.renderer.qt_object.findChild(QOpenGLWidget)
+            assert wait_for(mesh.isValid)
+            mesh_image = mesh.grabFramebuffer()
+        if mesh_page != "same page":
+            assert "composeui_cad._viewer" not in sys.modules, "OCCT's viewer is loaded too early"
+            tabs.current_index = 1
+        view = (tabs.mesh if mesh_page == "same page" else tabs.cad).geometry
+        messages = []
+        view.failed.connect(messages.append)
+        widget = view.renderer.qt_object
+        assert wait_for(widget.isValid)
+        empty = widget.grabFramebuffer()
+        view.cad_model = read_step(step_file)
+        assert widget.grabFramebuffer() != empty
+        assert widget.initialization_error is None, widget.initialization_error
+        if mesh_page != "none":
+            assert mesh.grabFramebuffer() == mesh_image, "the CAD model changed the mesh"
+        assert window.winId() == native_window, "Qt created the window again"
+        QApplication.processEvents()
+        assert messages == [], messages
+        passed.append(True)
+    finally:
+        QApplication.quit()
+
+class Application(QtApplication):
+    def render(self, backend):
+        super().render(backend)
+        QTimer.singleShot(0, lambda: check(self.main_view))
+
+sys.argv = sys.argv[:1]
+try:
+    Application(build_main_view=build).run()
+except SystemExit as end:
+    assert end.code == 0, end.code
+assert passed
+"""
+    _run_child(WAIT_FOR + script, str(SCREW_STEP_FILE), mesh_page)
+
+
+@pytest.mark.skipif(
+    os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Selects GLX, which needs X11"
+)
+@pytest.mark.parametrize("shows_later", [False, True])
+def test_view_reports_a_missing_egl_context_for_each_model(shows_later: bool) -> None:
+    script = """
+import composeui as cui
+from qtpy.QtWidgets import QApplication
+from composeui_cad import read_step
+from composeui_cad.app import GeometryView
+
+@cui.define_view
+class MainView(cui.MainView):
+    label: cui.LabelView = cui.child(cui.LabelView, text="CAD")
+    geometry: GeometryView = cui.child(GeometryView)
+
+app = QApplication([])
+main_view = MainView()
+view = main_view.geometry
+view.is_visible = sys.argv[3] == "False"
+messages = []
+view.failed.connect(messages.append)
+main_view.render(cui.RendererType.QT)
+window = main_view.renderer.qt_object
+window.show()
+assert QTest.qWaitForWindowExposed(window, 5000)
+widget = view.renderer.qt_object
+if not view.is_visible:
+    app.processEvents()
+    assert messages == []
+    view.is_visible = True  # Qt can initialize the widget now, while its signals are blocked.
+assert wait_for(lambda: len(messages) == 1), messages
+assert "EGL context" in messages[0], messages
+widget.repaint()
+app.processEvents()
+assert len(messages) == 1, messages
+view.cad_model = read_step(sys.argv[2])
+assert wait_for(lambda: len(messages) == 2), messages
+"""
+    _run_child(
+        WAIT_FOR + script, str(SCREW_STEP_FILE), str(shows_later), QT_XCB_GL_INTEGRATION="xcb_glx"
+    )
+
+
+def test_view_is_defined_without_a_toolkit() -> None:
+    # A web server or a test can import the view without a display.
+    script = """
+from composeui_cad.app import GeometryView
+
+GeometryView()
+unexpected = {"composeui_cad._viewer", "composeui_cad.qtcadwidget", "qtpy"} & set(sys.modules)
+assert not unexpected, unexpected
+"""
+    _run_child(script)

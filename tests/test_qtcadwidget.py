@@ -349,6 +349,30 @@ def test_replacing_selected_model_updates_selection(qtbot: QtBot) -> None:
     assert selections == [first, None, replacement]
 
 
+def test_clearing_selected_model_updates_selection_and_screen(qtbot: QtBot) -> None:
+    model = read_step(SCREW_STEP_FILE)
+    widget = QtCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(800, 600)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    empty = widget.grabFramebuffer()
+    widget.set_model(model)
+    assert widget.grabFramebuffer() != empty
+    _select_model(qtbot, widget, model)
+    selections: list[CadModel | None] = []
+    widget.selection_changed.connect(selections.append)
+
+    qtbot.wait(100)  # Let the paints that the selection asked for end.
+    with qtbot.waitSignal(widget.frameSwapped):  # The removal asks for a paint.
+        widget.clear_model()
+    assert selections == [None]
+    assert widget.selected_model is None
+    assert widget.grabFramebuffer() == empty
+    widget.clear_model()
+    assert selections == [None]
+
+
 def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None:
     model = read_step(SCREW_STEP_FILE)
     widget = QtCadWidget()

@@ -290,6 +290,10 @@ NB_MODULE(_core, m)
   m.doc() = "Geometry of composeui-cad, without OpenGL";
 
   nb::class_<CadModel>(m, "CadModel")
+      // Python cannot change a model, so a copy can be the same object. ComposeUI copies the
+      // default values of a view.
+      .def("__copy__", [](const nb::object &self) { return self; })
+      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.

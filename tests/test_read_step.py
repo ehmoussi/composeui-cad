@@ -333,7 +333,7 @@ loaded = {Path(line.split()[-1]).name for line in Path("/proc/self/maps").open()
 assert any(name.startswith("libTKDESTEP") for name in loaded), loaded
 display = ("libEGL", "libGL", "libOpenGL", "libX11", "libTKOpenGl", "_viewer")
 unexpected = {name for name in loaded if name.startswith(display)}
-unexpected |= {"composeui_cad._viewer", "qtpy", "PySide6"} & set(sys.modules)
+unexpected |= {"composeui_cad._viewer", "qtpy", "PySide6", "composeui"} & set(sys.modules)
 assert not unexpected, unexpected
 """
     result = _run_child(script, STEP_FILE)

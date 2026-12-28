@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Union
-
-from typing_extensions import TypeAlias
+from typing import TYPE_CHECKING, Union
 
 from composeui_cad._core import CadModel
 from composeui_cad._core import read_step as _read_step
+
+if TYPE_CHECKING:
+    from typing_extensions import TypeAlias
 
 StrPath: TypeAlias = Union[str, Path]
 
