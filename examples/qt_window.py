@@ -10,8 +10,7 @@ from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
-from composeui_cad import CadModel, read_step
-from composeui_cad.qtcadwidget import QtCadWidget
+import composeui_cad as cad
 
 STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
 
@@ -31,13 +30,13 @@ class Loader(QThread):
     def run(self) -> None:
         """Read the file and send the model or the error to the thread of the window."""
         try:
-            self.loaded.emit(read_step(self._path))
+            self.loaded.emit(cad.read_step(self._path))
         except ValueError as error:
             self.failed.emit(str(error))
 
 
 app = QApplication(sys.argv)
-widget = QtCadWidget()
+widget = cad.QtCadWidget()
 fit_shortcut = QShortcut(QKeySequence("F"), widget)
 fit_shortcut.activated.connect(widget.fit_all)
 widget.setWindowTitle("CAD viewer")
@@ -47,10 +46,10 @@ widget.show()
 
 print("Qt platform:", app.platformName())  # noqa: T201
 
-cad_models: list[CadModel] = []
+cad_models: list[cad.CadModel] = []
 
 
-def add_model(cad_model: CadModel) -> None:
+def add_model(cad_model: cad.CadModel) -> None:
     """Display the first model. Keep the others for the Space key."""
     cad_models.append(cad_model)
     if len(cad_models) == 1:

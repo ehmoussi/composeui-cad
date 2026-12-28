@@ -123,6 +123,9 @@ dependency artifacts, not sources to edit for a feature.
 - **Geometry does not depend on the display.** `_core` and `import composeui_cad` must not load EGL,
   OpenGL, or `_viewer`, so that a program can read a file on a system without them. The viewer can
   depend on `_core`, never the reverse.
+- **`composeui_cad` gives every public name, and loads it on its first use.** Users write
+  `import composeui_cad as cad`. Add a new public name to `__all__`, and to `_LAZY_NAMES` if its
+  module needs Qt, ComposeUI, or the display libraries.
 - **`import composeui_cad` does not import Qt.** The optional `qt` and `pyside6` extras install it.
   Only the widget module and `app/qt.py` import it.
 - **Only `composeui_cad.app` imports ComposeUI,** the optional `ui` and `pyside6` extras. The widget

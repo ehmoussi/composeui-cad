@@ -10,8 +10,7 @@ from pathlib import Path
 import attrs
 import composeui as cui
 
-from composeui_cad import CadModel, read_step
-from composeui_cad.app import GeometryPick, GeometryView
+import composeui_cad as cad
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP_FILES = [
@@ -21,9 +20,9 @@ STEP_FILES = [
 ]
 
 
-def load(_job: cui.Job[CadModel], path: Path) -> CadModel:
+def load(_job: cui.Job[cad.CadModel], path: Path) -> cad.CadModel:
     """Read the file on the thread of the job."""
-    return read_step(path)
+    return cad.read_step(path)
 
 
 @cui.define_view
@@ -49,8 +48,8 @@ class AppView(cui.MainView):
     up: cui.ComboBoxView[str] = cui.child(
         cui.ComboBoxView[str], values={"Z up": "z", "Y up": "y"}, value="z"
     )
-    geometry: GeometryView = attrs.field(
-        default=cui.child(GeometryView, orientation_axes=True, can_enlarge=True),
+    geometry: cad.GeometryView = attrs.field(
+        default=cui.child(cad.GeometryView, orientation_axes=True, can_enlarge=True),
         metadata={cui.FILL: True},
     )
     # The parts of the model, by number: several can have the same name.
@@ -77,7 +76,7 @@ class AppView(cui.MainView):
                 self.show_message(f"Loading {name}...")
                 self.loader.start_latest(path)
 
-    def show_model(self, cad_model: CadModel) -> None:
+    def show_model(self, cad_model: cad.CadModel) -> None:
         """Display the model that the task read."""
         self.show_message("Click a face to color it")
         if cad_model.missing_shapes:
@@ -109,7 +108,7 @@ class AppView(cui.MainView):
         self.geometry.up = "y" if axis == "y" else "z"
         self.geometry.camera = self.side.value
 
-    def show_parts(self, cad_model: CadModel) -> None:
+    def show_parts(self, cad_model: cad.CadModel) -> None:
         """List the parts of the model."""
         self.part.value = None
         self.part.values = {
@@ -127,7 +126,7 @@ class AppView(cui.MainView):
         self.geometry.shown_groups = ["part"]
         self.show_message(" / ".join([*part.path, part.name or "Part without a name"]))
 
-    def show_face(self, pick: GeometryPick) -> None:
+    def show_face(self, pick: cad.GeometryPick) -> None:
         """Color the face that the user clicked."""
         self.part.value = None  # The list no longer says what has a color.
         self.geometry.groups = {"clicked": [pick.face]}

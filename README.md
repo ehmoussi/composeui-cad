@@ -135,6 +135,18 @@ provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`. O
 the Qt widget load them. `import composeui_cad` and `read_step` do not, but they still need the
 FreeType and Fontconfig libraries, which OCCT uses.
 
+## Import the package
+
+`import composeui_cad as cad` gives all the public names, such as `cad.read_step`,
+`cad.QtCadWidget`, and `cad.GeometryView`. The first use of a name loads its module, so the import
+loads neither Qt, nor OpenGL, nor ComposeUI. If a name needs an extra that is not installed, its
+first use raises an `ImportError` that names the extra.
+
+On X11, the module of `QtCadWidget` makes Qt use EGL. Qt reads this choice when it first needs
+OpenGL. If your application shows another OpenGL widget before it uses `cad.QtCadWidget`, write
+`from composeui_cad import QtCadWidget` at the top of a module that it imports first. A
+`GeometryView` in a ComposeUI application does not need this.
+
 ## Load a STEP file
 
 `read_step` returns the shapes of a STEP file as one `CadModel`. It raises `ValueError` if the file
@@ -144,9 +156,9 @@ OCCT can convert some shapes and fail on others, for example in a damaged file. 
 returns the model without an error, and `missing_shapes` counts the missing shapes by type:
 
 ```python
-from composeui_cad import read_step
+import composeui_cad as cad
 
-cad_model = read_step("assembly.step")
+cad_model = cad.read_step("assembly.step")
 if cad_model.missing_shapes:
     print("Incomplete model:", cad_model.missing_shapes)  # for example {"face": 2, "solid": 1}
 ```
@@ -205,7 +217,7 @@ example, `widget` is a `QtCadWidget`:
 ```python
 from qtpy.QtCore import QThread, Signal
 
-from composeui_cad import read_step
+import composeui_cad as cad
 
 
 class Loader(QThread):
@@ -214,7 +226,7 @@ class Loader(QThread):
 
     def run(self):
         try:
-            self.loaded.emit(read_step("assembly.step"))
+            self.loaded.emit(cad.read_step("assembly.step"))
         except ValueError as error:
             self.failed.emit(str(error))
 
@@ -261,18 +273,17 @@ as `[tool.uv.sources]` in `pyproject.toml`.
 ```python
 import composeui as cui
 
-from composeui_cad import read_step
-from composeui_cad.app import GeometryView
+import composeui_cad as cad
 
 
 @cui.define_view
 class AppView(cui.MainView):
-    geometry: GeometryView = cui.child(GeometryView)
+    geometry: cad.GeometryView = cui.child(cad.GeometryView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.geometry.failed.connect(print)
-        self.geometry.cad_model = read_step("assembly.step")
+        self.geometry.cad_model = cad.read_step("assembly.step")
 
 
 cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
@@ -330,7 +341,7 @@ for meshes, where both do the same. It does not show results, such as fields or 
   When a new model fails, the view becomes empty. Without an EGL context, each try fails: correct
   the cause, then restart the application.
 - `height` is the height in pixels, 400 by default. To fill the column instead, declare the field
-  with `attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})`. `height` then has
+  with `attrs.field(default=cui.child(cad.GeometryView), metadata={cui.FILL: True})`. `height` then has
   no effect.
 
 `examples/composeui_app.py` reads the files in a task, so that the window stays responsive. Set
