@@ -25,23 +25,20 @@ WAYLAND_TESTS = [
     "tests/test_geometry_view.py",
 ]
 WESTON_TIMEOUT = 10
-BOOTSTRAP = """
-import os, sys
-sys.path.insert(0, os.environ["CAD_TEST_PACKAGE"])
-sys.meta_path[:] = [
-    finder for finder in sys.meta_path
-    if type(finder).__module__ != "_editable_skbc_composeui_cad"
-]
+# Several processes run each suite. All of them load this plugin.
+WORKERS = 4
+PLUGIN_NAME = "check_staged_package"
+PLUGIN = """
+import os
 import pytest
-class StagedPackageCheck:
-    @pytest.fixture(scope="session", autouse=True)
-    def check_package_and_platform(self, qapp):
-        from composeui_cad import _core, _viewer
-        for extension in (_core, _viewer):
-            path = extension.__file__
-            assert path.startswith(os.environ["CAD_TEST_PACKAGE"]), path
-        assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
-raise SystemExit(pytest.main(sys.argv[1:], plugins=[StagedPackageCheck()]))
+
+@pytest.fixture(scope="session", autouse=True)
+def check_package_and_platform(qapp):
+    from composeui_cad import _core, _viewer
+    for extension in (_core, _viewer):
+        path = extension.__file__
+        assert path.startswith(os.environ["CAD_TEST_PACKAGE"]), path
+    assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
 """
 SITE_CUSTOMIZE = """
 import sys
@@ -98,6 +95,7 @@ def stage_package(directory: Path, extensions: list[Path]) -> None:
     for extension in extensions:
         (package / extension.name).symlink_to(extension)
     (directory / "sitecustomize.py").write_text(SITE_CUSTOMIZE, encoding="utf-8")
+    (directory / f"{PLUGIN_NAME}.py").write_text(PLUGIN, encoding="utf-8")
 
 
 def find_weston() -> str:
@@ -158,9 +156,12 @@ def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -
     run(
         [
             sys.executable,
-            "-c",
-            BOOTSTRAP,
+            "-m",
+            "pytest",
             *targets,
+            "-p",
+            PLUGIN_NAME,
+            f"--numprocesses={WORKERS}",
             "--cov=src",
             "--cov-append",
             "--cov-report=",

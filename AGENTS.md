@@ -60,12 +60,13 @@ including downloaded dependencies.
 CMake adds `vendors/occt-egl-install` to `CMAKE_PREFIX_PATH`. The viewer cannot use an OCCT
 build with `USE_XLIB=ON`, which uses GLX.
 
-`make test` builds isolated extensions against the OCCT installation. It runs two suites, one
-after the other: all the tests under Xvfb, then the widget tests on native Wayland in a private
-headless Weston. Both use software OpenGL. It then checks their combined Python coverage against
-the 100% threshold. It requires the OCCT installation, `xvfb-run`, Xauth, Weston, and X11, GLX, and
-EGL support. To use an existing X11 display, run `make test TEST_RUNNER=`. These tests do not verify
-hardware acceleration or real pointer input.
+`make test` builds isolated extensions against the OCCT installation. It runs two suites, one after
+the other: all the tests under Xvfb, then the widget tests on native Wayland in a private headless
+Weston. Both use software OpenGL. pytest-xdist runs each suite on four processes. It then checks
+their combined Python coverage against the 100% threshold. It requires the OCCT installation,
+`xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. To use an existing X11 display, run `make
+test TEST_RUNNER=`. To run a test on one process, for example to debug it, use `PYTEST_ARGS="-n 0"`.
+These tests do not verify hardware acceleration or real pointer input.
 
 `.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and
 smoke-test a wheel, and run `make test`. The repair excludes the glvnd libraries
