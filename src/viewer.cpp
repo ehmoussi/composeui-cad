@@ -43,11 +43,14 @@
 #include <Aspect_TypeOfDeflection.hxx>
 #include <Aspect_TypeOfLine.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_NameOfMaterial.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <Poly_Triangle.hxx>
+#include <Poly_Triangulation.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Quantity_Color.hxx>
@@ -56,7 +59,9 @@
 #include <StdSelect_BRepOwner.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
 #include <V3d_AmbientLight.hxx>
@@ -64,6 +69,7 @@
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
+#include <gp_XYZ.hxx>
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
@@ -243,6 +249,7 @@ constexpr double PARALLEL = 1e-6;
 // that fits the view: a tenth of the view. The meshes of ComposeUI use the same values.
 constexpr double VIEW_ANGLE = 30.0;
 constexpr double RADIAN = 57.29577951308232; // in degrees
+constexpr double HALF_TURN = 180.0 / RADIAN;
 constexpr double FIT_MARGIN = (1.0 / 0.9) - 1.0;
 
 // Where the lamp shines, seen from the camera: to the right, down, and forward.
@@ -291,14 +298,10 @@ bool hides_faces(const Style &style)
   return !style.groups.empty() && style.other_opacity <= 0.0;
 }
 
-// Give each group its color, and draw the other faces without edges.
-void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
+// The group whose color each face has, by the number of the face from 0. The faces in no group have
+// the number of groups.
+std::vector<std::size_t> find_groups(const FaceMap &faces, const Style &style)
 {
-  shape->ClearCustomAspects();
-  if (style.groups.empty())
-  {
-    return;
-  }
   const std::size_t others = style.groups.size();
   std::vector<std::size_t> group_of_face(static_cast<std::size_t>(faces.Extent()), others);
   for (std::size_t group = 0; group < others; ++group)
@@ -312,6 +315,107 @@ void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, 
       }
     }
   }
+  return group_of_face;
+}
+
+// The triangles of a face, and where the model places them.
+struct Mesh
+{
+  Handle(Poly_Triangulation) triangles;
+  TopLoc_Location location;
+};
+
+gp_XYZ find_node(const Mesh &mesh, int number)
+{
+  return mesh.triangles->Node(number).Transformed(mesh.location).XYZ();
+}
+
+// The triangles of the faces that the style does not hide.
+std::vector<Mesh> find_shown_meshes(const FaceMap &faces, const Style &style)
+{
+  const std::vector<std::size_t> group_of_face = find_groups(faces, style);
+  std::vector<Mesh> meshes;
+  for (int face = 0; face < faces.Extent(); ++face)
+  {
+    if (hides_faces(style) &&
+        group_of_face.at(static_cast<std::size_t>(face)) == style.groups.size())
+    {
+      continue;
+    }
+    Mesh mesh;
+    mesh.triangles = BRep_Tool::Triangulation(TopoDS::Face(faces(face + 1)), mesh.location);
+    if (mesh.triangles)
+    {
+      meshes.push_back(std::move(mesh));
+    }
+  }
+  return meshes;
+}
+
+// The center of gravity of the surface. The center of the box around the model can be far from its
+// matter: a thin antenna is enough.
+std::optional<gp_Pnt> find_gravity_center(const std::vector<Mesh> &meshes)
+{
+  gp_XYZ sum;
+  double weight = 0.0;
+  constexpr double CORNERS = 3.0;
+  for (const Mesh &mesh : meshes)
+  {
+    for (int number = 1; number <= mesh.triangles->NbTriangles(); ++number)
+    {
+      int first = 0;
+      int second = 0;
+      int third = 0;
+      mesh.triangles->Triangle(number).Get(first, second, third);
+      const gp_XYZ corner = find_node(mesh, first);
+      const gp_XYZ side = find_node(mesh, second) - corner;
+      const gp_XYZ other_side = find_node(mesh, third) - corner;
+      const double area = side.Crossed(other_side).Modulus(); // twice the area
+      sum += (corner + (side + other_side) / CORNERS) * area;
+      weight += area;
+    }
+  }
+  if (weight <= 0.0)
+  {
+    return std::nullopt;
+  }
+  return gp_Pnt(sum / weight);
+}
+
+// Whether the view shows all the triangles.
+bool is_whole(const std::vector<Mesh> &meshes, const Handle(Graphic3d_Camera) & camera)
+{
+  const gp_XYZ eye = camera->Eye().XYZ();
+  const gp_XYZ forward = camera->Direction().XYZ();
+  const gp_XYZ upward = camera->Up().XYZ();
+  const gp_XYZ right = forward.Crossed(upward);
+  const gp_XYZ view = camera->ViewDimensions(1.0) / 2.0; // at a distance of 1 from the eye
+  for (const Mesh &mesh : meshes)
+  {
+    for (int number = 1; number <= mesh.triangles->NbNodes(); ++number)
+    {
+      const gp_XYZ sight = find_node(mesh, number) - eye;
+      const double depth = sight.Dot(forward); // negative behind the camera, so outside the view
+      if (std::abs(sight.Dot(right)) > view.X() * depth ||
+          std::abs(sight.Dot(upward)) > view.Y() * depth)
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Give each group its color, and draw the other faces without edges.
+void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
+{
+  shape->ClearCustomAspects();
+  if (style.groups.empty())
+  {
+    return;
+  }
+  const std::size_t others = style.groups.size();
+  const std::vector<std::size_t> group_of_face = find_groups(faces, style);
   const BRep_Builder builder;
   std::vector<TopoDS_Compound> parts(others + 1);
   for (TopoDS_Compound &part : parts)
@@ -553,6 +657,7 @@ public:
             _shape = std::move(candidate);
             _faces = std::move(faces);
             _is_pickable = false;
+            _gravity_center.reset();
             _view->FitAll(FIT_MARGIN);
           }
           catch (...)
@@ -573,6 +678,7 @@ public:
         _context->Remove(_shape, false);
         _shape.Nullify();
         _faces.Clear();
+        _gravity_center.reset();
       }
     });
   }
@@ -601,20 +707,32 @@ public:
         _context->RecomputePrsOnly(_shape, false);
         if (changes_hidden_faces)
         {
+          _gravity_center.reset();
           _context->RecomputeSelectionOnly(_shape);
         }
       }
     });
   }
 
+  // Rotate around the center of gravity while the view shows the whole model, else around the point
+  // of the model under the pixel: neither leaves the screen. Beside the model, there is no such
+  // point: rotate around the center of gravity, even outside the view.
   void start_rotation(int x, int y)
   {
-    run_operation([&] { _view->StartRotation(x, y); });
+    run_operation([&] { begin_rotation(x, y); });
   }
 
   void rotate(int x, int y)
   {
-    run_operation([&] { _view->Rotation(x, y); });
+    run_operation([&] {
+      if (!_rotation)
+      {
+        begin_rotation(x, y);
+      }
+      const auto &[start_x, start_y, width, height, pivot] = *_rotation;
+      _view->Rotate(HALF_TURN * (x - start_x) / width, HALF_TURN * (start_y - y) / height, 0.0,
+                    pivot.X(), pivot.Y(), pivot.Z(), false);
+    });
   }
 
   void zoom(double factor)
@@ -680,34 +798,7 @@ public:
   // The number of the face under a pixel, from 0, and the point of the model there.
   std::optional<std::pair<int, Vector>> pick(int x, int y)
   {
-    return run_operation([&]() -> std::optional<std::pair<int, Vector>> {
-      if (!_shape)
-      {
-        return std::nullopt;
-      }
-      if (!_is_pickable)
-      {
-        // Only for a user who points at the model: it takes time and memory for a large one.
-        _context->SelectionManager()->Load(_shape); // `Display` leaves it to a selection mode.
-        _context->Activate(_shape, AIS_Shape::SelectionMode(TopAbs_FACE));
-        _is_pickable = true;
-      }
-      const auto &selector = _context->MainSelector();
-      selector->Pick(x, y, _view);
-      if (selector->NbPicked() == 0)
-      {
-        return std::nullopt;
-      }
-      const Handle(StdSelect_BRepOwner) owner =
-          Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
-      const int face = owner.IsNull() ? 0 : _faces.FindIndex(owner->Shape());
-      if (face == 0)
-      {
-        return std::nullopt;
-      }
-      const gp_Pnt point = selector->PickedPoint(1);
-      return std::pair{face - 1, Vector{point.X(), point.Y(), point.Z()}};
-    });
+    return run_operation([&] { return find_pick(x, y); });
   }
 
   void redraw()
@@ -742,6 +833,77 @@ public:
   }
 
 private:
+  struct Rotation
+  {
+    // The pixel where it starts
+    int x;
+    int y;
+    // The size of the view then: another one must not change the turn already made.
+    int width;
+    int height;
+    gp_Pnt pivot;
+  };
+
+  void begin_rotation(int x, int y)
+  {
+    const gp_Pnt pivot = find_pivot(x, y);
+    int width = 0;
+    int height = 0;
+    _window->Size(width, height);
+    _rotation = Rotation{x, y, width, height, pivot};
+    _view->Rotate(0.0, 0.0, 0.0, pivot.X(), pivot.Y(), pivot.Z(), true);
+  }
+
+  gp_Pnt find_pivot(int x, int y)
+  {
+    const std::vector<Mesh> meshes = find_shown_meshes(_faces, _style);
+    if (!is_whole(meshes, _view->Camera()))
+    {
+      if (const auto picked = find_pick(x, y))
+      {
+        return to_point(picked->second);
+      }
+    }
+    if (!_gravity_center)
+    {
+      _gravity_center = find_gravity_center(meshes);
+    }
+    return _gravity_center.value_or(_view->Camera()->Center());
+  }
+
+  std::optional<std::pair<int, Vector>> find_pick(int x, int y)
+  {
+    if (!_shape)
+    {
+      return std::nullopt;
+    }
+    if (!_is_pickable)
+    {
+      // Only for a user who points at the model: it takes time and memory for a large one.
+      _context->SelectionManager()->Load(_shape); // `Display` leaves it to a selection mode.
+      _context->Activate(_shape, AIS_Shape::SelectionMode(TopAbs_FACE));
+      _is_pickable = true;
+    }
+    // A zoom moves the camera, but only a paint brings the depths that the selection sees up to
+    // date.
+    _view->AutoZFit();
+    const auto &selector = _context->MainSelector();
+    selector->Pick(x, y, _view);
+    if (selector->NbPicked() == 0)
+    {
+      return std::nullopt;
+    }
+    const Handle(StdSelect_BRepOwner) owner =
+        Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
+    const int face = owner.IsNull() ? 0 : _faces.FindIndex(owner->Shape());
+    if (face == 0)
+    {
+      return std::nullopt;
+    }
+    const gp_Pnt point = selector->PickedPoint(1);
+    return std::pair{face - 1, Vector{point.X(), point.Y(), point.Z()}};
+  }
+
   static void check_directions(const gp_Vec &sight, const gp_Vec &view_up)
   {
     const double lengths = sight.Magnitude() * view_up.Magnitude();
@@ -814,6 +976,9 @@ private:
   // The faces of the shape by their numbers, from 1
   FaceMap _faces;
   bool _is_pickable = false;
+  // Of the faces shown, once a rotation needs it
+  std::optional<gp_Pnt> _gravity_center;
+  std::optional<Rotation> _rotation;
   [[nodiscard]] bool has_owner_context() const
   {
     return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;

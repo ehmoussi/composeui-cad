@@ -623,7 +623,7 @@ class QtCadWidget(QOpenGLWidget):
             if not self._is_moving:  # else the end of the move keeps the camera
                 self._keep_camera(self._viewer)
             elif self._last_position is not None:
-                # OCCT turns from the camera at the start of the rotation, without the zoom.
+                # The viewer turns from the camera at the start of the rotation, without the zoom.
                 self._viewer.start_rotation(*self._pixel_position(self._last_position))
         self._point_again()
         self.update()

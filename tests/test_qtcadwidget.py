@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
 LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
+ANTENNA_STEP_FILE = Path(__file__).parent / "data" / "step" / "antenna.step"
 
 
 def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
@@ -1089,6 +1090,183 @@ def test_camera_without_a_direction_up_is_rejected(qtbot: QtBot) -> None:
         widget.doneCurrent()
     assert viewer.is_valid
     assert widget.grabFramebuffer() == before
+
+
+def _find_place(widget: QtCadWidget, *, on_model: bool) -> QPoint:
+    """Return a place far from the center, on the model or beside it."""
+    image = widget.grabFramebuffer()
+    scale = widget.devicePixelRatioF()
+    for y in range(widget.height() - 30, widget.height() // 2 + 60, -10):
+        for x in range(40, widget.width(), 20):
+            around = {
+                image.pixel(round((x + dx) * scale), round((y + dy) * scale)) != image.pixel(0, 0)
+                for dx, dy in ((0, 0), (8, 0), (-8, 0), (0, 8), (0, -8))
+            }
+            if around == {on_model}:
+                return QPoint(x, y)
+    pytest.fail("No such place")
+
+
+# The sum of area x height, over the area. The center of the box around the model is at 90.
+ANTENNA_GRAVITY_CENTER = (0.0, 0.0, (6400 * -10 + 802 * 100) / (6400 + 802))
+
+
+def _fit_with_camera(widget: QtCadWidget) -> None:
+    """Fit the model, and move the wheel both ways: the widget then gives its camera."""
+    widget.fit_all()
+    _send_wheel(widget, 120)
+    _send_wheel(widget, -120)
+
+
+@pytest.mark.parametrize("on_model", [True, False])
+def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, on_model: bool) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_edges(is_shown=False)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    # The next model must not turn around the center of this one.
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(430, 310))
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    widget.set_side((1, -1, 1), (0, 0, 1))
+    for end in (QPoint(80, 30), QPoint(-50, -90)):
+        _fit_with_camera(widget)
+        before = widget.camera
+        center = _project(widget, ANTENNA_GRAVITY_CENTER)
+        place = _find_place(widget, on_model=on_model)
+        _drag(widget, Qt.MouseButton.LeftButton, place, place + end)
+        assert widget.camera != before
+        assert _project(widget, ANTENNA_GRAVITY_CENTER) == pytest.approx(center, abs=0.5)
+
+
+def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    def check_center(center: Vector) -> None:
+        widget.set_side((0, -1, 0), (0, 0, 1))
+        _fit_with_camera(widget)
+        before, place = widget.camera, _project(widget, center)
+        x, y = _project(widget, (0, 0, 30))  # on the antenna, away from the center
+        start = QPoint(round(x), round(y))
+        _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
+        assert widget.camera != before
+        assert _project(widget, center) == pytest.approx(place, abs=0.5)
+
+    check_center(ANTENNA_GRAVITY_CENTER)
+    # The faces of the antenna come after the six of the box, which is then outside the view.
+    widget.set_groups([FaceGroup(range(6, 12), "#ff0000", "#ff0000")], other_opacity=0)
+    check_center((0, 0, 100))
+    widget.set_groups([])
+    check_center(ANTENNA_GRAVITY_CENTER)
+    shown = widget.grabFramebuffer()
+
+    # Without any face, there is no center of gravity.
+    camera = widget.camera
+    assert camera is not None
+    widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(460, 300))
+    assert widget.camera is not None
+    assert all(math.isfinite(part) for vector in widget.camera for part in vector)
+    widget.set_groups([])
+    widget.set_camera(*camera)
+    assert widget.grabFramebuffer() == shown
+
+
+@pytest.mark.parametrize(
+    ("view_up", "pan"),
+    [((0, 0, 1), QPoint(0, -200)), ((1, 0, 0), QPoint(-250, 0))],
+    ids=["top", "side"],
+)
+def test_zoomed_model_turns_around_the_point_under_the_mouse(
+    qtbot: QtBot, view_up: Vector, pan: QPoint
+) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_edges(is_shown=False)
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    widget.set_side((0, -1, 0), view_up)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    _send_wheel(widget, 600)
+    middle = QPoint(400, 300)
+    _drag(widget, Qt.MouseButton.MiddleButton, middle, middle + pan)
+    # The end of the antenna leaves the view by one side only.
+    x, y = _project(widget, (0, 0, 200))
+    assert (0 < x < widget.width(), 0 < y < widget.height()) == (pan.x() == 0, pan.y() == 0)
+
+    def check_turn(point: Vector, start: QPoint, error: float) -> None:
+        before, place = widget.camera, _project(widget, point)
+        _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
+        assert widget.camera != before
+        assert _project(widget, point) == pytest.approx(place, abs=error)
+
+    picks: list[FacePick] = []
+    widget.clicked.connect(picks.append)
+    place = _find_place(widget, on_model=True)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    point = picks[-1].point
+    check_turn(point, place, 0.5)
+
+    # The camera is closer after the wheel, and nothing paints it before the drag.
+    widget.grabFramebuffer()
+    _send_wheel(widget, 240)
+    x, y = _project(widget, point)
+    check_turn(point, QPoint(round(x), round(y)), 2)
+
+    # Beside the model, there is no such point.
+    check_turn(ANTENNA_GRAVITY_CENTER, _find_place(widget, on_model=False), 0.5)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "direction"),
+    [
+        (QPoint(200, 300), QPoint(600, 300), (-1, 0, 0)),
+        (QPoint(400, 200), QPoint(400, 350), (0, -math.sqrt(0.5), math.sqrt(0.5))),
+    ],
+)
+def test_drag_across_the_view_is_half_a_turn(
+    qtbot: QtBot, start: QPoint, end: QPoint, direction: Vector
+) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    widget.set_side((0, -1, 0), (0, 0, 1))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    _drag(widget, Qt.MouseButton.LeftButton, start, end)
+    assert _get_direction(widget) == pytest.approx(direction, abs=0.01)
+
+
+def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    left = Qt.MouseButton.LeftButton
+    directions = []
+    for width in (800, 400):
+        widget.fit_all()
+        widget.set_side((1, -1, 1), (0, 0, 1))
+        _send_mouse(widget, QEvent.Type.MouseButtonPress, left, QPoint(200, 300))
+        _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(300, 300))
+        widget.resize(width, 600)
+        qtbot.waitUntil(lambda width=width: widget.width() == width)  # type: ignore[misc]
+        widget.grabFramebuffer()
+        _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(301, 300))
+        _send_mouse(widget, QEvent.Type.MouseButtonRelease, left, QPoint(301, 300))
+        directions.append(_get_direction(widget))
+    assert directions[0] == pytest.approx(directions[1])
 
 
 def _find_top_dot(widget: QtCadWidget, color: str) -> QPoint | None:
