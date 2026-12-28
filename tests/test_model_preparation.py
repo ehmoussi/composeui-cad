@@ -79,8 +79,9 @@ def test_native_failure_preservation_and_recovery(tmp_path: Path, failure_stage:
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
-from composeui_cad import ViewerInvalidError, read_step
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import ViewerInvalidError
 
 app = QApplication([])
 

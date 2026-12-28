@@ -52,7 +52,7 @@ check-python: mypy
 	uv run ruff format --check
 	uv run ruff check
 
-# clang-tidy reads the compiler options of the extension from the CMake configuration.
+# clang-tidy reads the compiler options of the extensions from the CMake configuration.
 check-cpp:
 	uv run clang-format --dry-run --Werror $(CPP_FILES)
 	cmake -S . -B build/lint -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSKBUILD_PROJECT_NAME=composeui_cad \

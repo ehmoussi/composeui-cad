@@ -38,7 +38,7 @@ directory. On Linux, installed OCCT libraries use relative runtime paths to find
 
 ## Run the Qt example on Linux
 
-The native extension uses the OCCT installation in `vendors/occt-egl-install`. Install it with
+The native extensions use the OCCT installation in `vendors/occt-egl-install`. Install it with
 `make install-occt`, then install the project and its development dependencies:
 
 ```bash
@@ -68,7 +68,7 @@ see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.q
 This example uses the `QtCadWidget` widget. The automated tests run the widget on X11 and on native
 Wayland, with software OpenGL only.
 
-The editable extension records the local OCCT library directory, so the example does not
+The editable extensions record the local OCCT library directory, so the example does not
 require `LD_LIBRARY_PATH`. If OCCT was installed before the runtime paths were configured,
 rerun `make install-occt` and `uv sync --group dev --reinstall-package composeui-cad`. For a
 different OCCT installation, configure the build to find its CMake package, for example with
@@ -79,7 +79,9 @@ The editable build depends on the OCCT installation remaining at the recorded pa
 a portable distribution. The Linux wheel workflow builds the wheel and repairs it separately with
 `auditwheel`. The wheel does not include the GL vendor-neutral
 dispatch libraries `libEGL.so.1`, `libOpenGL.so.0`, and `libGLdispatch.so.0`. The system must
-provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`.
+provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`. Only the viewer and
+the Qt widget load them. `import composeui_cad` and `read_step` do not, but they still need the
+FreeType and Fontconfig libraries, which OCCT uses.
 
 ## Load a STEP file
 
@@ -172,8 +174,11 @@ This protection has limits:
 When replacing a model, the native viewer prepares the new shape before removing the current
 shape. If preparation fails and candidate cleanup succeeds, the current shape remains in the
 viewer. Cleanup, removal, fitting, and other native operation failures invalidate the viewer and
-raise `composeui_cad.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
+raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
 invalidate the viewer, but retain their `EglContextRestoreError` type.
+
+The native viewer and its errors are in `composeui_cad.viewer`. Importing this module loads EGL and
+OpenGL.
 
 `Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
 display, drawing, picking, and view controls. `Viewer.invalidate()` blocks use without releasing
@@ -203,7 +208,7 @@ The test run needs the OCCT installation described above:
 make test
 ```
 
-`make test` builds the extension, then runs the tests with software OpenGL:
+`make test` builds the native extensions, then runs the tests with software OpenGL:
 
 - all the tests on X11;
 - the widget tests on native Wayland, in a private headless Weston compositor.
@@ -216,7 +221,7 @@ always uses its own compositor. These tests do not check GPU acceleration or a r
 
 Viewer operations restore the previous native context and surfaces, including an initially
 unbound context. If restoration fails, the operation raises
-`composeui_cad.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
+`composeui_cad.viewer.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
 the message reports both failures. The operation might already have changed the viewer; the
 exception does not guarantee rollback.
 

@@ -16,7 +16,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 | Document | Audience | Owns |
 | --- | --- | --- |
 | `README.md` | Users of the package | What exists, installation and build requirements, running the example, loading a STEP file, and viewer errors and recovery |
-| Docstrings and `_core.pyi` | Callers of the Python API | The contract at its point of use |
+| Docstrings and `.pyi` files | Callers of the Python API | The contract at its point of use |
 | `AGENTS.md` | Coding agents | Setup, commands, architecture, and project rules |
 | `.agents/skills/*/SKILL.md` | Coding agents | One focused workflow |
 
@@ -68,10 +68,10 @@ Keep these distinctions:
 - Software OpenGL and hardware rendering; X11 with EGL and native Wayland.
 - Downloading OCCT, installing it, linking it, and including it in a wheel.
 
-For substantive edits, check `src/composeui_cad/`, `src/main.cpp`, `CMakeLists.txt`,
-`pyproject.toml`, and `Makefile` as relevant. Verify an inherited Makefile target before you
-suggest it; `AGENTS.md` records the current limitations. If a claim looks wrong, check the code
-and say that you corrected a fact.
+For substantive edits, check `src/composeui_cad/`, `src/core.cpp`, `src/viewer.cpp`,
+`CMakeLists.txt`, `pyproject.toml`, and `Makefile` as relevant. Verify an inherited
+Makefile target before you suggest it; `AGENTS.md` records the current limitations. If a claim looks
+wrong, check the code and say that you corrected a fact.
 
 ## Workflow
 

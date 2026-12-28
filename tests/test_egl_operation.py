@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from composeui_cad import EglContextRestoreError
+from composeui_cad.viewer import EglContextRestoreError
 
 
 def test_context_restore_error_is_a_runtime_error() -> None:

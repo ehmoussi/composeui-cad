@@ -52,8 +52,8 @@ For each piece of code, ask how many times it runs and on how much data.
 
 - **Count per model and per viewer.** Each viewer has its own OCCT driver and display objects. Check
   that both the model and the viewer are released when their last owner ends.
-- **Do no heavy work at import.** `import composeui_cad` loads the native extension and its OCCT
-  libraries. It must not import Qt.
+- **Do no heavy work at import.** `import composeui_cad` loads the `_core` extension and its OCCT
+  libraries. It must not import Qt, `_viewer`, or OpenGL.
 
 ## Changes that do not pay
 

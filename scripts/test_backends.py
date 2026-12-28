@@ -1,4 +1,4 @@
-"""Build the native viewer and test it on X11 and on Wayland."""
+"""Build the native extensions and test them on X11 and on Wayland."""
 
 from __future__ import annotations
 
@@ -35,8 +35,10 @@ import pytest
 class StagedPackageCheck:
     @pytest.fixture(scope="session", autouse=True)
     def check_package_and_platform(self, qapp):
-        from composeui_cad import _core
-        assert _core.__file__.startswith(os.environ["CAD_TEST_PACKAGE"]), _core.__file__
+        from composeui_cad import _core, _viewer
+        for extension in (_core, _viewer):
+            path = extension.__file__
+            assert path.startswith(os.environ["CAD_TEST_PACKAGE"]), path
         assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
 raise SystemExit(pytest.main(sys.argv[1:], plugins=[StagedPackageCheck()]))
 """
@@ -53,7 +55,7 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     subprocess.run(command, cwd=ROOT, env=env, check=True)  # noqa: S603
 
 
-def build_extension(prefix: Path, nanobind_dir: str) -> Path:
+def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
     config = prefix.resolve() / "lib/cmake/opencascade"
     if not (config / "OpenCASCADEConfig.cmake").is_file():
         msg = f"OCCT CMake package not found in {config}"
@@ -74,19 +76,23 @@ def build_extension(prefix: Path, nanobind_dir: str) -> Path:
         ]
     )
     run(["cmake", "--build", str(build), "--config", "Release", "--parallel", "4"])
-    extensions = list(build.glob("_core*.so"))
-    if len(extensions) != 1:
-        msg = f"Expected one native extension in {build}, found {extensions}"
-        raise RuntimeError(msg)
-    return extensions[0]
+    extensions = []
+    for name in ("_core", "_viewer"):
+        found = list(build.glob(f"{name}.*.so"))
+        if len(found) != 1:
+            msg = f"Expected one native extension {name} in {build}, found {found}"
+            raise RuntimeError(msg)
+        extensions.append(found[0])
+    return extensions
 
 
-def stage_package(directory: Path, extension: Path) -> None:
+def stage_package(directory: Path, extensions: list[Path]) -> None:
     package = directory / "composeui_cad"
     package.mkdir(parents=True)
     for source in (ROOT / "src/composeui_cad").glob("*.py"):
         (package / source.name).symlink_to(source)
-    (package / extension.name).symlink_to(extension)
+    for extension in extensions:
+        (package / extension.name).symlink_to(extension)
     (directory / "sitecustomize.py").write_text(SITE_CUSTOMIZE, encoding="utf-8")
 
 
@@ -172,11 +178,11 @@ def main() -> None:
     nanobind_dir = subprocess.check_output(
         [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
     ).strip()
-    extension = build_extension(args.occt, nanobind_dir)
+    extensions = build_extensions(args.occt, nanobind_dir)
     with tempfile.TemporaryDirectory(prefix="composeui-cad-tests-") as temporary:
         temp = Path(temporary)
         package_root = temp / "package"
-        stage_package(package_root, extension)
+        stage_package(package_root, extensions)
         env = {
             **os.environ,
             "COVERAGE_FILE": str(temp / ".coverage"),

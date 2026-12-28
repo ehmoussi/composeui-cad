@@ -11,31 +11,39 @@ find_package(OpenCASCADE CONFIG REQUIRED)
 
 find_package(OpenGL REQUIRED COMPONENTS EGL)
 
-nanobind_add_module(_core src/main.cpp)
-target_compile_features(_core PRIVATE cxx_std_17)
-
-# OCCT is compiled with this definition, except by MSVC. src/segfault_guard.h needs the same one.
-if(NOT MSVC)
-    target_compile_definitions(_core PRIVATE OCC_CONVERT_SIGNALS)
-endif()
-
-target_include_directories(_core PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+# `_core` must not link OpenGL or EGL: it also works on a system without them.
+nanobind_add_module(_core src/core.cpp)
 target_link_libraries(_core PRIVATE
     TKernel
     TKBRep
     # step
     TKXSBase
     TKDESTEP
-    # viewer/opengl
+    # triangles
+    TKV3d
+)
+
+nanobind_add_module(_viewer src/viewer.cpp)
+target_link_libraries(_viewer PRIVATE
+    TKernel
+    TKBRep
     TKService
     TKV3d
     TKOpenGl
     OpenGL::EGL
 )
 
-# Editable installs use the local OCCT installation, not the wheel's bundled libraries.
-if(SKBUILD_STATE STREQUAL "editable" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_target_properties(_core PROPERTIES INSTALL_RPATH "${OpenCASCADE_LIBRARY_DIR}")
-endif()
+foreach(extension IN ITEMS _core _viewer)
+    target_compile_features(${extension} PRIVATE cxx_std_17)
+    target_include_directories(${extension} PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+    # OCCT is compiled with this definition, except by MSVC. src/segfault_guard.h needs the same one.
+    if(NOT MSVC)
+        target_compile_definitions(${extension} PRIVATE OCC_CONVERT_SIGNALS)
+    endif()
+    # Editable installs use the local OCCT installation, not the wheel's bundled libraries.
+    if(SKBUILD_STATE STREQUAL "editable" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_target_properties(${extension} PROPERTIES INSTALL_RPATH "${OpenCASCADE_LIBRARY_DIR}")
+    endif()
+endforeach()
 
-install(TARGETS _core DESTINATION ${SKBUILD_PROJECT_NAME})
+install(TARGETS _core _viewer DESTINATION ${SKBUILD_PROJECT_NAME})

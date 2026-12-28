@@ -14,8 +14,9 @@ from qtpy.QtGui import QMouseEvent, QOffscreenSurface, QOpenGLContext, QWheelEve
 from typing_extensions import override
 
 import composeui_cad
-from composeui_cad import ViewerInvalidError, read_step
+from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import ViewerInvalidError
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -665,8 +666,8 @@ sys.meta_path[:] = [
 from qtpy.QtGui import QOpenGLContext
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
-from composeui_cad import EglContextRestoreError
 from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import EglContextRestoreError
 
 app = QApplication([])
 widget = QtCadWidget()
@@ -1623,8 +1624,8 @@ sys.meta_path[:] = [
 ]
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
-from composeui_cad import EglContextRestoreError, ViewerInvalidError
 from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import EglContextRestoreError, ViewerInvalidError
 
 app = QApplication([])
 widget = QtCadWidget()

@@ -320,6 +320,26 @@ with ThreadPoolExecutor(1) as executor:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Reads the libraries of the process in /proc")
+def test_read_loads_no_display_library() -> None:
+    # A server without a display can have no EGL, OpenGL, or X11 library, and no Qt.
+    script = """
+import sys
+from pathlib import Path
+from composeui_cad import read_step
+
+read_step(sys.argv[1])
+loaded = {Path(line.split()[-1]).name for line in Path("/proc/self/maps").open()}
+assert any(name.startswith("libTKDESTEP") for name in loaded), loaded
+display = ("libEGL", "libGL", "libOpenGL", "libX11", "libTKOpenGl", "_viewer")
+unexpected = {name for name in loaded if name.startswith(display)}
+unexpected |= {"composeui_cad._viewer", "qtpy", "PySide6"} & set(sys.modules)
+assert not unexpected, unexpected
+"""
+    result = _run_child(script, STEP_FILE)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux dynamic loader behavior")
 def test_load_without_ld_library_path() -> None:
     env = os.environ.copy()

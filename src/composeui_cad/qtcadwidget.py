@@ -21,8 +21,8 @@ from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
-from composeui_cad import EglContextRestoreError, Viewer, ViewerInvalidError
-from composeui_cad._core import _egl_context_is_current
+from composeui_cad._viewer import _egl_context_is_current
+from composeui_cad.viewer import EglContextRestoreError, Viewer, ViewerInvalidError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

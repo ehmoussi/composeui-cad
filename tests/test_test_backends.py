@@ -10,20 +10,25 @@ from pathlib import Path
 
 import pytest
 
-from composeui_cad import _core
+from composeui_cad import _core, _viewer
 from scripts.test_backends import find_weston, stage_package, wayland_compositor
 
 
 def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
-    extension = Path(_core.__file__).resolve()
-    stage_package(tmp_path, extension)
+    assert _core.__file__ is not None
+    assert _viewer.__file__ is not None
+    extensions = [Path(_core.__file__).resolve(), Path(_viewer.__file__).resolve()]
+    stage_package(tmp_path, extensions)
     env = os.environ.copy()
     env["PYTHONPATH"] = str(tmp_path)
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            "import composeui_cad._core as core; print(core.__file__)",
+            (
+                "from composeui_cad import _core, _viewer; "
+                "print(_core.__file__, _viewer.__file__, sep='\\n')"
+            ),
         ],
         cwd=tmp_path,
         env=env,
@@ -32,7 +37,8 @@ def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
         check=True,
         timeout=30,
     )
-    assert Path(result.stdout.strip()) == tmp_path / "composeui_cad" / extension.name
+    package = tmp_path / "composeui_cad"
+    assert result.stdout.splitlines() == [str(package / path.name) for path in extensions]
 
 
 def test_missing_weston_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
