@@ -1,8 +1,9 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and
-display STEP files, give the face that the user clicks, and color groups of faces. `GeometryView`
-shows a model in a ComposeUI application with Qt. The web view is not implemented yet.
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
+files with their colors, give the face that the user clicks, and color groups of faces.
+`GeometryView` shows a model in a ComposeUI application with Qt. The web view is not implemented
+yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
 nanobind. Both link Open CASCADE Technology (OCCT): `_core` loads STEP files, and `_viewer` displays

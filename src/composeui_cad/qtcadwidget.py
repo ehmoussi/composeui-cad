@@ -193,6 +193,7 @@ class QtCadWidget(QOpenGLWidget):
         self._edges = _Edges()
         self._groups: tuple[FaceGroup, ...] = ()
         self._other_opacity = 1.0
+        self._has_file_colors = True
         self._axes = OrientationAxes(self)
         self._axes.hide()
         self._up_axis: UpAxis = "z"
@@ -255,8 +256,8 @@ class QtCadWidget(QOpenGLWidget):
 
         A face of several groups has the color of the last one. ``other_opacity`` goes from 0,
         which hides the other faces, to 1. The user cannot click hidden faces, and a fit ignores
-        them. Without a group, the whole model has one color. A failure emits
-        ``rendering_failed``.
+        them. Without a group, the model has the colors of its file: see ``set_file_colors``. A
+        failure emits ``rendering_failed``.
         """
         if not 0 <= other_opacity <= 1:
             msg = "The opacity of the other faces must be between 0 and 1"
@@ -264,6 +265,16 @@ class QtCadWidget(QOpenGLWidget):
         self._groups, self._other_opacity = tuple(groups), other_opacity
         self._change_viewer(self._apply_groups)
         self._point_again()
+
+    def set_file_colors(self, *, is_shown: bool) -> None:
+        """Draw the model in the colors of its file, or in one color.
+
+        A new widget uses the colors of the file. A face without a color in the file has the one
+        color of the widget. Groups replace these colors: see ``set_groups``. A failure emits
+        ``rendering_failed``.
+        """
+        self._has_file_colors = is_shown
+        self._change_viewer(self._apply_colors)
 
     def _apply_groups(self, viewer: Viewer) -> None:
         self._apply_colors(viewer)
@@ -482,6 +493,7 @@ class QtCadWidget(QOpenGLWidget):
                 for group in self._groups
             ],
             self._other_opacity,
+            self._has_file_colors,
         )
 
     @override

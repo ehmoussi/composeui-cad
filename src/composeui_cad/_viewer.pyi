@@ -27,6 +27,7 @@ class Viewer:
         edge_color: tuple[float, float, float],
         groups: list[tuple[list[int], tuple[float, float, float]]],
         other_opacity: float,
+        has_file_colors: bool,
     ) -> None: ...
     # Rotate around the center of gravity of the surface if the view shows the whole model, else
     # around the point of the model under this pixel, or the same center beside the model. Hidden

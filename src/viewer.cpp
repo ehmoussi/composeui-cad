@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
@@ -75,6 +76,8 @@
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
+using composeui_cad::FileColor;
+using composeui_cad::Part;
 
 namespace
 {
@@ -285,13 +288,15 @@ struct Style
   std::vector<FaceGroup> groups;
   // Of the faces in no group: 0 hides them.
   double other_opacity = 1.0;
+  // Without a group, whether the model has the colors of its file
+  bool has_file_colors = true;
 };
 
 bool is_same(const Style &first, const Style &second)
 {
   const auto tie = [](const Style &style) {
     return std::tie(style.color, style.has_edges, style.edge_width, style.edge_color, style.groups,
-                    style.other_opacity);
+                    style.other_opacity, style.has_file_colors);
   };
   return tie(first) == tie(second);
 }
@@ -299,6 +304,32 @@ bool is_same(const Style &first, const Style &second)
 bool hides_faces(const Style &style)
 {
   return !style.groups.empty() && style.other_opacity <= 0.0;
+}
+
+// The faces that have a color in the file, by color
+std::vector<FaceGroup> find_file_colors(const CadModel &model)
+{
+  std::map<FileColor, std::vector<int>> faces_of_color;
+  for (const Part &part : model.parts())
+  {
+    for (const int face : part.faces)
+    {
+      const auto own_color = part.face_colors.find(face);
+      const auto color = own_color == part.face_colors.end() ? part.color : own_color->second;
+      if (color)
+      {
+        faces_of_color[*color].push_back(face);
+      }
+    }
+  }
+  std::vector<FaceGroup> groups;
+  constexpr double maximum = 255.0;
+  for (auto &[color, faces] : faces_of_color)
+  {
+    const auto [red, green, blue] = color;
+    groups.emplace_back(std::move(faces), Color{red / maximum, green / maximum, blue / maximum});
+  }
+  return groups;
 }
 
 // The group whose color each face has, by the number of the face from 0. The faces in no group have
@@ -445,14 +476,33 @@ bool is_whole(const std::vector<Mesh> &meshes, const Handle(Graphic3d_Camera) & 
   return true;
 }
 
+void set_color(const Handle(AIS_ColoredShape) & shape, const TopoDS_Compound &part,
+               const Color &color)
+{
+  shape->SetCustomColor(part, to_occt_color(color));
+  // The color also went to the edges.
+  shape->CustomAspects(part)->SetFaceBoundaryAspect(shape->Attributes()->FaceBoundaryAspect());
+}
+
+void apply_file_colors(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces,
+                       const std::vector<FaceGroup> &file_colors)
+{
+  const BRep_Builder builder;
+  for (const auto &[numbers, color] : file_colors)
+  {
+    TopoDS_Compound part;
+    builder.MakeCompound(part);
+    for (const int face : numbers)
+    {
+      builder.Add(part, faces(face + 1));
+    }
+    set_color(shape, part, color);
+  }
+}
+
 // Give each group its color, and draw the other faces without edges.
 void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
 {
-  shape->ClearCustomAspects();
-  if (style.groups.empty())
-  {
-    return;
-  }
   const std::size_t others = style.groups.size();
   const std::vector<std::size_t> group_of_face = find_groups(faces, style);
   const BRep_Builder builder;
@@ -467,10 +517,7 @@ void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, 
   }
   for (std::size_t group = 0; group < others; ++group)
   {
-    const TopoDS_Compound &part = parts.at(group);
-    shape->SetCustomColor(part, to_occt_color(style.groups.at(group).second));
-    // The color also went to the edges.
-    shape->CustomAspects(part)->SetFaceBoundaryAspect(shape->Attributes()->FaceBoundaryAspect());
+    set_color(shape, parts.at(group), style.groups.at(group).second);
   }
   const Handle(AIS_ColoredDrawer) drawer = shape->CustomAspects(parts.back());
   drawer->SetHidden(style.other_opacity <= 0.0);
@@ -478,7 +525,8 @@ void apply_groups(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, 
   shape->SetCustomTransparency(parts.back(), 1.0 - style.other_opacity);
 }
 
-void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, const Style &style)
+void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces,
+                 const std::vector<FaceGroup> &file_colors, const Style &style)
 {
   Graphic3d_MaterialAspect material(Graphic3d_NameOfMaterial_DEFAULT);
   material.SetAmbientColor(to_occt_color({AMBIENT_SHARE, AMBIENT_SHARE, AMBIENT_SHARE}));
@@ -494,7 +542,15 @@ void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces, c
   drawer->SetFaceBoundaryUpperContinuity(GeomAbs_C0);
   drawer->SetFaceBoundaryAspect(make_handle<Prs3d_LineAspect>(to_occt_color(style.edge_color),
                                                               Aspect_TOL_SOLID, style.edge_width));
-  apply_groups(shape, faces, style);
+  shape->ClearCustomAspects();
+  if (!style.groups.empty())
+  {
+    apply_groups(shape, faces, style);
+  }
+  else if (style.has_file_colors)
+  {
+    apply_file_colors(shape, faces, file_colors);
+  }
 }
 
 class ViewerInvalidError : public std::runtime_error
@@ -665,7 +721,8 @@ public:
           // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for
           // a relative one, before the first pick.
           candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
-          apply_style(candidate, faces, _style);
+          std::vector<FaceGroup> file_colors = find_file_colors(model);
+          apply_style(candidate, faces, file_colors, _style);
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -695,6 +752,7 @@ public:
             }
             _shape = std::move(candidate);
             _faces = std::move(faces);
+            _file_colors = std::move(file_colors);
             _has_loose_parts = has_loose_parts(model.shape());
             _is_pickable = false;
             _gravity_center.reset();
@@ -718,6 +776,7 @@ public:
         _context->Remove(_shape, false);
         _shape.Nullify();
         _faces.Clear();
+        _file_colors.clear();
         _gravity_center.reset();
       }
     });
@@ -729,11 +788,12 @@ public:
   }
 
   void set_style(const Color &color, bool has_edges, double edge_width, const Color &edge_color,
-                 std::vector<FaceGroup> groups, double other_opacity)
+                 std::vector<FaceGroup> groups, double other_opacity, bool has_file_colors)
   {
     run_operation([&] {
       const Style style = {
-          color, has_edges, edge_width, edge_color, std::move(groups), other_opacity,
+          color,         has_edges,       edge_width, edge_color, std::move(groups),
+          other_opacity, has_file_colors,
       };
       if (is_same(style, _style))
       {
@@ -743,7 +803,7 @@ public:
       _style = style;
       if (_shape)
       {
-        apply_style(_shape, _faces, _style);
+        apply_style(_shape, _faces, _file_colors, _style);
         _context->RecomputePrsOnly(_shape, false);
         if (changes_hidden_faces)
         {
@@ -1072,6 +1132,7 @@ private:
   Style _style;
   // The faces of the shape by their numbers, from 1
   FaceMap _faces;
+  std::vector<FaceGroup> _file_colors;
   bool _has_loose_parts = false;
   bool _is_pickable = false;
   // Of the faces shown, once a fit or a rotation needs it

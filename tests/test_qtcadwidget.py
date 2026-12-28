@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
+ASSEMBLY_STEP_FILE = Path(__file__).parent / "data" / "step" / "assembly.step"
 LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
 ANTENNA_STEP_FILE = Path(__file__).parent / "data" / "step" / "antenna.step"
 LOOSE_EDGE_STEP_FILE = Path(__file__).parent / "data" / "step" / "loose_edge.step"
@@ -577,6 +578,72 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     assert _count_groups(widget) == {"red": 0, "green": 0, "other": 0}
     widget.set_groups([])
     assert widget.grabFramebuffer() == plain
+
+
+def test_model_has_the_colors_of_its_file(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.setPalette(_palette("#ffffff"))
+    widget.set_edges(is_shown=False)
+    widget.set_side((0, 0, 1), (0, 1, 0))
+    widget.set_model(read_step(ASSEMBLY_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    def color_at(x: float, y: float) -> QColor:
+        """Return the color at a place of the model, in millimeters. The view shows 130 x 60."""
+        image = widget.grabFramebuffer()
+        # The outline of the model
+        columns = [
+            i
+            for i in range(image.width())
+            if image.pixelColor(i, image.height() // 2) != QColor("white")
+        ]
+        scale = (columns[-1] - columns[0]) / 130
+        return image.pixelColor(
+            round(columns[0] + x * scale), round(image.height() / 2 - (y - 30) * scale)
+        )
+
+    top, bolt, plain = (80, 10), (22, 25), (120, 30)
+    yellow, red, blue = (color_at(*place) for place in (top, bolt, plain))
+    assert yellow.red() == yellow.green() > 0 == yellow.blue()
+    assert red.red() > 2 * red.green() == 2 * red.blue()
+    assert blue.blue() > blue.red()
+
+    # The edges between the frame and its bolts, not those of the part without a color
+    widget.set_edges(is_shown=True, color="#ff00ff")
+    image = widget.grabFramebuffer()
+    left = [
+        image.pixelColor(i, j) for i in range(image.width() // 2) for j in range(image.height())
+    ]
+    assert QColor("#ff00ff") in left
+    widget.set_edges(is_shown=False)
+
+    widget.set_file_colors(is_shown=False)
+    assert color_at(*top).blue() > color_at(*top).red()
+    widget.set_file_colors(is_shown=True)
+    widget.set_groups([FaceGroup([5], "#ff0000", "#ff0000")])
+    assert color_at(*top).green() == 0
+    assert color_at(*bolt).red() == color_at(*bolt).blue()  # Gray, as without colors in the file
+    widget.set_groups([])
+    assert color_at(*top) == yellow
+
+    widget.close()  # A new viewer takes the same colors.
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert color_at(*top) == yellow
+
+    # The next model and the next viewer do not take these colors.
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    screw = widget.grabFramebuffer()
+    widget.set_file_colors(is_shown=False)
+    assert widget.grabFramebuffer() == screw
+    widget.set_model(read_step(ASSEMBLY_STEP_FILE))
+    widget.close()
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert color_at(*top).blue() > color_at(*top).red()
 
 
 def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
