@@ -7,10 +7,13 @@ from typing import Optional, Union
 import attrs
 from composeui import (
     OMIT,
+    UI_TEXT,
     CameraPreset,
     CameraSide,
+    EnlargeMixin,
     MeshCamera,
     Signal,
+    T,
     View,
     define_view,
 )
@@ -20,7 +23,7 @@ from composeui_cad import CadModel
 
 
 @define_view(renderer_key="composeui_cad.geometry")
-class GeometryView(View):
+class GeometryView(EnlargeMixin, View):
     """An interactive 3D view of a CAD model.
 
     Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
@@ -33,6 +36,9 @@ class GeometryView(View):
 
     can_fill = True
 
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: what the model shows, for a screen reader
+    description: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the model shown; ``None`` leaves the view empty
     cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
     #: whether the user selected the model; a new model is not selected. Read it only: a value set
@@ -55,6 +61,10 @@ class GeometryView(View):
         validator=attrs.validators.matches_re(r"#[0-9a-fA-F]{6}"),
         metadata={OMIT: True},
     )
+    #: ``True`` shows the axes in the top right corner. A click on an end of one looks from it
+    orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the text of the button that saves the view's image
+    save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
     #: the height in pixels, unless the view fills its column
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; ``camera`` already holds the new one

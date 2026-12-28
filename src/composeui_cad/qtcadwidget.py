@@ -14,16 +14,21 @@ from qtpy.QtGui import (
     QCloseEvent,
     QColor,
     QHideEvent,
+    QImage,
     QMouseEvent,
     QOpenGLContext,
     QPaintEvent,
+    QPalette,
+    QResizeEvent,
     QSurfaceFormat,
     QWheelEvent,
 )
+from qtpy.QtOpenGL import QOpenGLFramebufferObject
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
+from composeui_cad._orientation_axes import OrientationAxes
 from composeui_cad._qt_platform import select_egl
 from composeui_cad._viewer import _egl_context_is_current
 from composeui_cad.viewer import Camera, EglContextRestoreError, Viewer, ViewerInvalidError
@@ -126,8 +131,8 @@ class QtCadWidget(QOpenGLWidget):
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
 
-    ``camera_moved`` tells that the user moved the camera: at the end of a drag, and at each wheel
-    step.
+    ``camera_moved`` tells that the user moved the camera: at the end of a drag, at each wheel
+    step, and after a click on an axis.
     """
 
     selection_changed = Signal(object)
@@ -162,6 +167,8 @@ class QtCadWidget(QOpenGLWidget):
         self._is_moving = False
         self.setMouseTracking(True)
         self._edges = _Edges()
+        self._axes = OrientationAxes(self)
+        self._axes.hide()
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def set_model(self, model: CadModel) -> None:
@@ -219,6 +226,38 @@ class QtCadWidget(QOpenGLWidget):
             raise ValueError(msg)
         self._edges = _Edges(is_shown, width, color)
         self._change_viewer(self._apply_colors)
+
+    def set_orientation_axes(self, *, is_shown: bool) -> None:
+        """Show the x, y, and z axes in the top right corner or not.
+
+        A click on the end of an axis looks at the model from that end.
+        """
+        self._axes.setVisible(is_shown)
+        self.update()  # The paint gives the camera to the axes.
+
+    def image(self, scale: int = 1) -> QImage:
+        """Draw the model on a white background, at ``scale`` times the size on the screen.
+
+        Raise a ``RuntimeError`` if the widget has no viewer that can draw.
+        """
+        viewer = self._viewer
+        if viewer is None or self.viewer_error is not None:
+            msg = "The widget has no viewer that can draw the model"
+            raise RuntimeError(msg)
+        width, height = (size * scale for size in self._get_pixel_size())
+        with self._current_context():
+            try:
+                buffer = QOpenGLFramebufferObject(
+                    width, height, QOpenGLFramebufferObject.Attachment.CombinedDepthStencil
+                )
+                viewer.resize(width, height)
+                self._apply_colors(viewer, QPalette(QColor("white")), scale)
+                self._draw(viewer, buffer.handle(), width, height)
+                return buffer.toImage()
+            finally:
+                viewer.resize(*self._get_pixel_size())
+                self._apply_colors(viewer)
+                self.update()
 
     def fit_all(self) -> None:
         """Show the whole model from the side that the camera looks from.
@@ -340,10 +379,9 @@ class QtCadWidget(QOpenGLWidget):
                 self.viewer_size = (width, height)
                 if not isinstance(self._view, Camera) and not self._is_moving:
                     self._place_camera(viewer)
-            functions = self.context().extraFunctions()
-            functions.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
-            functions.glViewport(0, 0, width, height)
-            viewer.redraw()
+            self._draw(viewer, self.defaultFramebufferObject(), width, height)
+            if self._axes.isVisible():
+                self._axes.show_camera(Camera(*viewer.camera()))
         except Exception as error:  # noqa: BLE001  # Do not raise across a Qt callback.
             if isinstance(error, (ViewerInvalidError, EglContextRestoreError)):
                 self._invalidate_viewer(error)
@@ -365,14 +403,27 @@ class QtCadWidget(QOpenGLWidget):
                 change(self._viewer)
             self.update()
 
-    def _apply_colors(self, viewer: Viewer) -> None:
+    def _draw(self, viewer: Viewer, buffer: int, width: int, height: int) -> None:
+        functions = self.context().extraFunctions()
+        functions.glBindFramebuffer(GL_FRAMEBUFFER, buffer)
+        functions.glViewport(0, 0, width, height)
+        viewer.redraw()
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._axes.move(self.width() - self._axes.width(), 0)
+
+    def _apply_colors(
+        self, viewer: Viewer, palette: QPalette | None = None, scale: float = 1
+    ) -> None:
         """Draw with the palette's background, and with colors that show on it."""
-        background = self.palette().base().color()
+        background = (palette or self.palette()).base().color()
         is_dark = background.lightness() < _LIGHT
         viewer.set_background(_rgb(background))
         edges = self._edges
         viewer.set_style(
-            _rgb(_MODEL_COLORS[is_dark]), edges.is_shown, edges.width, _rgb(edges.color)
+            _rgb(_MODEL_COLORS[is_dark]), edges.is_shown, edges.width * scale, _rgb(edges.color)
         )
 
     @override
@@ -422,7 +473,10 @@ class QtCadWidget(QOpenGLWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._press is None or event.button() != self._press.button:
             return
+        was_moving = self._is_moving
         self._end_press()
+        if not was_moving and event.button() == Qt.MouseButton.LeftButton:
+            self._click(event.position())
 
     def _end_press(self) -> None:
         was_moving = self._is_moving
@@ -430,6 +484,24 @@ class QtCadWidget(QOpenGLWidget):
         if was_moving:
             assert self._viewer is not None  # Its loss ends the move.
             self._keep_camera(self._viewer)
+
+    def _click(self, position: QPointF) -> None:
+        direction = self._axes.get_direction(position) if self._axes.isVisible() else None
+        if direction is not None:
+            assert self._viewer is not None  # Its loss ends the press.
+            self._look_from(self._viewer, direction)
+
+    def _look_from(self, viewer: Viewer, direction: Vector) -> None:
+        """Look from the end of an axis, at the same distance, as a move by the user."""
+        with self._input_operation(), self._current_context():
+            position, focal_point, _view_up = viewer.camera()
+            distance = math.dist(position, focal_point)
+            x, y, z = (at + distance * part for at, part in zip(focal_point, direction))
+            # As the sides of ComposeUI's meshes: z is up, or y when the camera looks along z.
+            view_up = (0.0, 0.0, 1.0) if direction[2] == 0 else (0.0, 1.0, 0.0)
+            viewer.set_camera(((x, y, z), focal_point, view_up))
+            self._keep_camera(viewer)
+        self.update()
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:

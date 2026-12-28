@@ -8,28 +8,28 @@ from typing import TYPE_CHECKING
 
 from composeui import CameraPreset, CameraSide, MeshCamera, MeshView
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from qtpy.QtWidgets import QSizePolicy
+from qtpy.QtWidgets import QFileDialog
 from typing_extensions import override
 
 from composeui_cad._qt_platform import select_egl
 
 if TYPE_CHECKING:
+    from composeui.qtcore.widgets.qenlarger import QEnlarger
+
     from composeui_cad import CadModel
+    from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
     from composeui_cad.qtcadwidget import QtCadWidget
 
 _LOGGER = logging.getLogger(__name__)
-_MINIMUM_WIDTH = 200
 _MINIMUM_FILLED_HEIGHT = 200
-# Qt's own limit, which PySide does not export
-_QWIDGETSIZE_MAX = 16777215
 
 # Before the first OpenGL widget of the application, which can be a mesh of ComposeUI. The renderer
 # loads the viewer, and OpenGL with it, only when the view first shows.
 select_egl()
 
 
-class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
+class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
     """Show a ``GeometryView`` in a ``QtCadWidget``."""
 
     #: ComposeUI prepares the window for OpenGL before it shows
@@ -37,6 +37,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
 
     def __init__(self, view: GeometryView) -> None:
         super().__init__(view)
+        self._is_enlarged = False
         self._model_changes = 0
         # the widget's error that the view reported
         self._reported_error: str | None = None
@@ -47,6 +48,10 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
                 "edges": self._refresh_edges,
                 "edge_width": self._refresh_edge_width,
                 "edge_color": self._refresh_edge_color,
+                "title": self._refresh_title,
+                "description": self._refresh_description,
+                "orientation_axes": self._refresh_orientation_axes,
+                "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
             }
         )
@@ -54,11 +59,10 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            from composeui_cad.qtcadwidget import QtCadWidget  # noqa: PLC0415  # Loads OpenGL.
+            from composeui_cad.app._qgeometry import QGeometry  # noqa: PLC0415  # Loads OpenGL.
 
-            widget = self._rendered_object = QtCadWidget()
-            widget.setMinimumWidth(_MINIMUM_WIDTH)
-            widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            widget = self._rendered_object = QGeometry()
+            self._connect(widget.save_image_button.clicked, self._save_image)
             self._connect(widget.camera_moved, self._keep_camera)
             self._connect(widget.selection_changed, self._change_selection)
             self._connect(widget.initialization_failed, self._report_failure)
@@ -68,42 +72,59 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
     @override
     def fill(self, minimum_height: int | None = None) -> None:
         assert self._rendered_object is not None
-        self._rendered_object.setMinimumHeight(_MINIMUM_FILLED_HEIGHT)
-        self._rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX)
         super().fill(minimum_height)
+        # With a minimum height, the whole widget keeps it, not the canvas.
+        self._rendered_object.fill(_MINIMUM_FILLED_HEIGHT if minimum_height is None else 0)
+
+    @override
+    def _place_enlarge_button(self, enlarger: QEnlarger) -> None:
+        assert self._rendered_object is not None
+        enlarger.place_button(self._rendered_object.header.addWidget)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        widget = self._rendered_object
+        assert widget is not None
+        self._is_enlarged = grows
+        if self.fills:
+            return  # The canvas already takes the height that the others leave.
+        if grows:
+            widget.fill(widget.canvas.height())
+        else:
+            widget.set_canvas_height(self._view.height)
 
     @override
     def refresh_attribute(self, attr_name: str, value: object) -> None:
         widget = self._rendered_object
-        was_selected = widget is not None and widget.selected_model is not None
+        was_selected = widget is not None and widget.canvas.selected_model is not None
         super().refresh_attribute(attr_name, value)
         # Qt can initialize and paint the widget at once when it shows or grows. ComposeUI blocks
         # the widget's signals here, and the widget reports an error only once.
         assert widget is not None
-        error = _get_error(widget)
+        error = _get_error(widget.canvas)
         if error is not None and error != self._reported_error:
             self._report_failure(error)
-        if was_selected and widget.selected_model is None and self._view.is_selected:
+        if was_selected and widget.canvas.selected_model is None and self._view.is_selected:
             self._view.is_selected = False
             self.call_on_main_thread(lambda: self._view.selection_changed.emit(False))  # noqa: FBT003  # The signal's value.
 
     @staticmethod
     def _refresh_camera(
         _view: GeometryView,
-        widget: QtCadWidget,
+        widget: QGeometry,
         value: MeshCamera | CameraPreset | CameraSide | None,
     ) -> None:
         if isinstance(value, MeshCamera):
-            widget.set_camera(value.position, value.focal_point, value.view_up)
+            widget.canvas.set_camera(value.position, value.focal_point, value.view_up)
             return
         if not isinstance(value, CameraSide):
             # The sides of ComposeUI's meshes
             value = MeshView.preset_camera(None, value or CameraPreset.ISO).side()
-        widget.set_side(value.direction, value.view_up)
+        widget.canvas.set_side(value.direction, value.view_up)
 
     def _keep_camera(self) -> None:
         assert self._rendered_object is not None
-        camera = self._rendered_object.camera
+        camera = self._rendered_object.canvas.camera
         assert camera is not None  # The user moved it.
         with self.stop_refresh():
             self._view.camera = MeshCamera(
@@ -112,48 +133,85 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
         self._view.camera_changed.emit()
 
     @staticmethod
-    def _refresh_edges(view: GeometryView, widget: QtCadWidget, value: bool) -> None:
-        widget.set_edges(is_shown=value, width=view.edge_width, color=view.edge_color)
+    def _refresh_edges(view: GeometryView, widget: QGeometry, value: bool) -> None:
+        widget.canvas.set_edges(is_shown=value, width=view.edge_width, color=view.edge_color)
 
     @staticmethod
-    def _refresh_edge_width(view: GeometryView, widget: QtCadWidget, value: float) -> None:
-        widget.set_edges(is_shown=view.edges, width=value, color=view.edge_color)
+    def _refresh_edge_width(view: GeometryView, widget: QGeometry, value: float) -> None:
+        widget.canvas.set_edges(is_shown=view.edges, width=value, color=view.edge_color)
 
     @staticmethod
-    def _refresh_edge_color(view: GeometryView, widget: QtCadWidget, value: str) -> None:
-        widget.set_edges(is_shown=view.edges, width=view.edge_width, color=value)
+    def _refresh_edge_color(view: GeometryView, widget: QGeometry, value: str) -> None:
+        widget.canvas.set_edges(is_shown=view.edges, width=view.edge_width, color=value)
 
-    def _refresh_height(self, _view: GeometryView, widget: QtCadWidget, value: int) -> None:
-        if not self.fills:
-            widget.setFixedHeight(value)
+    @staticmethod
+    def _refresh_title(_view: GeometryView, widget: QGeometry, value: str) -> None:
+        widget.title.setText(value)
+        widget.canvas.setAccessibleName(value)
+
+    @staticmethod
+    def _refresh_description(_view: GeometryView, widget: QGeometry, value: str) -> None:
+        widget.canvas.setAccessibleDescription(value)
+
+    @staticmethod
+    def _refresh_orientation_axes(_view: GeometryView, widget: QGeometry, value: bool) -> None:
+        widget.canvas.set_orientation_axes(is_shown=value)
+
+    @staticmethod
+    def _refresh_save_image_text(_view: GeometryView, widget: QGeometry, value: str) -> None:
+        widget.save_image_button.setText(value)
+
+    def _save_image(self) -> None:
+        """Ask where to save the image of the view, as a PNG file, and save it."""
+        widget, view = self._rendered_object, self._view
+        assert widget is not None
+        path, _chosen = QFileDialog.getSaveFileName(
+            widget, view.save_image_text, _get_image_name(view.title), "PNG (*.png)"
+        )
+        if path == "":
+            return
+        if not path.lower().endswith(".png"):
+            path += ".png"
+        try:
+            is_saved = widget.image().save(path)
+        except RuntimeError as error:
+            _LOGGER.warning("Cannot draw the image of the CAD model: %s", error)
+            return
+        if not is_saved:
+            _LOGGER.warning("Cannot save the image of the CAD model to %s", path)
+
+    def _refresh_height(self, _view: GeometryView, widget: QGeometry, value: int) -> None:
+        if not self.fills and not self._is_enlarged:  # else the end of the enlarging takes it
+            widget.set_canvas_height(value)
 
     def _refresh_cad_model(
-        self, view: GeometryView, widget: QtCadWidget, value: CadModel | None
+        self, view: GeometryView, widget: QGeometry, value: CadModel | None
     ) -> None:
         self._model_changes += 1
         message = None
+        canvas = widget.canvas
         try:
-            if widget.initialization_error is not None:
-                widget.retry_initialization()
-            if widget.rendering_error is not None:
-                widget.retry_rendering()
+            if canvas.initialization_error is not None:
+                canvas.retry_initialization()
+            if canvas.rendering_error is not None:
+                canvas.retry_rendering()
             if value is None:
-                widget.clear_model()
+                canvas.clear_model()
             else:
-                widget.set_model(value)
+                canvas.set_model(value)
                 self._refresh_camera(view, widget, view.camera)
         except RuntimeError as error:
             message = str(error)
             # The widget can keep the previous model, which is no longer the model of the view.
             with suppress(RuntimeError):
-                widget.clear_model()
-        if widget.viewer_error is not None:
+                canvas.clear_model()
+        if canvas.viewer_error is not None:
             # An invalid viewer does not draw: the image of the previous model would stay.
-            widget.retry_rendering()
-            message = message or widget.viewer_error
+            canvas.retry_rendering()
+            message = message or canvas.viewer_error
         if message is not None:
             self._report_failure(message)
-        self._reported_error = _get_error(widget)
+        self._reported_error = _get_error(widget.canvas)
         view.is_selected = False
 
     # Not `model`: ComposeUI does not pass a widget's argument to a parameter of this name.
@@ -172,6 +230,12 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
 
         # Later: a callback can set another model, and this can be a paint or the change of a field.
         self.call_on_main_thread(emit)
+
+
+def _get_image_name(title: str) -> str:
+    """Return a file name that any file system can hold."""
+    letters = (letter if letter.isalnum() or letter in " -_" else "_" for letter in title)
+    return f"{''.join(letters).strip() or 'model'}.png"
 
 
 def _get_error(widget: QtCadWidget) -> str | None:

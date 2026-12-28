@@ -259,8 +259,9 @@ from composeui_cad.app import GeometryView
 app = QApplication([])
 view = GeometryView()
 view.render(cui.RendererType.QT)
-widget = view.renderer.qt_object
-widget.show()
+window = view.renderer.qt_object
+widget = window.canvas
+window.show()
 assert QTest.qWaitForWindowExposed(widget, 5000)
 empty = widget.grabFramebuffer()
 messages = []
@@ -287,7 +288,7 @@ view.cad_model = first  # The failure of a replaced model is no longer true.
 app.processEvents()
 assert len(messages) == 1, messages
 assert widget.grabFramebuffer() == shown
-widget.close()
+window.close()
 """
     _run_with_shim(
         tmp_path, script, str(DATA / "screw.step"), str(DATA / "linkrods.step"), failure_stage

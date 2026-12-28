@@ -13,8 +13,8 @@ import attrs
 import composeui as cui
 import pytest
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from qtpy.QtGui import QMouseEvent
-from qtpy.QtWidgets import QWidget
+from qtpy.QtGui import QColor, QImage, QMouseEvent
+from qtpy.QtWidgets import QFileDialog, QToolButton, QWidget
 
 import composeui_cad
 from composeui_cad import read_step
@@ -334,6 +334,91 @@ def test_view_fills_its_column(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: widget.height() > height)
 
 
+def test_view_can_take_the_whole_window(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    main_view.geometry.can_enlarge = True
+    window, widget = _show(qtbot, main_view)
+    button = next(
+        button
+        for button in window.findChildren(QToolButton)
+        if button.text() == main_view.geometry.enlarge_text
+    )
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widget.height() > main_view.geometry.height)
+    enlarged = widget.height()
+    main_view.geometry.height = 300
+    assert (widget.minimumHeight(), widget.height()) == (400, enlarged)
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widget.height() == main_view.geometry.height)
+
+
+def test_filled_view_can_take_the_whole_window(qtbot: QtBot) -> None:
+    main_view = _FilledMainView()
+    main_view.geometry.can_enlarge = True
+    window, widget = _show(qtbot, main_view)
+    button = next(
+        button
+        for button in window.findChildren(QToolButton)
+        if button.text() == main_view.geometry.enlarge_text
+    )
+    height = widget.height()
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: button.text() == main_view.geometry.restore_text)
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widget.height() == height)
+
+
+def test_view_saves_its_image(
+    qtbot: QtBot, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.title = "Screw: M8"
+    view.description = "A screw with a slotted head"
+    view.save_image_text = "Export"
+    view.orientation_axes = True
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    window, widget = _show(qtbot, main_view)
+    assert widget.accessibleName() == view.title
+    assert widget.accessibleDescription() == view.description
+    button = next(
+        button for button in window.findChildren(QToolButton) if button.text() == "Export"
+    )
+
+    def save(path: str) -> str:
+        """Click the button, choose the path, and return the name that the dialog suggests."""
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(path, "")) as dialog:
+            qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+        name = dialog.call_args.args[2]
+        assert isinstance(name, str)
+        return name
+
+    assert save(str(tmp_path / "screw")) == "Screw_ M8.png"
+    image = QImage(str(tmp_path / "screw.png"))
+    model = widget.image(2)
+    assert image.width() == widget.width() * 2
+    # The title is above the model.
+    top = image.height() - widget.height() * 2
+    assert image.copy(0, top, image.width(), widget.height() * 2) == model.convertToFormat(
+        image.format()
+    )
+    title = image.copy(0, 0, image.width(), top)
+    white = QImage(title.size(), title.format())
+    white.fill(QColor("white"))
+    assert title != white
+
+    view.title = ""
+    assert save("") == "model.png"  # The user cancels.
+    assert [path.name for path in tmp_path.iterdir()] == ["screw.png"]
+    assert caplog.messages == []
+    save(str(tmp_path / "missing" / "screw.png"))
+    assert "Cannot save" in caplog.messages[-1]
+    with patch.object(QtCadWidget, "image", side_effect=RuntimeError("no viewer")):
+        save(str(tmp_path / "other.png"))
+    assert "no viewer" in caplog.messages[-1]
+    assert not (tmp_path / "other.png").exists()
+
+
 @pytest.mark.parametrize("mesh_page", ["same page", "first tab", "none"])
 def test_application_shows_a_mesh_and_a_cad_model(mesh_page: str) -> None:
     # A mesh shown first makes Qt select its OpenGL integration before the CAD widget exists.
@@ -400,7 +485,7 @@ def check(main_view):
         view = (tabs.mesh if mesh_page == "same page" else tabs.cad).geometry
         messages = []
         view.failed.connect(messages.append)
-        widget = view.renderer.qt_object
+        widget = view.renderer.qt_object.canvas
         assert wait_for(widget.isValid)
         empty = widget.grabFramebuffer()
         view.cad_model = read_step(step_file)
@@ -456,7 +541,7 @@ main_view.render(cui.RendererType.QT)
 window = main_view.renderer.qt_object
 window.show()
 assert QTest.qWaitForWindowExposed(window, 5000)
-widget = view.renderer.qt_object
+widget = view.renderer.qt_object.canvas
 if not view.is_visible:
     app.processEvents()
     assert messages == []

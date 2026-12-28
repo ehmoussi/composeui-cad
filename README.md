@@ -257,6 +257,10 @@ wheel, and selects it with the right button.
   `CameraSide` to fit it from a side, or a `MeshCamera`. When the user moves the camera, the view
   stores a `MeshCamera` and emits `camera_changed`. A saved study contains it. A new model does not
   change it: call `fit_camera()` to show the whole model again, from the same side.
+- `orientation_axes` shows the x, y, and z axes. A click on an end of an axis looks from there.
+- `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
+  window. The save button writes a PNG image, with the title, on a white background and at twice the
+  size of the view. If this fails, the reason is in the Python log.
 - `is_selected` tells whether the user selected the model, and `selection_changed` emits each
   change. A change of `cad_model`, also to `None`, clears `is_selected` without this signal.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python

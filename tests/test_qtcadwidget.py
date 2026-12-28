@@ -914,6 +914,112 @@ def test_camera_without_a_direction_up_is_rejected(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() == before
 
 
+def _find_top_dot(widget: QtCadWidget, color: str) -> QPoint | None:
+    """Return the center of the highest dot of an axis, from the pixels of the screen."""
+    image = widget.grab().toImage()
+    scale = image.devicePixelRatio()
+    size = round(120 * scale)
+    for y in range(size):
+        columns = [
+            x
+            for x in range(image.width() - size, image.width())
+            if image.pixelColor(x, y).name() == color
+        ]
+        if columns:
+            return QPoint(round(sum(columns) / len(columns) / scale), round(y / scale) + 5)
+    return None
+
+
+def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    fitted = widget.grabFramebuffer()
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+    blue = "#60a5fa"
+    assert _find_top_dot(widget, blue) is None
+    widget.set_orientation_axes(is_shown=True)
+    dot = _find_top_dot(widget, blue)
+    assert dot is not None
+
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
+    assert moves == []
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    camera = widget.camera
+    assert camera is not None
+    assert moves == [camera]
+    # From the end of z, which was the highest, with y up
+    assert camera.position[:2] == pytest.approx(camera.focal_point[:2])
+    assert camera.position[2] > camera.focal_point[2]
+    assert camera.view_up == pytest.approx((0, 1, 0))
+    assert widget.grabFramebuffer() != fitted
+
+    # Now y points up on the screen: from its end, z is up again.
+    dot = _find_top_dot(widget, "#4ade80")
+    assert dot is not None
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    camera = widget.camera
+    assert camera is not None
+    assert camera.position[1] > camera.focal_point[1]
+    assert camera.view_up == pytest.approx((0, 0, 1))
+
+    widget.set_orientation_axes(is_shown=False)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    assert widget.camera == camera
+
+
+def test_axes_without_a_viewer_do_nothing(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    widget.set_orientation_axes(is_shown=True)
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+    with (
+        patch("composeui_cad.qtcadwidget.Viewer", side_effect=RuntimeError("no viewer")),
+        qtbot.wait_exposed(widget),
+    ):
+        widget.show()
+        assert _find_top_dot(widget, "#60a5fa") is None
+
+    widget.retry_initialization()
+    dot = _find_top_dot(widget, "#60a5fa")
+    assert dot is not None
+    viewer = widget._viewer  # noqa: SLF001  # No real event invalidates it alone.
+    assert viewer is not None
+    viewer.invalidate()
+    widget.grabFramebuffer()
+    assert widget.viewer_error is not None
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    assert moves == []
+
+
+def test_image_is_larger_and_light_and_keeps_the_screen(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.setPalette(_palette("#1e1e1e"))
+    widget.set_edges(is_shown=True, color="#ff0000")
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with pytest.raises(RuntimeError, match="no viewer"):
+        widget.image()
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    screen = widget.grabFramebuffer()
+
+    image = widget.image(2)
+    assert (image.width(), image.height()) == (screen.width() * 2, screen.height() * 2)
+    assert image.pixelColor(0, 0).name() == "#ffffff"
+    # The edges are twice as long and twice as wide.
+    assert count_red(image) > 3 * count_red(screen)
+    assert widget.grabFramebuffer() == screen
+
+
 def test_zero_sized_widget_does_not_render(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)

@@ -45,7 +45,10 @@ class AppView(cui.MainView):
         },
         value=cui.CameraPreset.ISO,
     )
-    geometry: GeometryView = attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})
+    geometry: GeometryView = attrs.field(
+        default=cui.child(GeometryView, orientation_axes=True, can_enlarge=True),
+        metadata={cui.FILL: True},
+    )
     status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
     def __attrs_post_init__(self) -> None:
@@ -74,6 +77,7 @@ class AppView(cui.MainView):
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
         self.geometry.fit_camera()  # The camera of the user stays for a new model.
         self.geometry.cad_model = cad_model
+        self.geometry.title = str(self.file.value)
 
     def show_error(self, error: Exception) -> None:
         """Show why the file cannot be read, and let the user choose it again."""
