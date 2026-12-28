@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
 LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
 ANTENNA_STEP_FILE = Path(__file__).parent / "data" / "step" / "antenna.step"
+LOOSE_EDGE_STEP_FILE = Path(__file__).parent / "data" / "step" / "loose_edge.step"
+FLAT_FACE_STEP_FILE = Path(__file__).parent / "data" / "step" / "flat_face.step"
 
 
 def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
@@ -819,7 +821,7 @@ def test_model_fits_each_size_until_the_user_moves_the_camera(qtbot: QtBot) -> N
         widget.resize(width, height)
         assert (widget.width(), widget.height()) == (width, height)
         shares.append(share())
-    # The box of the model fits, not its outline: the model can take less.
+    # The center of gravity is in the middle: the model can leave more space on one side.
     assert all(0.6 < value <= 0.95 for value in shares)  # noqa: PLR2004
 
     assert widget.camera is None
@@ -857,6 +859,18 @@ def test_camera_moves_only_past_the_tremble_of_a_hand(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() != fitted
     assert moves == [widget.camera]
     assert widget.camera is not None
+
+
+def _get_reach(widget: QtCadWidget) -> float:
+    """Return how far the model goes from the center of the view, 1 being the side of the view."""
+    image, bounds = _drawn_model(widget)
+    width, height = image.width() / 2, image.height() / 2
+    return max(
+        (width - bounds.left()) / width,
+        (bounds.right() - width) / width,
+        (height - bounds.top()) / height,
+        (bounds.bottom() - height) / height,
+    )
 
 
 def _get_direction(widget: QtCadWidget) -> tuple[float, ...]:
@@ -1093,10 +1107,10 @@ def test_camera_without_a_direction_up_is_rejected(qtbot: QtBot) -> None:
 
 
 def _find_place(widget: QtCadWidget, *, on_model: bool) -> QPoint:
-    """Return a place far from the center, on the model or beside it."""
+    """Return the lowest place on the model or beside it, below the center."""
     image = widget.grabFramebuffer()
     scale = widget.devicePixelRatioF()
-    for y in range(widget.height() - 30, widget.height() // 2 + 60, -10):
+    for y in range(widget.height() - 30, widget.height() // 2 + 10, -10):
         for x in range(40, widget.width(), 20):
             around = {
                 image.pixel(round((x + dx) * scale), round((y + dy) * scale)) != image.pixel(0, 0)
@@ -1118,6 +1132,48 @@ def _fit_with_camera(widget: QtCadWidget) -> None:
     _send_wheel(widget, -120)
 
 
+@pytest.mark.parametrize(
+    ("file", "center", "side", "reach"),
+    [
+        (ANTENNA_STEP_FILE, ANTENNA_GRAVITY_CENTER, ((1, -1, 1), (0, 0, 1)), 0.9),
+        (ANTENNA_STEP_FILE, ANTENNA_GRAVITY_CENTER, ((0, -1, 0), (0, 0, 1)), 0.9),
+        (ANTENNA_STEP_FILE, ANTENNA_GRAVITY_CENTER, ((0, -1, 0), (1, 0, 0)), 0.9),
+        # The antenna points to the eye, which stays 20 mm away from it and 220 mm from the box.
+        (ANTENNA_STEP_FILE, ANTENNA_GRAVITY_CENTER, ((0, 0, 1), (0, 1, 0)), 0.34),
+        # These parts do not move the center of the box. A box around the whole model fits, so that
+        # its corner goes further than the parts.
+        (LOOSE_EDGE_STEP_FILE, (0, 0, -10), ((0, -1, 0), (1, 0, 2)), 0.84),
+        (FLAT_FACE_STEP_FILE, (0, 0, -10), ((0, -1, 0), (1, 0, 2)), 0.84),
+    ],
+    ids=["corner", "front", "lying", "top", "loose edge", "flat face"],
+)
+def test_fit_shows_the_whole_model_around_its_center_of_gravity(
+    qtbot: QtBot, file: Path, center: Vector, side: tuple[Vector, Vector], reach: float
+) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(file))
+    widget.set_side(*side)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert _get_reach(widget) == pytest.approx(reach, abs=0.015)
+    _fit_with_camera(widget)
+    assert _project(widget, center) == pytest.approx((400, 300), abs=0.5)
+
+
+def test_fit_shows_an_edge_without_a_face(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(LOOSE_EDGE_STEP_FILE))
+    widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)  # hides the box
+    widget.set_side((0, -1, 0), (1, 0, 2))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert 0.6 < _get_reach(widget) < 0.95  # noqa: PLR2004
+
+
 @pytest.mark.parametrize("on_model", [True, False])
 def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, on_model: bool) -> None:
     widget = QtCadWidget()
@@ -1133,8 +1189,12 @@ def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, on_model: 
     widget.set_side((1, -1, 1), (0, 0, 1))
     for end in (QPoint(80, 30), QPoint(-50, -90)):
         _fit_with_camera(widget)
+        # The model stays whole, away from the center of the camera.
+        _send_wheel(widget, -360)
+        _drag(widget, Qt.MouseButton.MiddleButton, QPoint(400, 300), QPoint(460, 340))
         before = widget.camera
         center = _project(widget, ANTENNA_GRAVITY_CENTER)
+        assert center == pytest.approx((460, 340), abs=1)
         place = _find_place(widget, on_model=on_model)
         _drag(widget, Qt.MouseButton.LeftButton, place, place + end)
         assert widget.camera != before
@@ -1153,6 +1213,7 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
         widget.set_side((0, -1, 0), (0, 0, 1))
         _fit_with_camera(widget)
         before, place = widget.camera, _project(widget, center)
+        assert place == pytest.approx((400, 300), abs=0.5)
         x, y = _project(widget, (0, 0, 30))  # on the antenna, away from the center
         start = QPoint(round(x), round(y))
         _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
@@ -1163,6 +1224,8 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
     # The faces of the antenna come after the six of the box, which is then outside the view.
     widget.set_groups([FaceGroup(range(6, 12), "#ff0000", "#ff0000")], other_opacity=0)
     check_center((0, 0, 100))
+    widget.set_side((0, -1, 0), (0, 0, 1))
+    assert _get_reach(widget) == pytest.approx(0.9, abs=0.015)
     widget.set_groups([])
     check_center(ANTENNA_GRAVITY_CENTER)
     shown = widget.grabFramebuffer()
@@ -1180,12 +1243,10 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
 
 
 @pytest.mark.parametrize(
-    ("view_up", "pan"),
-    [((0, 0, 1), QPoint(0, -200)), ((1, 0, 0), QPoint(-250, 0))],
-    ids=["top", "side"],
+    ("view_up", "is_across"), [((0, 0, 1), False), ((1, 0, 0), True)], ids=["top", "side"]
 )
 def test_zoomed_model_turns_around_the_point_under_the_mouse(
-    qtbot: QtBot, view_up: Vector, pan: QPoint
+    qtbot: QtBot, view_up: Vector, is_across: bool
 ) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
@@ -1196,11 +1257,9 @@ def test_zoomed_model_turns_around_the_point_under_the_mouse(
     with qtbot.wait_exposed(widget):
         widget.show()
     _send_wheel(widget, 600)
-    middle = QPoint(400, 300)
-    _drag(widget, Qt.MouseButton.MiddleButton, middle, middle + pan)
     # The end of the antenna leaves the view by one side only.
     x, y = _project(widget, (0, 0, 200))
-    assert (0 < x < widget.width(), 0 < y < widget.height()) == (pan.x() == 0, pan.y() == 0)
+    assert (0 < x < widget.width(), 0 < y < widget.height()) == (not is_across, is_across)
 
     def check_turn(point: Vector, start: QPoint, error: float) -> None:
         before, place = widget.camera, _project(widget, point)

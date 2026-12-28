@@ -119,11 +119,12 @@ _ZN22AIS_InteractiveContext6RemoveERKN11opencascade6handleI21AIS_InteractiveObje
   }
 }
 
-extern "C" void _ZN8V3d_View6FitAllEdb(void *view, double margin, bool update)
+// The last step of a fit
+extern "C" void _ZNK8V3d_View8AutoZFitEv(const void *view)
 {
-  using Fit = void (*)(void *, double, bool);
-  static const auto fit = load_occt_function<Fit>("_ZN8V3d_View6FitAllEdb");
-  fit(view, margin, update);
+  using Fit = void (*)(const void *);
+  static const auto fit = load_occt_function<Fit>("_ZNK8V3d_View8AutoZFitEv");
+  fit(view);
   if (fail_fit)
   {
     fail_fit = false;

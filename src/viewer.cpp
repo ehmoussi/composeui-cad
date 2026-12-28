@@ -44,6 +44,7 @@
 #include <Aspect_TypeOfLine.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
@@ -59,6 +60,7 @@
 #include <StdSelect_BRepOwner.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
@@ -245,8 +247,9 @@ using Camera = std::tuple<Vector, Vector, Vector>;
 
 // The sine of the angle below which two directions are parallel.
 constexpr double PARALLEL = 1e-6;
-// The angle that the camera sees from top to bottom, in degrees, and the free space around a model
-// that fits the view: a tenth of the view. The meshes of ComposeUI use the same values.
+// The angle that the camera sees from top to bottom, in degrees, and the least free space between a
+// fitted model and a side of the view: a tenth of the way from the center to that side. The meshes
+// of ComposeUI use the same values.
 constexpr double VIEW_ANGLE = 30.0;
 constexpr double RADIAN = 57.29577951308232; // in degrees
 constexpr double HALF_TURN = 180.0 / RADIAN;
@@ -318,12 +321,22 @@ std::vector<std::size_t> find_groups(const FaceMap &faces, const Style &style)
   return group_of_face;
 }
 
-// The triangles of a face, and where the model places them.
+// The triangles of a face, if OCCT could create them, and where the model places them.
 struct Mesh
 {
   Handle(Poly_Triangulation) triangles;
   TopLoc_Location location;
 };
+
+int count_nodes(const Mesh &mesh)
+{
+  return mesh.triangles ? mesh.triangles->NbNodes() : 0;
+}
+
+int count_triangles(const Mesh &mesh)
+{
+  return mesh.triangles ? mesh.triangles->NbTriangles() : 0;
+}
 
 gp_XYZ find_node(const Mesh &mesh, int number)
 {
@@ -344,10 +357,7 @@ std::vector<Mesh> find_shown_meshes(const FaceMap &faces, const Style &style)
     }
     Mesh mesh;
     mesh.triangles = BRep_Tool::Triangulation(TopoDS::Face(faces(face + 1)), mesh.location);
-    if (mesh.triangles)
-    {
-      meshes.push_back(std::move(mesh));
-    }
+    meshes.push_back(std::move(mesh));
   }
   return meshes;
 }
@@ -361,7 +371,7 @@ std::optional<gp_Pnt> find_gravity_center(const std::vector<Mesh> &meshes)
   constexpr double CORNERS = 3.0;
   for (const Mesh &mesh : meshes)
   {
-    for (int number = 1; number <= mesh.triangles->NbTriangles(); ++number)
+    for (int number = 1; number <= count_triangles(mesh); ++number)
     {
       int first = 0;
       int second = 0;
@@ -382,6 +392,35 @@ std::optional<gp_Pnt> find_gravity_center(const std::vector<Mesh> &meshes)
   return gp_Pnt(sum / weight);
 }
 
+std::vector<gp_XYZ> find_corners(const Bnd_Box &box)
+{
+  std::vector<gp_XYZ> corners;
+  if (box.IsVoid())
+  {
+    return corners;
+  }
+  const gp_Pnt low = box.CornerMin();
+  const gp_Pnt high = box.CornerMax();
+  for (const double corner_x : {low.X(), high.X()})
+  {
+    for (const double corner_y : {low.Y(), high.Y()})
+    {
+      for (const double corner_z : {low.Z(), high.Z()})
+      {
+        corners.emplace_back(corner_x, corner_y, corner_z);
+      }
+    }
+  }
+  return corners;
+}
+
+// Whether the shape has edges or points that belong to no face. No style hides them.
+bool has_loose_parts(const TopoDS_Shape &shape)
+{
+  return TopExp_Explorer(shape, TopAbs_EDGE, TopAbs_FACE).More() ||
+         TopExp_Explorer(shape, TopAbs_VERTEX, TopAbs_EDGE).More();
+}
+
 // Whether the view shows all the triangles.
 bool is_whole(const std::vector<Mesh> &meshes, const Handle(Graphic3d_Camera) & camera)
 {
@@ -392,7 +431,7 @@ bool is_whole(const std::vector<Mesh> &meshes, const Handle(Graphic3d_Camera) & 
   const gp_XYZ view = camera->ViewDimensions(1.0) / 2.0; // at a distance of 1 from the eye
   for (const Mesh &mesh : meshes)
   {
-    for (int number = 1; number <= mesh.triangles->NbNodes(); ++number)
+    for (int number = 1; number <= count_nodes(mesh); ++number)
     {
       const gp_XYZ sight = find_node(mesh, number) - eye;
       const double depth = sight.Dot(forward); // negative behind the camera, so outside the view
@@ -656,9 +695,10 @@ public:
             }
             _shape = std::move(candidate);
             _faces = std::move(faces);
+            _has_loose_parts = has_loose_parts(model.shape());
             _is_pickable = false;
             _gravity_center.reset();
-            _view->FitAll(FIT_MARGIN);
+            fit_shown();
           }
           catch (...)
           {
@@ -753,7 +793,7 @@ public:
 
   void fit_all()
   {
-    run_operation([&] { _view->FitAll(FIT_MARGIN); });
+    run_operation([&] { fit_shown(); });
   }
 
   // Show the whole model from a side: `direction` goes from the model to the camera.
@@ -765,7 +805,7 @@ public:
       const gp_Pnt center = camera->Center();
       look(center.Translated(to_vec(direction).Normalized() * camera->Distance()), center,
            to_vec(view_up));
-      _view->FitAll(FIT_MARGIN);
+      fit_shown();
     });
   }
 
@@ -854,6 +894,67 @@ private:
     _view->Rotate(0.0, 0.0, 0.0, pivot.X(), pivot.Y(), pivot.Z(), true);
   }
 
+  // Show the whole model around the center of gravity of the faces shown. The model then turns in
+  // place, but can leave more space on one side.
+  void fit_shown()
+  {
+    const std::vector<Mesh> meshes = find_shown_meshes(_faces, _style);
+    const auto center = find_center(meshes);
+    if (!center)
+    {
+      _view->FitAll(FIT_MARGIN);
+      return;
+    }
+    const Handle(Graphic3d_Camera) &camera = _view->Camera();
+    const gp_XYZ forward = camera->Direction().XYZ();
+    const gp_XYZ upward = camera->Up().XYZ();
+    const gp_XYZ right = forward.Crossed(upward);
+    const gp_XYZ view = camera->ViewDimensions(1.0) / 2.0; // at a distance of 1 from the eye
+    double distance = 0.0;
+    double front = 0.0;
+    double widest = 0.0;
+    const auto include = [&](const gp_XYZ &point) {
+      const gp_XYZ reach = point - center->XYZ();
+      const double nearer = -reach.Dot(forward);
+      const double sight =
+          std::max(std::abs(reach.Dot(right)) / view.X(), std::abs(reach.Dot(upward)) / view.Y());
+      distance = std::max(distance, nearer + (sight * (1.0 + FIT_MARGIN)));
+      front = std::max(front, nearer);
+      widest = std::max(widest, sight);
+    };
+    for (const Mesh &mesh : meshes)
+    {
+      for (int number = 1; number <= count_nodes(mesh); ++number)
+      {
+        include(find_node(mesh, number));
+      }
+    }
+    // OCCT draws the edges of a face that it could not divide into triangles.
+    const bool draws_other_parts =
+        _has_loose_parts || std::any_of(meshes.begin(), meshes.end(),
+                                        [](const Mesh &mesh) { return mesh.triangles.IsNull(); });
+    if (draws_other_parts)
+    {
+      for (const gp_XYZ &corner : find_corners(_view->View()->MinMaxValues()))
+      {
+        include(corner);
+      }
+    }
+    // The end of a rod that points to the eye fits from very near, and would hide the model.
+    distance = std::max(distance, front + (widest * std::min(view.X(), view.Y())));
+    look(center->Translated(gp_Vec(forward) * -distance), *center, gp_Vec(upward));
+    _view->AutoZFit();
+  }
+
+  std::optional<gp_Pnt> find_center(const std::vector<Mesh> &meshes)
+  {
+    if (!_gravity_center)
+    {
+      _gravity_center = find_gravity_center(meshes);
+    }
+    return _gravity_center;
+  }
+
   gp_Pnt find_pivot(int x, int y)
   {
     const std::vector<Mesh> meshes = find_shown_meshes(_faces, _style);
@@ -864,11 +965,7 @@ private:
         return to_point(picked->second);
       }
     }
-    if (!_gravity_center)
-    {
-      _gravity_center = find_gravity_center(meshes);
-    }
-    return _gravity_center.value_or(_view->Camera()->Center());
+    return find_center(meshes).value_or(_view->Camera()->Center());
   }
 
   std::optional<std::pair<int, Vector>> find_pick(int x, int y)
@@ -975,8 +1072,9 @@ private:
   Style _style;
   // The faces of the shape by their numbers, from 1
   FaceMap _faces;
+  bool _has_loose_parts = false;
   bool _is_pickable = false;
-  // Of the faces shown, once a rotation needs it
+  // Of the faces shown, once a fit or a rotation needs it
   std::optional<gp_Pnt> _gravity_center;
   std::optional<Rotation> _rotation;
   [[nodiscard]] bool has_owner_context() const

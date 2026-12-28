@@ -248,9 +248,10 @@ cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 ```
 
 The user rotates the model with the left button, moves it with the middle button, and zooms with the
-wheel. A model that is whole on the screen turns around the center of gravity of its surface. If a
-part of it is outside the view, it turns around the point under the mouse at the start of the drag,
-or around the center of gravity if the mouse is beside the model. Hidden faces do not count. A left
+wheel. A model that is whole on the screen turns around the center of gravity of its surface. A fit
+puts this center in the middle of the view: the model then turns in place. If a part of the model is
+outside the view, the model turns around the point under the mouse at the start of the drag, or
+around the center of gravity if the mouse is beside the model. Hidden faces do not count. A left
 click without a move clicks a face. `GeometryView` has the names of `MeshView`, the ComposeUI view
 for meshes, where both do the same. It does not show results, such as fields or deformations: use a
 `MeshView` for them.

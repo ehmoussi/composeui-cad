@@ -9,3 +9,7 @@
 - `antenna.step` was written with OCCT for the tests: a box of 40 × 40 × 20 mm under the origin, and
   on it an antenna of 1 × 1 × 200 mm, along z. The antenna is modeled along x, and the assembly
   turns it.
+- `loose_edge.step` was written with OCCT for the tests: the same box, and an edge of no face, from
+  the origin to 200 mm along z.
+- `flat_face.step` was written with OCCT for the tests: the same box, and a face without a surface,
+  between 150 and 200 mm along z. OCCT cannot divide it into triangles.

@@ -302,7 +302,8 @@ class QtCadWidget(QOpenGLWidget):
     def fit_all(self) -> None:
         """Show the whole model from the side that the camera looks from.
 
-        The widget fits the model again when its size changes, until the user moves the camera.
+        The center of gravity of the faces shown is then in the middle of the view. The widget fits
+        the model again when its size changes, until the user moves the camera.
         Raise a ``RuntimeError``, such as ``ViewerInvalidError``, if the viewer fails.
         """
         if isinstance(self._view, Camera):
