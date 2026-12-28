@@ -1,6 +1,6 @@
 from typing import Literal
 
-class Model:
+class CadModel:
     @property
     def missing_shapes(
         self,
@@ -8,4 +8,4 @@ class Model:
     @property
     def undefined_references(self) -> int: ...
 
-def read_step(path: str) -> Model: ...
+def read_step(path: str) -> CadModel: ...

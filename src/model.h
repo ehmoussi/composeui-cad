@@ -13,12 +13,12 @@ namespace composeui_cad
 using MissingShapes = std::map<std::string, int>;
 
 // `_core` creates a model and `_viewer` displays it: they share this type. nanobind finds a type by
-// its C++ name in all the extensions of the process, so a namespace keeps it apart from the `Model`
-// of another package.
-class Model
+// its C++ name in all the extensions of the process, so a namespace keeps it apart from a type of
+// the same name in another package.
+class CadModel
 {
 public:
-  Model(TopoDS_Shape shape, MissingShapes missing_shapes, int undefined_references)
+  CadModel(TopoDS_Shape shape, MissingShapes missing_shapes, int undefined_references)
       : _shape(std::move(shape)), _missing_shapes(std::move(missing_shapes)),
         _undefined_references(undefined_references)
   {

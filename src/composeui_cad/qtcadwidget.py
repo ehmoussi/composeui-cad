@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from qtpy.QtWidgets import QWidget
 
-    from composeui_cad import Model
+    from composeui_cad import CadModel
 
 
 GL_FRAMEBUFFER = 0x8D40
@@ -87,15 +87,15 @@ class QtCadWidget(QOpenGLWidget):
         self._context_viewers: list[Viewer] = []
         self._context_cleanup: Callable[[], None] | None = None
         self.viewer_error: str | None = None
-        self._model: Model | None = None
-        self.selected_model: Model | None = None
+        self._model: CadModel | None = None
+        self.selected_model: CadModel | None = None
         self.initialization_error: str | None = None
         self.rendering_error: str | None = None
         self.viewer_size: tuple[int, int] | None = None
         self._pan_position: tuple[int, int] | None = None
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
-    def set_model(self, model: Model) -> None:
+    def set_model(self, model: CadModel) -> None:
         if self.viewer_error is not None:
             raise ViewerInvalidError(self.viewer_error)
         if self._viewer is not None:

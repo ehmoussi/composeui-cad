@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from composeui_cad import Model, read_step
+from composeui_cad import CadModel, read_step
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 STEP_FILE = STEP_FILES / "screw.step"
@@ -59,7 +59,7 @@ def _run_child(script: str, *arguments: Path) -> subprocess.CompletedProcess[str
 
 def test_load_valid_step_file() -> None:
     model = read_step(STEP_FILE)
-    assert isinstance(model, Model)
+    assert isinstance(model, CadModel)
 
 
 def test_missing_step_file_raises(tmp_path: Path) -> None:
@@ -349,8 +349,8 @@ def test_load_without_ld_library_path() -> None:
             sys.executable,
             "-c",
             (
-                "import sys; from composeui_cad import Model, read_step; "
-                "assert isinstance(read_step(sys.argv[1]), Model)"
+                "import sys; from composeui_cad import CadModel, read_step; "
+                "assert isinstance(read_step(sys.argv[1]), CadModel)"
             ),
             str(STEP_FILE.resolve()),
         ],

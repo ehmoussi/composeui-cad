@@ -85,7 +85,7 @@ FreeType and Fontconfig libraries, which OCCT uses.
 
 ## Load a STEP file
 
-`read_step` returns the shapes of a STEP file as one model. It raises `ValueError` if the file
+`read_step` returns the shapes of a STEP file as one `CadModel`. It raises `ValueError` if the file
 cannot be read or if it gives nothing to display.
 
 OCCT can convert some shapes and fail on others, for example in a damaged file. `read_step` then
@@ -94,9 +94,9 @@ returns the model without an error, and `missing_shapes` counts the missing shap
 ```python
 from composeui_cad import read_step
 
-model = read_step("assembly.step")
-if model.missing_shapes:
-    print("Incomplete model:", model.missing_shapes)  # for example {"face": 2, "solid": 1}
+cad_model = read_step("assembly.step")
+if cad_model.missing_shapes:
+    print("Incomplete model:", cad_model.missing_shapes)  # for example {"face": 2, "solid": 1}
 ```
 
 - `"solid"`: the model omits the whole solid.

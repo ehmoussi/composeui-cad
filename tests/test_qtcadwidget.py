@@ -22,14 +22,14 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
     from qtpy.QtGui import QImage
 
-    from composeui_cad import Model
+    from composeui_cad import CadModel
 
 
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
 LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
 
 
-def _select_model(qtbot: QtBot, widget: QtCadWidget, model: Model) -> QPoint:
+def _select_model(qtbot: QtBot, widget: QtCadWidget, model: CadModel) -> QPoint:
     for x in range(80, 800, 80):
         for y in range(60, 600, 60):
             qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
@@ -183,7 +183,7 @@ def test_model_can_be_selected_after_close_and_reopen(qtbot: QtBot) -> None:
     widget.resize(800, 600)
     widget.set_model(model)
 
-    selections: list[Model | None] = []
+    selections: list[CadModel | None] = []
     widget.selection_changed.connect(selections.append)
 
     for _ in range(2):
@@ -312,7 +312,7 @@ def test_selection_reports_changes_only(qtbot: QtBot) -> None:
     qtbot.add_widget(widget)
     widget.resize(800, 600)
     widget.set_model(model)
-    selections: list[Model | None] = []
+    selections: list[CadModel | None] = []
     widget.selection_changed.connect(selections.append)
 
     with qtbot.wait_exposed(widget):
@@ -333,7 +333,7 @@ def test_replacing_selected_model_updates_selection(qtbot: QtBot) -> None:
     qtbot.add_widget(widget)
     widget.resize(800, 600)
     widget.set_model(first)
-    selections: list[Model | None] = []
+    selections: list[CadModel | None] = []
     widget.selection_changed.connect(selections.append)
 
     with qtbot.wait_exposed(widget):
@@ -865,7 +865,7 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
         widget.show()
     assert not widget.grabFramebuffer().isNull()
     _select_model(qtbot, widget, original)
-    selections: list[Model | None] = []
+    selections: list[CadModel | None] = []
     widget.selection_changed.connect(selections.append)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
@@ -1097,7 +1097,7 @@ def test_initialization_failure_reports_once_and_can_retry(
         def _egl_owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: Model) -> None:
+        def display(self, _model: CadModel) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 
@@ -1151,7 +1151,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
         def _egl_owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: Model) -> None:
+        def display(self, _model: CadModel) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 
@@ -1348,7 +1348,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
     _select_model(qtbot, widget, model)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
-    selections: list[Model | None] = []
+    selections: list[CadModel | None] = []
     errors: list[str] = []
     widget.selection_changed.connect(selections.append)
     widget.rendering_failed.connect(errors.append)

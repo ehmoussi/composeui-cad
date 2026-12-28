@@ -44,8 +44,8 @@
 #include <StdPrs_ToolTriangulatedShape.hxx>
 
 namespace nb = nanobind;
+using composeui_cad::CadModel;
 using composeui_cad::MissingShapes;
-using composeui_cad::Model;
 
 namespace
 {
@@ -252,7 +252,7 @@ int count_undefined_references(const STEPControl_Reader &reader)
 
 // This function runs without the GIL, so that a thread can read a file while the others run. It
 // must not use a Python object.
-Model read_step(const std::string &path)
+CadModel read_step(const std::string &path)
 {
   // The first reader initializes global data of OCCT without a lock.
   static std::mutex mutex;
@@ -289,12 +289,12 @@ NB_MODULE(_core, m)
 {
   m.doc() = "Geometry of composeui-cad, without OpenGL";
 
-  nb::class_<Model>(m, "Model")
-      .def_prop_ro("missing_shapes", &Model::missing_shapes, R"pbdoc(
+  nb::class_<CadModel>(m, "CadModel")
+      .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
   )pbdoc")
-      .def_prop_ro("undefined_references", &Model::undefined_references, R"pbdoc(
+      .def_prop_ro("undefined_references", &CadModel::undefined_references, R"pbdoc(
       The number of references in the file to an entity that the file does not define.
   )pbdoc");
 

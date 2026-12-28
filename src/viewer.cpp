@@ -30,7 +30,7 @@
 #include <Prs3d_Drawer.hxx>
 
 namespace nb = nanobind;
-using composeui_cad::Model;
+using composeui_cad::CadModel;
 
 namespace
 {
@@ -325,7 +325,7 @@ public:
     });
   }
 
-  void display(const Model &model)
+  void display(const CadModel &model)
   {
     run_operation(
         [&] {

@@ -10,7 +10,7 @@ from qtpy.QtGui import QKeySequence, QShortcut
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
-from composeui_cad import Model, read_step
+from composeui_cad import CadModel, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
@@ -47,21 +47,21 @@ widget.show()
 
 print("Qt platform:", app.platformName())  # noqa: T201
 
-models: list[Model] = []
+cad_models: list[CadModel] = []
 
 
-def add_model(model: Model) -> None:
+def add_model(cad_model: CadModel) -> None:
     """Display the first model. Keep the others for the Space key."""
-    models.append(model)
-    if len(models) == 1:
-        widget.set_model(model)
+    cad_models.append(cad_model)
+    if len(cad_models) == 1:
+        widget.set_model(cad_model)
 
 
 def switch_model() -> None:
     """Display the next model that is loaded."""
-    if models:
-        models.append(models.pop(0))
-        widget.set_model(models[0])
+    if cad_models:
+        cad_models.append(cad_models.pop(0))
+        widget.set_model(cad_models[0])
 
 
 switch_shortcut = QShortcut(QKeySequence("Space"), widget)
