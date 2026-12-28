@@ -251,6 +251,8 @@ wheel, and selects it with the right button.
 
 - `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
   it.
+- `edges`, `edge_width`, and `edge_color` draw the edges of the faces, except between two faces that
+  continue each other smoothly. The background and the color of the model follow the theme.
 - `is_selected` tells whether the user selected the model, and `selection_changed` emits each
   change. A change of `cad_model`, also to `None`, clears `is_selected` without this signal.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
@@ -289,10 +291,10 @@ the viewer's owning native context to be current.
 a retry recreates it without a model.
 
 `QtCadWidget` exposes `viewer_error` and clears selection when the viewer becomes invalid. It
-retains the last committed model. Call `retry_initialization()` or `retry_rendering()` to recreate
-the viewer from that model on the next paint. After a normal paint error, `retry_rendering()`
-draws again without recreating the valid viewer. Recovery does not roll back the failed native
-operation.
+retains the last committed model and the colors. Call `retry_initialization()` or
+`retry_rendering()` to recreate the viewer from that model on the next paint. After a normal paint
+error, `retry_rendering()` draws again without recreating the valid viewer. Recovery does not roll
+back the failed native operation.
 
 Deleting the widget, directly or through its parent, also attempts to release its viewer
 before the native context is destroyed. This cleanup does not require a live Python widget wrapper.

@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 import weakref
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from qtpy.compat import isalive
-from qtpy.QtCore import Qt, Signal
+from qtpy.QtCore import QEvent, Qt, Signal
 from qtpy.QtGui import (
     QCloseEvent,
+    QColor,
     QMouseEvent,
     QOpenGLContext,
     QPaintEvent,
@@ -34,6 +35,10 @@ if TYPE_CHECKING:
 
 
 GL_FRAMEBUFFER = 0x8D40
+# The model's color on a light and on a dark background: the first color of ComposeUI's meshes
+_MODEL_COLORS = {False: "#3a6ea5", True: "#5b8fd0"}
+# The lightness of a color past which a background is light
+_LIGHT = 128
 
 select_egl()
 
@@ -52,6 +57,17 @@ def _release_context_viewers(viewers: list[Viewer]) -> None:
         viewers.clear()
 
 
+class _Edges(NamedTuple):
+    is_shown: bool = True
+    width: float = 1.0
+    color: str = "#404040"
+
+
+def _rgb(color: QColor | str) -> tuple[float, float, float]:
+    color = QColor(color)
+    return color.redF(), color.greenF(), color.blueF()
+
+
 class QtCadWidget(QOpenGLWidget):
     """Display a model with an OCCT viewer.
 
@@ -64,7 +80,9 @@ class QtCadWidget(QOpenGLWidget):
     ``initialization_error`` retains that message until a retry, a close, or a success.
     The same error is not emitted again when Qt recreates the context.
     Call ``retry_initialization()`` to retry on the next paint.
-    ``rendering_failed`` reports a paint error once. Call ``retry_rendering()`` to retry.
+    ``rendering_failed`` reports the first error of a paint, an input event, or a change of the
+    colors. ``rendering_error`` retains it, and the widget stops drawing until
+    ``retry_rendering()``.
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
     """
@@ -78,6 +96,10 @@ class QtCadWidget(QOpenGLWidget):
         surface_format = QSurfaceFormat(self.format())
         surface_format.setDepthBufferSize(24)
         surface_format.setStencilBufferSize(8)
+        # An application can ask for a core profile, as ComposeUI does for its meshes. OCCT draws
+        # all lines one pixel wide there. Qt gives the other profile only with this option.
+        surface_format.setProfile(QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
+        surface_format.setOption(QSurfaceFormat.FormatOption.DeprecatedFunctions)
         self.setFormat(surface_format)
         self._viewer: Viewer | None = None
         self._pending_viewers: list[Viewer] = []
@@ -90,6 +112,7 @@ class QtCadWidget(QOpenGLWidget):
         self.rendering_error: str | None = None
         self.viewer_size: tuple[int, int] | None = None
         self._pan_position: tuple[int, int] | None = None
+        self._edges = _Edges()
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def set_model(self, model: CadModel) -> None:
@@ -126,6 +149,18 @@ class QtCadWidget(QOpenGLWidget):
             self.selected_model = None
             self.selection_changed.emit(None)
         self.update()
+
+    def set_edges(self, *, is_shown: bool, width: float = 1.0, color: str = "#404040") -> None:
+        """Draw the edges of the model or not.
+
+        ``width`` is in pixels of the screen, and ``color`` is written as ``#rrggbb``. A failure
+        emits ``rendering_failed``.
+        """
+        if width <= 0:
+            msg = "The width of the edges must be positive"
+            raise ValueError(msg)
+        self._edges = _Edges(is_shown, width, color)
+        self._change_viewer(self._apply_colors)
 
     def fit_all(self) -> None:
         if self._viewer is not None and self.viewer_error is None:
@@ -220,6 +255,29 @@ class QtCadWidget(QOpenGLWidget):
                 self._report_rendering_error(error)
 
     @override
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange:
+            self._change_viewer(self._apply_colors)
+
+    def _change_viewer(self, change: Callable[[Viewer], None]) -> None:
+        """Change the viewer, if any. A later one takes the same state from the widget."""
+        if self._viewer is not None and self.viewer_error is None:
+            with self._input_operation(), self._current_context():
+                change(self._viewer)
+            self.update()
+
+    def _apply_colors(self, viewer: Viewer) -> None:
+        """Draw with the palette's background, and with colors that show on it."""
+        background = self.palette().base().color()
+        is_dark = background.lightness() < _LIGHT
+        viewer.set_background(_rgb(background))
+        edges = self._edges
+        viewer.set_style(
+            _rgb(_MODEL_COLORS[is_dark]), edges.is_shown, edges.width, _rgb(edges.color)
+        )
+
+    @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._viewer is None or self.viewer_error is not None:
             return
@@ -312,6 +370,7 @@ class QtCadWidget(QOpenGLWidget):
         self._viewer = Viewer(width, height)
         self._context_viewers.append(self._viewer)
         try:
+            self._apply_colors(self._viewer)
             if self._model is not None:
                 self._viewer.display(self._model)
         except BaseException:

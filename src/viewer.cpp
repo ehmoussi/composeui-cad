@@ -1,4 +1,5 @@
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/array.h> // IWYU pragma: keep
 
 #include "egl_operation.h"
 #include "model.h"
@@ -7,6 +8,7 @@
 #include <array>
 #include <exception>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include <Standard_Handle.hxx>
@@ -27,7 +29,19 @@
 #include <AIS_DisplayMode.hxx>
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
+#include <Aspect_TypeOfLine.hxx>
+#include <GeomAbs_Shape.hxx>
+#include <Graphic3d_MaterialAspect.hxx>
+#include <Graphic3d_NameOfMaterial.hxx>
 #include <Prs3d_Drawer.hxx>
+#include <Prs3d_LineAspect.hxx>
+#include <Quantity_Color.hxx>
+#include <Quantity_NameOfColor.hxx>
+#include <Quantity_TypeOfColor.hxx>
+#include <V3d_AmbientLight.hxx>
+#include <V3d_DirectionalLight.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Vec.hxx>
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
@@ -181,6 +195,65 @@ auto run_viewer_operation(Operation &&operation) -> decltype(operation())
   return egl_run_operation(std::forward<Operation>(operation), [&guard] { guard.restore(); });
 }
 
+// Red, green, and blue, from 0 to 1, as the screen shows them.
+using Color = std::array<double, 3>;
+
+Quantity_Color to_occt_color(const Color &color)
+{
+  const auto [red, green, blue] = color;
+  return {red, green, blue, Quantity_TOC_sRGB};
+}
+
+// The share of its color that a face keeps when it turns away from the light, as in the meshes of
+// ComposeUI.
+constexpr double AMBIENT_SHARE = 0.4;
+constexpr int SAMPLES = 4;
+
+// A point or a direction in the space of the model.
+using Vector = std::tuple<double, double, double>;
+
+// Where the lamp shines, seen from the camera: to the right, down, and forward.
+constexpr Vector LAMP = {0.4, -0.6, -1.0};
+
+gp_Vec to_vec(const Vector &vector)
+{
+  return std::make_from_tuple<gp_Vec>(vector);
+}
+
+struct Style
+{
+  Color color = {0.23, 0.43, 0.65};
+  bool has_edges = true;
+  double edge_width = 1.0;
+  Color edge_color = {0.25, 0.25, 0.25};
+};
+
+bool is_same(const Style &first, const Style &second)
+{
+  const auto tie = [](const Style &style) {
+    return std::tie(style.color, style.has_edges, style.edge_width, style.edge_color);
+  };
+  return tie(first) == tie(second);
+}
+
+void apply_style(const Handle(AIS_Shape) & shape, const Style &style)
+{
+  Graphic3d_MaterialAspect material(Graphic3d_NameOfMaterial_DEFAULT);
+  material.SetAmbientColor(to_occt_color({AMBIENT_SHARE, AMBIENT_SHARE, AMBIENT_SHARE}));
+  constexpr double lit_share = 1.0 - AMBIENT_SHARE;
+  material.SetDiffuseColor(to_occt_color({lit_share, lit_share, lit_share}));
+  material.SetSpecularColor(Quantity_Color(Quantity_NOC_BLACK));
+  shape->SetMaterial(material);
+  shape->SetColor(to_occt_color(style.color));
+  const Handle(Prs3d_Drawer) &drawer = shape->Attributes();
+  drawer->SetFaceBoundaryDraw(style.has_edges);
+  // The line between two faces that continue each other, such as the two halves of a cylinder, is
+  // not an edge that the user sees on the part.
+  drawer->SetFaceBoundaryUpperContinuity(GeomAbs_C0);
+  drawer->SetFaceBoundaryAspect(make_handle<Prs3d_LineAspect>(to_occt_color(style.edge_color),
+                                                              Aspect_TOL_SOLID, style.edge_width));
+}
+
 class ViewerInvalidError : public std::runtime_error
 {
 public:
@@ -227,6 +300,8 @@ public:
         _owner_draw = eglGetCurrentSurface(EGL_DRAW);
         _owner_read = eglGetCurrentSurface(EGL_READ);
         _driver = make_handle<OpenGl_GraphicDriver>(Handle(Aspect_DisplayConnection)(), false);
+        // Qt shows the pixels as they are: OCCT must write the colors of the screen in them.
+        _driver->ChangeOptions().sRGBDisable = true;
         if (!_driver->InitEglContext(display, context, nullptr))
         {
           throw std::runtime_error("Failed to initialize the OCCT EGL driver");
@@ -242,7 +317,13 @@ public:
           const DefaultFramebufferGuard framebuffer_guard;
           _view->SetWindow(_window, context);
         }
-        _viewer->SetDefaultLights();
+        _view->ChangeRenderingParams().NbMsaaSamples = SAMPLES;
+        // The light turns with the camera, from above its left: each side of a box has its shade.
+        Handle(V3d_DirectionalLight) lamp = make_handle<V3d_DirectionalLight>();
+        lamp->SetHeadlight(true);
+        lamp->SetDirection(to_vec(LAMP));
+        _viewer->AddLight(lamp);
+        _viewer->AddLight(make_handle<V3d_AmbientLight>());
         _viewer->SetLightOn();
         _context = make_handle<AIS_InteractiveContext>(_viewer);
       });
@@ -333,6 +414,7 @@ public:
           // `read_step` created the triangles. OCCT would check them again, and try again to create
           // those that it could not.
           candidate->Attributes()->SetAutoTriangulation(false);
+          apply_style(candidate, _style);
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -380,6 +462,28 @@ public:
       {
         _context->Remove(_shape, false);
         _shape.Nullify();
+      }
+    });
+  }
+
+  void set_background(const Color &color)
+  {
+    run_operation([&] { _view->SetBackgroundColor(to_occt_color(color)); });
+  }
+
+  void set_style(const Color &color, bool has_edges, double edge_width, const Color &edge_color)
+  {
+    run_operation([&] {
+      const Style style = {color, has_edges, edge_width, edge_color};
+      if (is_same(style, _style))
+      {
+        return; // A new display creates all the triangles and edges again.
+      }
+      _style = style;
+      if (_shape)
+      {
+        apply_style(_shape, _style);
+        _context->RecomputePrsOnly(_shape, false);
       }
     });
   }
@@ -494,6 +598,7 @@ private:
   }
 
   bool _valid = true;
+  Style _style;
   [[nodiscard]] bool has_owner_context() const
   {
     return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;
@@ -539,6 +644,8 @@ NB_MODULE(_viewer, m)
       .def("close", &Viewer::close)
       .def("display", &Viewer::display)
       .def("clear", &Viewer::clear)
+      .def("set_background", &Viewer::set_background)
+      .def("set_style", &Viewer::set_style)
       .def("start_rotation", &Viewer::start_rotation)
       .def("rotate", &Viewer::rotate)
       .def("zoom", &Viewer::zoom)

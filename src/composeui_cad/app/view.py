@@ -31,6 +31,18 @@ class GeometryView(View):
     is_selected: bool = attrs.field(
         default=False, metadata={OMIT: True}, on_setattr=attrs.setters.NO_OP
     )
+    #: ``True`` draws the edges of the faces, except between two that continue each other smoothly
+    edges: bool = attrs.field(default=True, metadata={OMIT: True})
+    #: the width of the edges on the screen, in pixels
+    edge_width: float = attrs.field(
+        default=1.0, converter=float, validator=attrs.validators.gt(0), metadata={OMIT: True}
+    )
+    #: the color of the edges, as #rrggbb, in both themes
+    edge_color: str = attrs.field(
+        default="#404040",
+        validator=attrs.validators.matches_re(r"#[0-9a-fA-F]{6}"),
+        metadata={OMIT: True},
+    )
     #: the height in pixels, unless the view fills its column
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the model on the screen became selected or not; not emitted when code changes ``cad_model``

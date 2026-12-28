@@ -19,6 +19,7 @@ import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.app import GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
+from tests.images import count_red
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -122,6 +123,23 @@ def test_view_shows_a_model_set_before_its_widget_exists(qtbot: QtBot) -> None:
     shown = widget.grabFramebuffer()
     main_view.geometry.cad_model = None
     assert shown != widget.grabFramebuffer()
+
+
+def test_view_draws_its_edges(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.edge_color = "#ff0000"
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+
+    thin = count_red(widget.grabFramebuffer())
+    view.edge_width = 4
+    assert 0 < thin < count_red(widget.grabFramebuffer()) / 2
+    view.edge_color = "#00ff00"
+    assert count_red(widget.grabFramebuffer()) == 0
+    view.edge_color = "#ff0000"
+    view.edges = False
+    assert count_red(widget.grabFramebuffer()) == 0
 
 
 @pytest.mark.parametrize("has_next_model", [True, False])

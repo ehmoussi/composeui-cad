@@ -10,13 +10,22 @@ from unittest.mock import Mock, patch
 
 import pytest
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt, QThread, Signal
-from qtpy.QtGui import QMouseEvent, QOffscreenSurface, QOpenGLContext, QWheelEvent
+from qtpy.QtGui import (
+    QColor,
+    QMouseEvent,
+    QOffscreenSurface,
+    QOpenGLContext,
+    QPalette,
+    QSurfaceFormat,
+    QWheelEvent,
+)
 from typing_extensions import override
 
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import ViewerInvalidError
+from tests.images import count_red
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -252,6 +261,64 @@ def test_incomplete_model_is_displayed(qtbot: QtBot, tmp_path: Path) -> None:
 
     _drawn_model(widget)
     assert widget.viewer_error is None
+
+
+def _palette(background: str) -> QPalette:
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Base, QColor(background))
+    return palette
+
+
+def test_colors_follow_the_palette(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.set_edges(is_shown=False)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    widget.setPalette(_palette("#fafafa"))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    # The part's own color bounds its colors: a wrong conversion makes them brighter or darker.
+    for background, model_color in (("#fafafa", "#3a6ea5"), ("#1e1e1e", "#5b8fd0")):
+        widget.setPalette(_palette(background))
+        image, bounds = _drawn_model(widget)
+        assert image.pixelColor(0, 0).name() == background
+        blues = [
+            image.pixelColor(x, y).blue()
+            for x in range(bounds.left() + 4, bounds.right() - 4, 3)
+            for y in range(bounds.top() + 4, bounds.bottom() - 4, 3)
+            if image.pixelColor(x, y).name() != background
+        ]
+        # Smoothing mixes the outline with a light background, so look at the usual colors.
+        brightest = sorted(blues)[int(len(blues) * 0.9)]
+        full = QColor(model_color).blue()
+        assert 0.8 * full < brightest <= full + 2
+
+
+@pytest.mark.parametrize("profile", ["CompatibilityProfile", "CoreProfile"])
+def test_edges_have_their_width_and_color(qtbot: QtBot, profile: str) -> None:
+    previous = QSurfaceFormat.defaultFormat()
+    default = QSurfaceFormat(previous)
+    default.setVersion(3, 2)
+    default.setProfile(getattr(QSurfaceFormat.OpenGLContextProfile, profile))
+    QSurfaceFormat.setDefaultFormat(default)
+    try:
+        widget = QtCadWidget()
+        qtbot.addWidget(widget)
+        widget.set_model(read_step(SCREW_STEP_FILE))
+        widget.set_edges(is_shown=True, color="#ff0000")  # The viewer does not exist yet.
+        with qtbot.wait_exposed(widget):
+            widget.show()
+    finally:
+        QSurfaceFormat.setDefaultFormat(previous)
+    thin = count_red(widget.grabFramebuffer())
+    widget.set_edges(is_shown=True, width=4, color="#ff0000")
+    thick = count_red(widget.grabFramebuffer())
+    widget.set_edges(is_shown=False, width=4, color="#ff0000")
+    assert 0 < thin < thick / 2
+    assert count_red(widget.grabFramebuffer()) == 0
+    with pytest.raises(ValueError, match="positive"):
+        widget.set_edges(is_shown=True, width=0)
 
 
 def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
@@ -1118,6 +1185,8 @@ def test_initialization_failure_reports_once_and_can_retry(
     released: list[bool] = []
 
     class FailingViewer:
+        set_background = set_style = Mock()
+
         def _egl_owner_context_is_current(self) -> bool:
             return True
 

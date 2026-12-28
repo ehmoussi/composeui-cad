@@ -40,7 +40,13 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
         # the widget's error that the view reported
         self._reported_error: str | None = None
         self._refresh_dispatcher.update(
-            {"cad_model": self._refresh_cad_model, "height": self._refresh_height}
+            {
+                "cad_model": self._refresh_cad_model,
+                "edges": self._refresh_edges,
+                "edge_width": self._refresh_edge_width,
+                "edge_color": self._refresh_edge_color,
+                "height": self._refresh_height,
+            }
         )
 
     @override
@@ -77,6 +83,18 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
         if was_selected and widget.selected_model is None and self._view.is_selected:
             self._view.is_selected = False
             self.call_on_main_thread(lambda: self._view.selection_changed.emit(False))  # noqa: FBT003  # The signal's value.
+
+    @staticmethod
+    def _refresh_edges(view: GeometryView, widget: QtCadWidget, value: bool) -> None:
+        widget.set_edges(is_shown=value, width=view.edge_width, color=view.edge_color)
+
+    @staticmethod
+    def _refresh_edge_width(view: GeometryView, widget: QtCadWidget, value: float) -> None:
+        widget.set_edges(is_shown=view.edges, width=value, color=view.edge_color)
+
+    @staticmethod
+    def _refresh_edge_color(view: GeometryView, widget: QtCadWidget, value: str) -> None:
+        widget.set_edges(is_shown=view.edges, width=view.edge_width, color=value)
 
     def _refresh_height(self, _view: GeometryView, widget: QtCadWidget, value: int) -> None:
         if not self.fills:
