@@ -21,6 +21,7 @@ from composeui import (
 from composeui.core.signal import SignalNoArgs
 
 from composeui_cad import CadModel
+from composeui_cad._up_axis import UpAxis
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -96,8 +97,14 @@ class GeometryView(EnlargeMixin, View):
     shown_groups: list[str] = attrs.field(factory=list)
     #: how the faces in none of the shown groups are drawn, while groups are shown
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
-    #: ``None`` fits the model, from +x, -y, and +z; a preset or a ``CameraSide`` fits it from its
-    #: side; a ``MeshCamera`` stays where it is, also for a new model
+    #: the axis of the model that points up: "x", "y", or "z". It applies when ``camera`` is
+    #: ``None`` or a preset, and to a click on an axis. It does not change the model or its points
+    up: UpAxis = attrs.field(
+        default="z", validator=attrs.validators.in_(("x", "y", "z")), metadata={OMIT: True}
+    )
+    #: ``None`` fits the model from the right, the front, and the top. These are +x, -y, and +z with
+    #: z up, +x, +z, and +y with y up, and +y, -z, and +x with x up. A preset or a ``CameraSide``
+    #: fits it from its side; a ``MeshCamera`` stays where it is, also for a new model
     camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(default=None)
     #: ``True`` draws the edges of the faces, except between two that continue each other smoothly
     edges: bool = attrs.field(default=True, metadata={OMIT: True})

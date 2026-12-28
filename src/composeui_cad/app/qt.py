@@ -13,6 +13,7 @@ from qtpy.QtWidgets import QFileDialog
 from typing_extensions import override
 
 from composeui_cad._qt_platform import select_egl
+from composeui_cad._up_axis import turn_up
 from composeui_cad.app.view import GeometryPick, write_hover_text
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
     from composeui_cad import CadModel
+    from composeui_cad._up_axis import UpAxis
     from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
     from composeui_cad.qtcadwidget import QtCadWidget
@@ -54,6 +56,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
                 "groups": self._refresh_groups,
                 "shown_groups": self._refresh_shown_groups,
                 "other_faces": self._refresh_other_faces,
+                "up": self._refresh_up,
                 "camera": self._refresh_camera,
                 "edges": self._refresh_edges,
                 "edge_width": self._refresh_edge_width,
@@ -116,19 +119,29 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         if error is not None and error != self._reported_error:
             self._report_failure(error)
 
-    @staticmethod
     def _refresh_camera(
-        _view: GeometryView,
+        self,
+        view: GeometryView,
         widget: QGeometry,
         value: MeshCamera | CameraPreset | CameraSide | None,
     ) -> None:
         if isinstance(value, MeshCamera):
             widget.canvas.set_camera(value.position, value.focal_point, value.view_up)
-            return
-        if not isinstance(value, CameraSide):
-            # The sides of ComposeUI's meshes
-            value = MeshView.preset_camera(None, value or CameraPreset.ISO).side()
-        widget.canvas.set_side(value.direction, value.view_up)
+        elif isinstance(value, CameraSide):
+            widget.canvas.set_side(value.direction, value.view_up)
+        else:
+            self._show_preset(widget, value, view.up)
+
+    def _refresh_up(self, view: GeometryView, widget: QGeometry, value: UpAxis) -> None:
+        widget.canvas.set_orientation_axes(is_shown=view.orientation_axes, up=value)
+        if not isinstance(view.camera, (MeshCamera, CameraSide)):
+            self._show_preset(widget, view.camera, value)
+
+    @staticmethod
+    def _show_preset(widget: QGeometry, preset: CameraPreset | None, up: UpAxis) -> None:
+        # The sides of ComposeUI's meshes, which have z up
+        side = MeshView.preset_camera(None, preset or CameraPreset.ISO).side()
+        widget.canvas.set_side(turn_up(side.direction, up), turn_up(side.view_up, up))
 
     def _keep_camera(self) -> None:
         assert self._rendered_object is not None
@@ -195,8 +208,8 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         widget.canvas.setAccessibleDescription(value)
 
     @staticmethod
-    def _refresh_orientation_axes(_view: GeometryView, widget: QGeometry, value: bool) -> None:
-        widget.canvas.set_orientation_axes(is_shown=value)
+    def _refresh_orientation_axes(view: GeometryView, widget: QGeometry, value: bool) -> None:
+        widget.canvas.set_orientation_axes(is_shown=value, up=view.up)
 
     @staticmethod
     def _refresh_save_image_text(_view: GeometryView, widget: QGeometry, value: str) -> None:

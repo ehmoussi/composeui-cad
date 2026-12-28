@@ -83,6 +83,7 @@ src/composeui_cad/_core.pyi          # type stub for the geometry extension
 src/composeui_cad/_viewer.pyi        # type stub for the viewer extension
 src/composeui_cad/qtcadwidget.py     # Qt widget
 src/composeui_cad/_orientation_axes.py  # draws the axes in the corner of the widget
+src/composeui_cad/_up_axis.py        # turns the sides of a model that has another axis than z up
 src/composeui_cad/_qt_platform.py    # selects EGL for Qt on X11, without loading OpenGL
 src/composeui_cad/app/view.py        # GeometryView, the view for ComposeUI, without a toolkit
 src/composeui_cad/app/_qgeometry.py  # Qt widget of the view: title, buttons, and QtCadWidget

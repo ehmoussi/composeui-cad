@@ -45,6 +45,10 @@ class AppView(cui.MainView):
         },
         value=cui.CameraPreset.ISO,
     )
+    # Files do not say which axis points up: moon_buggy_asm, for example, has y up.
+    up: cui.ComboBoxView[str] = cui.child(
+        cui.ComboBoxView[str], values={"Z up": "z", "Y up": "y"}, value="z"
+    )
     geometry: GeometryView = attrs.field(
         default=cui.child(GeometryView, orientation_axes=True, can_enlarge=True),
         metadata={cui.FILL: True},
@@ -59,6 +63,7 @@ class AppView(cui.MainView):
         self.loader.failed.connect(self.show_error)
         self.file.value_changed.connect(self.load_file)
         self.side.value_changed.connect(self.look_from)
+        self.up.value_changed.connect(self.turn_up)
         self.geometry.clicked.connect(self.show_face)
         self.geometry.failed.connect(self.show_message)
 
@@ -93,6 +98,11 @@ class AppView(cui.MainView):
     def look_from(self, preset: cui.CameraPreset | None) -> None:
         """Fit the model from the chosen side."""
         self.geometry.camera = preset
+
+    def turn_up(self, axis: str | None) -> None:
+        """Fit the model with another axis up, also after the user moved the camera."""
+        self.geometry.up = "y" if axis == "y" else "z"
+        self.geometry.camera = self.side.value
 
     def show_face(self, pick: GeometryPick) -> None:
         """Color the face that the user clicked."""

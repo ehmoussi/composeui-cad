@@ -27,7 +27,7 @@ import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import FaceGroup, FacePick, ViewerInvalidError
-from tests.images import count_red
+from tests.images import count_red, find_top_dot
 from tests.mouse import move_mouse, rest_mouse
 
 if TYPE_CHECKING:
@@ -1328,22 +1328,6 @@ def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:
     assert directions[0] == pytest.approx(directions[1])
 
 
-def _find_top_dot(widget: QtCadWidget, color: str) -> QPoint | None:
-    """Return the center of the highest dot of an axis, from the pixels of the screen."""
-    image = widget.grab().toImage()
-    scale = image.devicePixelRatio()
-    size = round(120 * scale)
-    for y in range(size):
-        columns = [
-            x
-            for x in range(image.width() - size, image.width())
-            if image.pixelColor(x, y).name() == color
-        ]
-        if columns:
-            return QPoint(round(sum(columns) / len(columns) / scale), round(y / scale) + 5)
-    return None
-
-
 def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
@@ -1355,9 +1339,9 @@ def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
     moves: list[object] = []
     widget.camera_moved.connect(lambda: moves.append(widget.camera))
     blue = "#60a5fa"
-    assert _find_top_dot(widget, blue) is None
+    assert find_top_dot(widget, blue) is None
     widget.set_orientation_axes(is_shown=True)
-    dot = _find_top_dot(widget, blue)
+    dot = find_top_dot(widget, blue)
     assert dot is not None
 
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
@@ -1373,7 +1357,7 @@ def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() != fitted
 
     # Now y points up on the screen: from its end, z is up again.
-    dot = _find_top_dot(widget, "#4ade80")
+    dot = find_top_dot(widget, "#4ade80")
     assert dot is not None
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
     camera = widget.camera
@@ -1400,7 +1384,7 @@ def test_click_without_a_viewer_does_nothing(qtbot: QtBot) -> None:
         qtbot.wait_exposed(widget),
     ):
         widget.show()
-        assert _find_top_dot(widget, "#60a5fa") is None
+        assert find_top_dot(widget, "#60a5fa") is None
         qtbot.keyClick(widget, Qt.Key.Key_Return)
         move_mouse(widget, QPoint(400, 300))
         qtbot.waitUntil(lambda: not widget._rest_timer.isActive())  # noqa: SLF001  # It rested.
@@ -1409,7 +1393,7 @@ def test_click_without_a_viewer_does_nothing(qtbot: QtBot) -> None:
     assert picks == []
 
     widget.retry_initialization()
-    dot = _find_top_dot(widget, "#60a5fa")
+    dot = find_top_dot(widget, "#60a5fa")
     assert dot is not None
     viewer = widget._viewer  # noqa: SLF001  # No real event invalidates it alone.
     assert viewer is not None

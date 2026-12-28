@@ -264,6 +264,12 @@ for meshes, where both do the same. It does not show results, such as fields or 
   `CameraSide` to fit it from a side, or a `MeshCamera`. When the user moves the camera, the view
   stores a `MeshCamera` and emits `camera_changed`. A saved study contains it. A new model does not
   change it: call `fit_camera()` to show the whole model again, from the same side.
+- `up` is the axis of the model that points up: `"z"` by default, `"y"`, or `"x"`. Set it when a
+  model appears on its side: `read_step` does not give the axis. It applies when `camera` is `None`
+  or a preset, and when the user clicks an axis. It does not change the points of the model. A
+  `CameraSide` or a `MeshCamera` has its own direction up, and the view stores a `MeshCamera` when
+  the user moves the camera. To apply a new `up` then, set `camera` to `None` or to a preset. A
+  saved study does not contain `up`.
 - `orientation_axes` shows the x, y, and z axes. A click on an end of an axis looks from there.
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the

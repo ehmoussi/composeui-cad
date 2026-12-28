@@ -31,6 +31,7 @@ from typing_extensions import override
 
 from composeui_cad._orientation_axes import OrientationAxes
 from composeui_cad._qt_platform import select_egl
+from composeui_cad._up_axis import turn_up
 from composeui_cad._viewer import _egl_context_is_current
 from composeui_cad.viewer import (
     Camera,
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
 
     from composeui_cad import CadModel
+    from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
 
 
@@ -193,6 +195,7 @@ class QtCadWidget(QOpenGLWidget):
         self._other_opacity = 1.0
         self._axes = OrientationAxes(self)
         self._axes.hide()
+        self._up_axis: UpAxis = "z"
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def set_model(self, model: CadModel) -> None:
@@ -267,11 +270,14 @@ class QtCadWidget(QOpenGLWidget):
         if not self._is_moving and isinstance(self._view, _Side):
             self._place_camera(viewer)  # The faces shown can be others.
 
-    def set_orientation_axes(self, *, is_shown: bool) -> None:
+    def set_orientation_axes(self, *, is_shown: bool, up: UpAxis = "z") -> None:
         """Show the x, y, and z axes in the top right corner or not.
 
-        A click on the end of an axis looks at the model from that end.
+        A click on the end of an axis looks at the model from that end. ``up`` is the axis of the
+        model that points up: ``"x"``, ``"y"``, or ``"z"``. It then points up on the screen, unless
+        the user clicked one of its own ends. ``up`` does not move the camera before a click.
         """
+        self._up_axis = up
         self._axes.setVisible(is_shown)
         self.update()  # The paint gives the camera to the axes.
 
@@ -606,8 +612,11 @@ class QtCadWidget(QOpenGLWidget):
             position, focal_point, _view_up = viewer.camera()
             distance = math.dist(position, focal_point)
             x, y, z = (at + distance * part for at, part in zip(focal_point, direction))
-            # As the sides of ComposeUI's meshes: z is up, or y when the camera looks along z.
-            view_up = (0.0, 0.0, 1.0) if direction[2] == 0 else (0.0, 1.0, 0.0)
+            # As the sides of ComposeUI's meshes, turned for the axis up. With z up, z is up on the
+            # screen, or y when the camera looks along z.
+            view_up = turn_up((0.0, 0.0, 1.0), self._up_axis)
+            if any(part != 0 and other != 0 for part, other in zip(direction, view_up)):
+                view_up = turn_up((0.0, 1.0, 0.0), self._up_axis)
             viewer.set_camera(((x, y, z), focal_point, view_up))
             self._keep_camera(viewer)
         self.update()

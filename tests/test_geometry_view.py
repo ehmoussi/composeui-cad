@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from unittest.mock import patch
 
 import attrs
@@ -20,7 +20,7 @@ import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
-from tests.images import count_red
+from tests.images import count_red, find_top_dot
 from tests.mouse import rest_mouse
 
 if TYPE_CHECKING:
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 DATA = Path(__file__).parent / "data" / "step"
 SCREW_STEP_FILE = DATA / "screw.step"
 LINKRODS_STEP_FILE = DATA / "linkrods.step"
+ANTENNA_STEP_FILE = DATA / "antenna.step"
 # Import the tested package, not the editable one that a finder can add.
 FIND_PACKAGE = """
 import sys
@@ -215,6 +216,88 @@ def test_presets_look_from_their_sides(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() == images[1]
     view.camera = None
     assert widget.grabFramebuffer() == default
+
+
+@pytest.mark.parametrize(
+    ("up", "sides"),
+    [
+        # From the right, the front, and the top; from the front; from the top
+        ("x", [((1, 1, -1), (1, 0, 0)), ((0, 0, -1), (1, 0, 0)), ((1, 0, 0), (0, 0, 1))]),
+        ("y", [((1, 1, 1), (0, 1, 0)), ((0, 0, 1), (0, 1, 0)), ((0, 1, 0), (0, 0, -1))]),
+    ],
+)
+def test_presets_follow_the_axis_that_points_up(
+    qtbot: QtBot,
+    up: Literal["x", "y"],
+    sides: list[tuple[tuple[int, int, int], tuple[int, int, int]]],
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(ANTENNA_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+    presets = (None, cui.CameraPreset.FRONT, cui.CameraPreset.TOP)
+    for preset, (direction, view_up) in zip(presets, sides):
+        view.up = "z"
+        view.camera = preset
+        with_z_up = widget.grabFramebuffer()
+        view.up = up
+        turned = widget.grabFramebuffer()
+        assert turned != with_z_up
+        view.camera = cui.CameraSide(direction=direction, view_up=view_up)
+        assert widget.grabFramebuffer() == turned
+        view.up = "z"  # A side has its own direction up.
+        assert widget.grabFramebuffer() == turned
+
+    _drag(qtbot, widget)
+    moved = view.camera
+    assert isinstance(moved, cui.MeshCamera)
+    image = widget.grabFramebuffer()
+    view.up = up
+    assert view.camera == moved
+    assert widget.grabFramebuffer() == image
+    # The next preset and the next model follow the axis too.
+    view.camera = preset
+    assert widget.grabFramebuffer() == turned
+    view.cad_model = read_step(ANTENNA_STEP_FILE)
+    assert widget.grabFramebuffer() == turned
+
+
+@pytest.mark.parametrize("changes_later", [False, True])
+def test_click_on_an_axis_follows_the_axis_that_points_up(
+    qtbot: QtBot, changes_later: bool
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(ANTENNA_STEP_FILE)
+    green, blue = "#4ade80", "#60a5fa"
+    if changes_later:
+        _window, widget = _show(qtbot, main_view)
+        view.up = "x"
+        assert find_top_dot(widget, green) is None  # The axes stay hidden.
+        view.orientation_axes = True
+        view.up = "y"
+    else:
+        view.up = "y"
+        view.orientation_axes = True
+        _window, widget = _show(qtbot, main_view)
+    # The end of y is the highest. From there, -z points up, and from the end of -z, y does.
+    for color, direction, view_up in (
+        (green, (0, 1, 0), (0, 0, -1)),
+        (blue, (0, 0, -1), (0, 1, 0)),
+    ):
+        dot = find_top_dot(widget, color)
+        assert dot is not None
+        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+        assert isinstance(view.camera, cui.MeshCamera)
+        assert view.camera.side().direction == pytest.approx(direction)
+        assert view.camera.view_up == pytest.approx(view_up)
+
+
+def test_unknown_axis_up_is_rejected() -> None:
+    view = GeometryView()
+    with pytest.raises(ValueError, match="up"):
+        view.up = "-y"  # type: ignore[assignment]
+    assert view.up == "z"
 
 
 def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) -> None:
