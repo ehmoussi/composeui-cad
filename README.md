@@ -89,9 +89,31 @@ If Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
 error: correct the cause, then restart the application. On X11, the message says what to check. To
 see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
 
-This example uses the `QtCadWidget` widget. `examples/composeui_app.py` shows the same models in a
-ComposeUI application: run `uv run python -m examples.composeui_app`. The automated tests run the
-widget on X11 and on native Wayland, with software OpenGL only.
+This example uses the `QtCadWidget` widget. `examples/composeui_app.py` shows a list of models in a
+ComposeUI application:
+
+```bash
+uv run python -m examples.composeui_app
+```
+
+To add more models to this list, including assemblies, download ten
+[sample files from the STEP Tools site](https://www.steptools.com/docs/stpfiles/), about 10 MB in
+total. If the example is already open, restart it to see them:
+
+```bash
+make download-step-examples
+```
+
+The command checks the SHA-256 of each file and writes the missing files to `vendors/step-examples`,
+which Git ignores. If it reports a wrong SHA-256 for a file in this directory, delete the file and
+run the command again.
+
+The files are not part of this project, and some come from other organizations. The
+[terms of the STEP Tools site](https://www.steptools.com/copyright.html) allow informational,
+non-commercial use only, and each copy must include their copyright notice. These terms do not
+mention the sample files specifically.
+
+The automated tests run the widget on X11 and on native Wayland, with software OpenGL only.
 
 The editable extensions record the local OCCT library directory, so the example does not
 require `LD_LIBRARY_PATH`. If OCCT was installed before the runtime paths were configured,

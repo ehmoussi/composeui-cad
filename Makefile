@@ -38,6 +38,10 @@ build-occt: download-occt
 install-occt: build-occt
 	cmake --install build/occt-egl --config Release
 
+.PHONY: download-step-examples
+download-step-examples:
+	uv run python -m scripts.download_step_examples
+
 CPP_FILES = $(wildcard src/*.cpp src/*.h tests/*.c tests/*.cpp tests/*.h)
 
 .PHONY: format

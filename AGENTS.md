@@ -28,7 +28,8 @@ make check-python         # the same, for Python only
 make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
 uv run ruff check         # lint without modifying files
 uv run python -m examples.qt_window  # Qt example, on Wayland or X11
-uv run python -m examples.composeui_app  # the same models in a ComposeUI application
+uv run python -m examples.composeui_app  # a list of models in a ComposeUI application
+make download-step-examples  # add sample STEP files to that list, in vendors/step-examples
 ```
 
 `make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
@@ -93,12 +94,13 @@ src/occt_handle.h                    # creates an OCCT object that a handle owns
 src/egl_operation.h                  # runs a native operation and restores the EGL context
 src/segfault_guard.h                 # lets OCCT turn a crash into a failed shape
 examples/                            # Qt and ComposeUI examples
+scripts/download_step_examples.py    # downloads and verifies the sample STEP files
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
 CMakeLists.txt                       # builds and installs the _core and _viewer extensions
 .clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it
 pyproject.toml                       # package, build, lint and development configuration
-Makefile                             # development commands and OCCT download
+Makefile                             # development commands, downloads of OCCT and STEP examples
 .agents/skills/                      # focused workflows for coding agents
 .claude/skills                       # link to .agents/skills, where Claude Code reads them
 ```

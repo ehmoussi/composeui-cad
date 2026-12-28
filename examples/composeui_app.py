@@ -1,4 +1,7 @@
-"""Display a STEP file in a ComposeUI application, without freezing the window."""
+"""Display STEP files in a ComposeUI application, without freezing the window.
+
+`make download-step-examples` adds more files to the list, including assemblies.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,12 @@ import composeui as cui
 from composeui_cad import CadModel, read_step
 from composeui_cad.app import GeometryView
 
-STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
+ROOT = Path(__file__).resolve().parents[1]
+STEP_FILES = [
+    ROOT / "tests/data/step/screw.step",
+    ROOT / "tests/data/step/linkrods.step",
+    *sorted((ROOT / "vendors/step-examples").glob("*.stp")),
+]
 
 
 def load(_job: cui.Job[CadModel], path: Path) -> CadModel:
@@ -20,14 +28,16 @@ def load(_job: cui.Job[CadModel], path: Path) -> CadModel:
 
 @cui.define_view
 class AppView(cui.MainView):
-    """The buttons that load a file, the CAD model, and a status."""
+    """The list of the files, the CAD model, and a status."""
 
     app_title = "CAD viewer"
+    has_file_menu = False  # The application has nothing to save.
 
-    screw: cui.ButtonView = cui.child(cui.ButtonView, text="Screw")
-    linkrods: cui.ButtonView = cui.child(cui.ButtonView, text="Linkrods")
+    file: cui.ComboBoxView[str] = cui.child(
+        cui.ComboBoxView[str], values={path.stem: path.name for path in STEP_FILES}
+    )
     geometry: GeometryView = attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})
-    status: cui.LabelView = cui.child(cui.LabelView, text="Click a button to load a file")
+    status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
     def __attrs_post_init__(self) -> None:
         """Connect the views."""
@@ -35,20 +45,29 @@ class AppView(cui.MainView):
         self.loader = self.build_task(load)
         self.loader.finished.connect(self.show_model)
         self.loader.failed.connect(self.show_error)
-        self.screw.clicked.connect(lambda: self.loader.start_latest(STEP_FILES / "screw.step"))
-        self.linkrods.clicked.connect(
-            lambda: self.loader.start_latest(STEP_FILES / "linkrods.step")
-        )
+        self.file.value_changed.connect(self.load_file)
         self.geometry.selection_changed.connect(self.show_selection)
         self.geometry.failed.connect(self.show_message)
 
+    def load_file(self, name: str | None) -> None:
+        """Read the chosen file. A new choice drops the result of the current read."""
+        for path in STEP_FILES:
+            if path.name == name:
+                self.show_message(f"Loading {name}...")
+                self.loader.start_latest(path)
+
     def show_model(self, cad_model: CadModel) -> None:
         """Display the model that the task read."""
+        self.show_message("Right-click the model to select it")
+        if cad_model.missing_shapes:
+            missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
+            self.show_message(f"The model is incomplete. Missing shapes: {missing}")
         self.geometry.cad_model = cad_model
-        self.status.text = "Right-click the model to select it"
 
     def show_error(self, error: Exception) -> None:
-        """Show why the file cannot be read."""
+        """Show why the file cannot be read, and let the user choose it again."""
+        self.file.value = None
+        self.geometry.cad_model = None
         self.show_message(str(error))
 
     def show_message(self, message: str) -> None:
