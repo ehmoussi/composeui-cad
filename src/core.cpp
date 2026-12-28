@@ -1,16 +1,25 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 
 #include "model.h"
 #include "occt_handle.h"
+#include "part_reader.h"
 #include "segfault_guard.h"
 
+#include <cstdint>
+#include <iomanip>
+#include <ios>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <IFSelect_ReturnStatus.hxx>
 #include <Interface_Check.hxx>
@@ -45,7 +54,10 @@
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
+using composeui_cad::FileColor;
 using composeui_cad::MissingShapes;
+using composeui_cad::Part;
+using composeui_cad::PartReader;
 
 namespace
 {
@@ -257,7 +269,8 @@ CadModel read_step(const std::string &path)
   // The first reader initializes global data of OCCT without a lock.
   static std::mutex mutex;
   const std::scoped_lock lock(mutex);
-  STEPControl_Reader reader;
+  PartReader part_reader;
+  STEPControl_Reader &reader = part_reader.shapes();
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
   {
     const std::string message = "Failed to read the step file: " + path;
@@ -278,7 +291,29 @@ CadModel read_step(const std::string &path)
   MissingShapes missing_shapes = MissingShapeCounter(reader.WS()).count();
   // The viewer reuses these triangles. It would otherwise create them on the thread of the window.
   StdPrs_ToolTriangulatedShape::Tessellate(shape, make_handle<Prs3d_Drawer>());
-  return {shape, std::move(missing_shapes), count_undefined_references(reader)};
+  const int undefined_references = count_undefined_references(reader);
+  return {shape, part_reader.read(shape), std::move(missing_shapes), undefined_references};
+}
+
+template <typename T> nb::tuple to_tuple(const std::vector<T> &values)
+{
+  nb::list items;
+  for (const T &value : values)
+  {
+    items.append(value);
+  }
+  return nb::tuple(items);
+}
+
+std::string to_text(const FileColor &color)
+{
+  std::ostringstream text;
+  text << '#' << std::hex << std::setfill('0');
+  for (const std::uint8_t share : color)
+  {
+    text << std::setw(2) << static_cast<int>(share);
+  }
+  return text.str();
 }
 
 } // namespace
@@ -289,11 +324,74 @@ NB_MODULE(_core, m)
 {
   m.doc() = "Geometry of composeui-cad, without OpenGL";
 
+  nb::class_<Part>(m, "Part")
+      .def("__copy__", [](const nb::object &self) { return self; })
+      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
+      .def("__repr__",
+           [](const nb::object &self) {
+             return nb::str("Part(name={!r}, path={!r}, color={!r}, {} faces)")
+                 .format(self.attr("name"), self.attr("path"), self.attr("color"),
+                         nb::len(nb::object(self.attr("faces"))));
+           })
+      .def_prop_ro(
+          "name", [](const Part &part) { return part.name; }, R"pbdoc(
+      The name of the part in the file. Several parts can have the same name. A part without a name
+      takes the one of the assembly above it. ``None`` if none of them has a name.
+  )pbdoc")
+      .def_prop_ro(
+          "path", [](const Part &part) { return to_tuple(part.path); }, R"pbdoc(
+      The names of the assemblies that contain the part, from the whole model. It omits those without
+      a name, and the one whose name the part takes.
+  )pbdoc")
+      .def_prop_ro(
+          "faces", [](const Part &part) { return to_tuple(part.faces); }, R"pbdoc(
+      The numbers of its faces, from 0, as in ``FaceGroup`` and ``FacePick``.
+  )pbdoc")
+      .def_prop_ro(
+          "color",
+          [](const Part &part) {
+            return part.color ? std::optional(to_text(*part.color)) : std::nullopt;
+          },
+          R"pbdoc(
+      The color that the file gives to most of its faces, as ``#rrggbb``, or ``None``.
+  )pbdoc")
+      .def_prop_ro(
+          "face_colors",
+          [](const Part &part) {
+            std::map<int, std::optional<std::string>> colors;
+            for (const auto &[face, color] : part.face_colors)
+            {
+              colors[face] = color ? std::optional(to_text(*color)) : std::nullopt;
+            }
+            return colors;
+          },
+          R"pbdoc(
+      The color of each face that has another color than the part, by the number of the face, or
+      ``None`` for a face without a color in a part that has one.
+  )pbdoc");
+
   nb::class_<CadModel>(m, "CadModel")
       // Python cannot change a model, so a copy can be the same object. ComposeUI copies the
       // default values of a view.
       .def("__copy__", [](const nb::object &self) { return self; })
       .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
+      .def_prop_ro(
+          "parts",
+          [](const nb::handle &self) {
+            nb::list parts;
+            for (const Part &part : nb::cast<const CadModel &>(self).parts())
+            {
+              parts.append(nb::cast(part, nb::rv_policy::reference_internal, self));
+            }
+            return nb::tuple(parts);
+          },
+          R"pbdoc(
+      The parts of the model, in the order of the file. Each face belongs to one part.
+  )pbdoc")
+      .def("part_of_face", &CadModel::part_of_face, nb::arg("face"), R"pbdoc(
+      Give the number of the part that has a face: its index in ``parts``. Give ``None`` if the
+      model does not have the face.
+  )pbdoc")
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.

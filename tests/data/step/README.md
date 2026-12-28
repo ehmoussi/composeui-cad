@@ -9,6 +9,8 @@
 - `antenna.step` was written with OCCT for the tests: a box of 40 × 40 × 20 mm under the origin, and
   on it an antenna of 1 × 1 × 200 mm, along z. The antenna is modeled along x, and the assembly
   turns it.
+- `assembly.step` was written with OCCT for the tests: a green frame of 100 × 60 × 10 mm with a
+  yellow top, a pair of red bolts, and a part without a color, whose name has an accent.
 - `loose_edge.step` was written with OCCT for the tests: the same box, and an edge of no face, from
   the origin to 200 mm along z.
 - `flat_face.step` was written with OCCT for the tests: the same box, and a face without a surface,

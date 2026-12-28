@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Union
 
-from composeui_cad._core import CadModel
+from composeui_cad._core import CadModel, Part
 from composeui_cad._core import read_step as _read_step
 
 if TYPE_CHECKING:
@@ -34,6 +34,12 @@ def read_step(path: StrPath) -> CadModel:
     ``CadModel.undefined_references`` counts the references in the file to an entity that the file
     does not define. Such a file is damaged, even if no shape is missing.
 
+    ``CadModel.parts`` gives the parts of the file, with their names, colors, and faces. A part with
+    several solids gives one for each of them, and one for its faces outside the solids. If OCCT
+    cannot read the names or the colors, the parts stay without them. If it cannot read the parts,
+    one part without a name has all the faces. The function does not read the other files that an
+    assembly can name.
+
     Some damaged files make OCCT crash. On Linux, OCCT can turn an invalid memory access during the
     conversion into missing shapes. The memory that it used for them is not released. Other crashes
     still end the process.
@@ -41,4 +47,4 @@ def read_step(path: StrPath) -> CadModel:
     return _read_step(str(path))
 
 
-__all__ = ["CadModel", "read_step"]
+__all__ = ["CadModel", "Part", "read_step"]

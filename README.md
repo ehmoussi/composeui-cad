@@ -11,11 +11,11 @@ behind it.
 
 Today, the package loads STEP files, displays a model in a Qt widget or in a
 [ComposeUI](https://github.com/ehmoussi/composeui) view, tells which face the user clicks, and shows
-groups of faces in color.
+groups of faces in color. It gives the parts of the file, with their names and colors.
 
 These features are planned, and are not available yet:
 
-- **Exchange:** parts with their names and colors, and STEP export.
+- **Exchange:** STEP export.
 - **Display:** the ComposeUI view on the web.
 - **Interaction:** selection of parts and edges, and access to the mouse events and to temporary
   drawings, so that an application can build its own tools.
@@ -170,6 +170,32 @@ application.
 If it is not 0, the file is damaged, for example by a manual change. The model can still be
 complete, because the reference can belong to data that `read_step` does not use.
 
+### Parts, names, and colors
+
+`parts` gives the parts of the model, in the order of the file:
+
+```python
+for number, part in enumerate(cad_model.parts):
+    print(number, part.path, part.name, part.color, part.faces)
+# for example 3 ('as1-ug', 'LB_ASSEM', 'NBA3') nut None (29, 30, 31, 32, 33, 34, 35)
+```
+
+- `name` is the name in the file. Names are not unique: a file can give the same one to all its
+  parts. Use the number of the part to identify it. A part without a name takes the one of the
+  assembly above it, which is then not in `path`. `name` is `None` if none of them has a name.
+- `path` gives the names of the assemblies that contain the part, from the whole model. It omits an
+  assembly without a name.
+- `faces` gives the numbers of its faces. Each face belongs to one part, and
+  `cad_model.part_of_face(face)` gives the number of this part.
+- `color` is the color that the file gives to most of its faces, as `#rrggbb`, or `None`: many files
+  have no color. `face_colors` gives the color of each face that differs, or `None` for a face
+  without a color in a part that has one.
+
+A part with several solids gives one for each of them, and one for its faces outside the solids. A
+part without a face, such as a wire, is not in `parts`. If a damaged file loses its names or its
+colors, the shapes stay. `read_step` does not
+read the other files that an assembly can name.
+
 ### Keep the window responsive
 
 A large file can take several seconds. `read_step` releases Python's global lock (the GIL), so
@@ -214,6 +240,7 @@ OCCT crashes on some damaged files. On Linux, `read_step` lets OCCT turn an inva
 during the conversion into missing shapes. If nothing is left to display, it raises `ValueError`.
 This protection has limits:
 
+- A crash while OCCT reads the names or the colors loses only these.
 - The memory that OCCT used for the lost shapes is not released.
 - It does not cover a crash while OCCT parses the file, a crash in the viewer, or another type of
   crash. These still end the process.

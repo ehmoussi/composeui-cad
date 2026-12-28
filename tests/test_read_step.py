@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import gc
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -10,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from composeui_cad import CadModel, read_step
+from composeui_cad import CadModel, Part, read_step
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 STEP_FILE = STEP_FILES / "screw.step"
@@ -35,6 +38,8 @@ SECOND_SOLID = {
     "#9002 = CLOSED_SHELL('',(#709));"
 }
 
+SAME_SHELL = "CLOSED_SHELL('',(#14,#257,#558,#709,#803,#874,#944,#1052,#1151,#1232))"
+
 
 def _edited_screw(path: Path, changes: dict[str, str]) -> Path:
     """Write a copy of the screw file in which each text is replaced."""
@@ -43,6 +48,33 @@ def _edited_screw(path: Path, changes: dict[str, str]) -> Path:
         assert content.count(old) == 1
         content = content.replace(old, new)
     path.write_text(content)
+    return path
+
+
+def _color(path: Path, colors: dict[str, str], context: str) -> Path:
+    """Give a color, as ``red,green,blue`` from 0 to 1, to entities of a file, in this order."""
+    styles, items = [], []
+    for number, (entity, color) in enumerate(colors.items(), 1):
+        first = 9000 + 100 * number
+        items.append(f"#{first}")
+        styles.append(
+            f"#{first} = STYLED_ITEM('',(#{first + 1}),{entity});\n"
+            f"#{first + 1} = PRESENTATION_STYLE_ASSIGNMENT((#{first + 2}));\n"
+            f"#{first + 2} = SURFACE_STYLE_USAGE(.BOTH.,#{first + 3});\n"
+            f"#{first + 3} = SURFACE_SIDE_STYLE('',(#{first + 4}));\n"
+            f"#{first + 4} = SURFACE_STYLE_FILL_AREA(#{first + 5});\n"
+            f"#{first + 5} = FILL_AREA_STYLE('',(#{first + 6}));\n"
+            f"#{first + 6} = FILL_AREA_STYLE_COLOUR('',#{first + 7});\n"
+            f"#{first + 7} = COLOUR_RGB('',{color});\n"
+        )
+    styles.append(
+        "#9999 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION("
+        f"'',({','.join(items)}),{context});\n"
+    )
+    end = "ENDSEC;\nEND-ISO-10303-21;"
+    content = path.read_text(encoding="utf-8")
+    assert content.count(end) == 1
+    path.write_text(content.replace(end, "".join(styles) + end), encoding="utf-8")
     return path
 
 
@@ -60,6 +92,96 @@ def _run_child(script: str, *arguments: Path) -> subprocess.CompletedProcess[str
 def test_load_valid_step_file() -> None:
     model = read_step(STEP_FILE)
     assert isinstance(model, CadModel)
+
+
+def _describe(part: Part) -> dict[str, object]:
+    return {
+        "name": part.name,
+        "path": part.path,
+        "faces": part.faces,
+        "color": part.color,
+        "face_colors": part.face_colors,
+    }
+
+
+def test_parts_have_the_names_colors_and_faces_of_the_file() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    bolt = {"name": "bolt", "path": ("machine", "bolts"), "color": "#cc3333", "face_colors": {}}
+    assert [_describe(part) for part in model.parts] == [
+        {
+            "name": "frame",
+            "path": ("machine",),
+            "faces": (0, 1, 2, 3, 4, 5),
+            "color": "#33cc33",
+            "face_colors": {5: "#ffff00"},
+        },
+        {**bolt, "faces": (6, 7, 8, 9, 10, 11)},
+        {**bolt, "faces": (12, 13, 14, 15, 16, 17)},
+        {
+            "name": "pièce",
+            "path": ("machine",),
+            "faces": (18, 19, 20, 21, 22, 23),
+            "color": None,
+            "face_colors": {},
+        },
+    ]
+    assert [model.part_of_face(face) for face in (-1, 0, 6, 17, 23, 24)] == [None, 0, 1, 2, 3, None]
+    assert repr(model.parts[1]) == (
+        "Part(name='bolt', path=('machine', 'bolts'), color='#cc3333', 6 faces)"
+    )
+
+
+def test_part_stays_usable_without_its_model() -> None:
+    part = read_step(STEP_FILES / "assembly.step").parts[0]
+    gc.collect()
+    assert copy.deepcopy(part) is copy.copy(part) is part
+    assert part.name == "frame"
+
+
+def test_each_solid_of_a_part_is_a_part(tmp_path: Path) -> None:
+    second = {PART: SECOND_SOLID[PART].replace("CLOSED_SHELL('',(#709))", SAME_SHELL)}
+    parts = read_step(_edited_screw(tmp_path / "two_solids.step", second)).parts
+    assert [part.name for part in parts] == ["the product name"] * 2
+    assert [part.faces for part in parts] == [tuple(range(10)), tuple(range(10, 20))]
+
+
+def test_part_has_the_color_of_most_of_its_faces(tmp_path: Path) -> None:
+    red, blue = "1.,0.,0.", "0.,0.,1."
+    faces = {"#14": blue, **dict.fromkeys(("#257", "#558", "#709", "#803", "#874"), red)}
+    path = _color(_edited_screw(tmp_path / "faces.step", {}), faces, "#1236")
+    (part,) = read_step(path).parts
+    assert part.color == "#ff0000"
+    # The four last faces have no color in the file.
+    assert part.face_colors == {0: "#0000ff", 6: None, 7: None, 8: None, 9: None}
+
+
+def test_color_of_a_face_replaces_the_one_of_its_solid(tmp_path: Path) -> None:
+    second = {PART: SECOND_SOLID[PART].replace("CLOSED_SHELL('',(#709))", SAME_SHELL)}
+    path = _edited_screw(tmp_path / "solids.step", second)
+    _color(path, {"#257": "1.,1.,0.", "#12": "0.,1.,0.", "#9001": "0.,0.,1."}, "#1236")
+    first, last = read_step(path).parts
+    assert first.color == "#00ff00"
+    assert last.color == "#0000ff"
+    assert "#ffff00" in [*first.face_colors.values(), *last.face_colors.values()]
+
+
+def test_each_use_of_a_part_has_the_color_of_its_face(tmp_path: Path) -> None:
+    path = tmp_path / "bolts.step"
+    path.write_bytes((STEP_FILES / "assembly.step").read_bytes())
+    left, right = read_step(_color(path, {"#740": "0.,0.,1."}, "#747")).parts[1:3]
+    ((face, color),) = left.face_colors.items()
+    assert color == "#0000ff"
+    assert right.face_colors == {face + 6: "#0000ff"}
+
+
+# The program that wrote the file did not name the use of the part.
+@pytest.mark.parametrize("use", ["Next assembly relationship", " ", "7"])
+def test_use_without_a_real_name_has_the_name_of_its_assembly(tmp_path: Path, use: str) -> None:
+    content = (STEP_FILES / "assembly.step").read_text(encoding="utf-8")
+    assert content.count("'bolts'") == 1
+    path = tmp_path / "use.step"
+    path.write_text(content.replace("'bolts'", f"'{use}'"), encoding="utf-8")
+    assert read_step(path).parts[1].path == ("machine", "pair")
 
 
 def test_missing_step_file_raises(tmp_path: Path) -> None:
@@ -189,7 +311,9 @@ def test_model_without_face_is_accepted(tmp_path: Path, geometry: str) -> None:
             "#9003 = CARTESIAN_POINT('',(1.,0.,0.));"
         },
     )
-    assert read_step(path).missing_shapes == {}
+    model = read_step(path)
+    assert model.missing_shapes == {}
+    assert model.parts == ()
 
 
 def test_file_whose_only_solid_is_lost_raises(tmp_path: Path) -> None:
@@ -268,6 +392,31 @@ assert read_step(sys.argv[2]).missing_shapes == {"solid": 1}
         _edited_screw(tmp_path / "two_solids.step", SECOND_SOLID),
         _edited_screw(tmp_path / "one_crash.step", {**SECOND_SOLID, **CRASH}),
     )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The crash handler is checked on Linux only")
+def test_damaged_color_keeps_the_names_and_the_shapes(tmp_path: Path) -> None:
+    # Without this style, OCCT dereferences a null pointer.
+    content, count = re.subn(
+        r"(FILL_AREA_STYLE\(''),\(#\d+\)",
+        r"\1,(#99999)",
+        (STEP_FILES / "assembly.step").read_text(encoding="utf-8"),
+    )
+    assert count > 0
+    path = tmp_path / "color.step"
+    path.write_text(content, encoding="utf-8")
+    script = """
+import sys
+from composeui_cad import read_step
+
+for _ in range(2):
+    parts = read_step(sys.argv[1]).parts
+    assert [part.name for part in parts[:3]] == ["frame", "bolt", "bolt"], parts
+    assert [part.color for part in parts] == [None] * 4
+    assert [len(part.faces) for part in parts] == [6, 6, 6, 6]
+"""
+    result = _run_child(script, path)
     assert result.returncode == 0, result.stderr
 
 

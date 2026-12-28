@@ -19,6 +19,9 @@ target_link_libraries(_core PRIVATE
     # step
     TKXSBase
     TKDESTEP
+    # parts, names, and colors
+    TKLCAF
+    TKXCAF
     # triangles
     TKV3d
 )
