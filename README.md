@@ -97,9 +97,11 @@ ComposeUI application:
 uv run python -m examples.composeui_app
 ```
 
-To add more models to this list, including assemblies, download ten
-[sample files from the STEP Tools site](https://www.steptools.com/docs/stpfiles/), about 10 MB in
-total. If the example is already open, restart it to see them:
+To add more models to this list, download ten
+[sample files from the STEP Tools site](https://www.steptools.com/docs/stpfiles/), some of them
+assemblies, and eleven
+[files with colors from NIST](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0).
+The download is about 24 MB. If the example is already open, restart it to see them:
 
 ```bash
 make download-step-examples
@@ -109,7 +111,9 @@ The command checks the SHA-256 of each file and writes the missing files to `ven
 which Git ignores. If it reports a wrong SHA-256 for a file in this directory, delete the file and
 run the command again.
 
-The files are not part of this project, and some come from other organizations. The
+The files are not part of this project. NIST allows the use of its files without restrictions. Their
+use here does not imply that NIST endorses this project. Some files of the STEP Tools site come from
+other organizations. The
 [terms of the STEP Tools site](https://www.steptools.com/copyright.html) allow informational,
 non-commercial use only, and each copy must include their copyright notice. These terms do not
 mention the sample files specifically.
