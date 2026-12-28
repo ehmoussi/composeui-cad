@@ -10,14 +10,14 @@ geometry. The application does not need to use Open CASCADE Technology (OCCT), t
 behind it.
 
 Today, the package loads STEP files, displays a model in a Qt widget or in a
-[ComposeUI](https://github.com/ehmoussi/composeui) view, and selects the whole model.
+[ComposeUI](https://github.com/ehmoussi/composeui) view, and tells which face the user clicks.
 
 These features are planned, and are not available yet:
 
 - **Exchange:** parts with their names and colors, and STEP export.
 - **Display:** the ComposeUI view on the web.
-- **Interaction:** selection of parts, faces, and edges, and access to the mouse events and to
-  temporary drawings, so that an application can build its own tools.
+- **Interaction:** selection of parts and edges, and access to the mouse events and to temporary
+  drawings, so that an application can build its own tools.
 - **Queries:** measurements, such as distances, areas, and volumes.
 - **Transformations:** operations on existing parts, such as move, fuse, cut, and partition.
 
@@ -246,8 +246,10 @@ class AppView(cui.MainView):
 cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 ```
 
-The user rotates the model with the left button, moves it with the middle button, zooms with the
-wheel, and selects it with the right button.
+The user rotates the model with the left button, moves it with the middle button, and zooms with the
+wheel. A left click without a move clicks a face. `GeometryView` has the names of `MeshView`, the
+ComposeUI view for meshes, where both do the same. It does not show results, such as fields or
+deformations: use a `MeshView` for them.
 
 - `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
   it.
@@ -261,11 +263,16 @@ wheel, and selects it with the right button.
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the
   size of the view. If this fails, the reason is in the Python log.
-- `is_selected` tells whether the user selected the model, and `selection_changed` emits each
-  change. A change of `cad_model`, also to `None`, clears `is_selected` without this signal.
+- `clicked` emits a `GeometryPick`: the number of the `face`, and the `point` in
+  millimeters: `read_step` converts the lengths of the file. The face numbers start at 0. They can
+  change with the file or with the version of `composeui-cad`. Enter clicks at the center of the
+  view.
+- `hover_texts` changes the text shown where the mouse rests. By default, it gives the face number
+  and the point. `{"face": "Face {number}"}` keeps one line, and an empty dictionary shows nothing.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
-  Without an EGL context, each try fails: correct the cause, then restart the application.
+  When a new model fails, the view becomes empty. Without an EGL context, each try fails: correct
+  the cause, then restart the application.
 - `height` is the height in pixels, 400 by default. To fill the column instead, declare the field
   with `attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})`. `height` then has
   no effect.
@@ -298,11 +305,11 @@ the viewer's owning native context to be current.
 `QtCadWidget.clear_model()` removes the model. If the removal fails, the viewer becomes invalid, and
 a retry recreates it without a model.
 
-`QtCadWidget` exposes `viewer_error` and clears selection when the viewer becomes invalid. It
-retains the last committed model, the camera, and the colors. Call `retry_initialization()` or
-`retry_rendering()` to recreate the viewer from that model on the next paint. After a normal paint
-error, `retry_rendering()` draws again without recreating the valid viewer. Recovery does not roll
-back the failed native operation.
+`QtCadWidget` exposes `viewer_error` when the viewer becomes invalid. It retains the last committed
+model, the camera, and the colors. Call `retry_initialization()` or `retry_rendering()`
+to recreate the viewer from that model on the next paint. After a normal paint error,
+`retry_rendering()` draws again without recreating the valid viewer. Recovery does not roll back the
+failed native operation.
 
 Deleting the widget, directly or through its parent, also attempts to release its viewer
 before the native context is destroyed. This cleanup does not require a live Python widget wrapper.

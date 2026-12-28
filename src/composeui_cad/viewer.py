@@ -9,7 +9,14 @@ from typing import NamedTuple
 
 from composeui_cad._viewer import EglContextRestoreError, Viewer, ViewerInvalidError
 
-__all__ = ["Camera", "EglContextRestoreError", "Vector", "Viewer", "ViewerInvalidError"]
+__all__ = [
+    "Camera",
+    "EglContextRestoreError",
+    "FacePick",
+    "Vector",
+    "Viewer",
+    "ViewerInvalidError",
+]
 
 #: A point or a direction: x, y, and z
 Vector = tuple[float, float, float]
@@ -21,3 +28,13 @@ class Camera(NamedTuple):
     position: Vector
     focal_point: Vector
     view_up: Vector
+
+
+class FacePick(NamedTuple):
+    """A place of a model that the user points at."""
+
+    #: The number of the face, from 0. The same file gives the same numbers with one version of
+    #: ``composeui-cad``.
+    face: int
+    #: The point of the model there, in millimeters: ``read_step`` converts the file's lengths
+    point: Vector

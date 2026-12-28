@@ -85,13 +85,16 @@ from composeui_cad.viewer import ViewerInvalidError
 
 app = QApplication([])
 
-def select_model(widget, model):
+def pick_model(widget):
+    picks = []
+    widget.clicked.connect(picks.append)
     for x in range(80, 800, 80):
         for y in range(60, 600, 60):
-            QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-            if widget.selected_model is model:
-                return
-    raise AssertionError("model is not selectable")
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
+                widget.clicked.disconnect(picks.append)
+                return picks[0]
+    raise AssertionError("no click found the model")
 
 def rendered_image(widget):
     image = widget.grabFramebuffer()
@@ -103,12 +106,10 @@ widget.resize(800, 600)
 original = read_step(sys.argv[2])
 replacement = read_step(sys.argv[3])
 widget.set_model(original)
-changes = []
-widget.selection_changed.connect(changes.append)
 widget.show()
 assert QTest.qWaitForWindowExposed(widget, 5000)
 app.processEvents()
-select_model(widget, original)
+first_pick = pick_model(widget)
 before = rendered_image(widget)
 native = widget._viewer
 assert native.is_valid
@@ -138,18 +139,11 @@ else:
     raise AssertionError("Expected candidate display to fail")
 if stage == "display":
     assert native.is_valid
-    assert widget.selected_model is original
-    assert changes == [original]
     assert rendered_image(widget) == before, "rendering changed after failed preparation"
-    QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(1, 1))
-    assert widget.selected_model is None
-    select_model(widget, original)
-    assert changes == [original, None, original]
+    assert pick_model(widget) == first_pick
 else:
     assert not native.is_valid
     assert widget.viewer_error is not None
-    assert widget.selected_model is None
-    assert changes == [original, None]
     for operation in (
         lambda: native.display(replacement),
         native.clear,
@@ -158,7 +152,7 @@ else:
         lambda: native.zoom(2),
         lambda: native.pan(1, 1),
         native.fit_all,
-        lambda: native.select_at(1, 1),
+        lambda: native.pick(1, 1),
         native.camera,
         lambda: native.fit((0, 0, 1), (0, 1, 0)),
         lambda: native.set_camera(((0, 0, 1), (0, 0, 0), (0, 1, 0))),
@@ -179,14 +173,10 @@ else:
     app.processEvents()
     assert widget.viewer_error is None
     assert widget._viewer is not native
-    select_model(widget, original)
-    assert changes == [original, None, original]
+    assert pick_model(widget) == first_pick
     assert rendered_image(widget) == before, "recovery did not restore the committed model"
 widget.set_model(replacement)
-assert widget.selected_model is None
-assert changes == [original, None, original, None]
-select_model(widget, replacement)
-assert changes == [original, None, original, None, replacement]
+assert pick_model(widget) != first_pick
 assert rendered_image(widget) != before, "replacement was not rendered after retry"
 widget.close()
 assert not widget._pending_viewers

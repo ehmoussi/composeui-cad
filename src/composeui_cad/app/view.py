@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 
 import attrs
 from composeui import (
@@ -21,14 +21,55 @@ from composeui.core.signal import SignalNoArgs
 
 from composeui_cad import CadModel
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+HOVER_TEXTS: Mapping[str, str] = {"face": "Face: {number}", "point": "Point: {x}, {y}, {z}"}
+
+
+@attrs.frozen
+class GeometryPick:
+    """What of a model the user clicked, which ``GeometryView.clicked`` emits."""
+
+    #: the number of the face, from 0. The same file gives the same numbers with one version of
+    #: ``composeui-cad``
+    face: int
+    #: the point of the model there: x, y, and z, in millimeters. ``read_step`` converts
+    #: the lengths of the file
+    point: tuple[float, float, float]
+
+
+def write_hover_text(texts: Mapping[str, str], pick: GeometryPick) -> str:
+    """Return the text of the place where the mouse rests."""
+    x, y, z = (f"{coordinate:.6g}" for coordinate in pick.point)
+    values: dict[str, dict[str, object]] = {
+        "face": {"number": pick.face},
+        "point": {"x": x, "y": y, "z": z},
+    }
+    return "\n".join(texts[name].format(**values[name]) for name in HOVER_TEXTS if name in texts)
+
+
+def _check_hover_texts(
+    _view: GeometryView, _attribute: attrs.Attribute[dict[str, str]], texts: Mapping[str, str]
+) -> None:
+    unknown = texts.keys() - HOVER_TEXTS.keys()
+    if unknown:
+        msg = f"A geometry view has no text {sorted(unknown)} at the mouse"
+        raise ValueError(msg)
+    try:
+        write_hover_text(texts, GeometryPick(0, (0.0, 0.0, 0.0)))
+    except (ValueError, LookupError, AttributeError) as error:
+        msg = f"Cannot write a text at the mouse: see {dict(HOVER_TEXTS)}"
+        raise ValueError(msg) from error
+
 
 @define_view(renderer_key="composeui_cad.geometry")
 class GeometryView(EnlargeMixin, View):
     """An interactive 3D view of a CAD model.
 
     Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
-    left button, moves it with the middle button, zooms with the wheel, and selects the whole model
-    with the right button. A saved study does not contain the model.
+    left button, moves it with the middle button, and zooms with the wheel. ``clicked`` emits the
+    face that the user clicks. A saved study contains the camera, not the model.
 
     The viewer needs an EGL context from Qt, so the view works on Linux only, on Wayland and on
     X11. ``failed`` tells when the view cannot show the model.
@@ -41,11 +82,6 @@ class GeometryView(EnlargeMixin, View):
     description: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the model shown; ``None`` leaves the view empty
     cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
-    #: whether the user selected the model; a new model is not selected. Read it only: a value set
-    #: by code does not change the view
-    is_selected: bool = attrs.field(
-        default=False, metadata={OMIT: True}, on_setattr=attrs.setters.NO_OP
-    )
     #: ``None`` fits the model, from +x, -y, and +z; a preset or a ``CameraSide`` fits it from its
     #: side; a ``MeshCamera`` stays where it is, also for a new model
     camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(default=None)
@@ -65,13 +101,22 @@ class GeometryView(EnlargeMixin, View):
     orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the text of the button that saves the view's image
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
+    #: the text that shows where the mouse rests, by line: "face", with ``{number}``, and "point",
+    #: with ``{x}``, ``{y}``, and ``{z}``. A line left out does not show, and an empty dict shows
+    #: nothing. Another line or placeholder raises a ``ValueError``
+    hover_texts: dict[str, str] = attrs.field(
+        factory=lambda: dict(HOVER_TEXTS),
+        validator=_check_hover_texts,
+        metadata={UI_TEXT: True},
+    )
     #: the height in pixels, unless the view fills its column
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; ``camera`` already holds the new one
     camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
-    #: the model on the screen became selected or not; not emitted when code changes ``cad_model``
-    selection_changed: Signal[bool] = attrs.Factory(Signal[bool])
-    #: the view cannot show the model; it emits the reason. A new ``cad_model`` tries again.
+    #: the user clicked a face without a drag, or pressed Enter, which picks at the center
+    clicked: Signal[GeometryPick] = attrs.Factory(Signal[GeometryPick])
+    #: the view cannot show the model; it emits the reason. The view is then empty. A new
+    #: ``cad_model`` tries again.
     #: It does not emit for a model that is already replaced
     failed: Signal[str] = attrs.Factory(Signal[str])
 

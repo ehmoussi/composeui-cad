@@ -12,14 +12,18 @@ from qtpy.QtWidgets import QFileDialog
 from typing_extensions import override
 
 from composeui_cad._qt_platform import select_egl
+from composeui_cad.app.view import GeometryPick, write_hover_text
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
     from composeui_cad import CadModel
     from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
     from composeui_cad.qtcadwidget import QtCadWidget
+    from composeui_cad.viewer import FacePick
 
 _LOGGER = logging.getLogger(__name__)
 _MINIMUM_FILLED_HEIGHT = 200
@@ -52,6 +56,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
                 "description": self._refresh_description,
                 "orientation_axes": self._refresh_orientation_axes,
                 "save_image_text": self._refresh_save_image_text,
+                "hover_texts": self._refresh_hover_texts,
                 "height": self._refresh_height,
             }
         )
@@ -64,7 +69,8 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
             widget = self._rendered_object = QGeometry()
             self._connect(widget.save_image_button.clicked, self._save_image)
             self._connect(widget.camera_moved, self._keep_camera)
-            self._connect(widget.selection_changed, self._change_selection)
+            self._connect(widget.clicked, self._click)
+            self._connect(widget.hovered, self._hover)
             self._connect(widget.initialization_failed, self._report_failure)
             self._connect(widget.rendering_failed, self._report_failure)
             self.refresh()
@@ -96,7 +102,6 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
     @override
     def refresh_attribute(self, attr_name: str, value: object) -> None:
         widget = self._rendered_object
-        was_selected = widget is not None and widget.canvas.selected_model is not None
         super().refresh_attribute(attr_name, value)
         # Qt can initialize and paint the widget at once when it shows or grows. ComposeUI blocks
         # the widget's signals here, and the widget reports an error only once.
@@ -104,9 +109,6 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         error = _get_error(widget.canvas)
         if error is not None and error != self._reported_error:
             self._report_failure(error)
-        if was_selected and widget.canvas.selected_model is None and self._view.is_selected:
-            self._view.is_selected = False
-            self.call_on_main_thread(lambda: self._view.selection_changed.emit(False))  # noqa: FBT003  # The signal's value.
 
     @staticmethod
     def _refresh_camera(
@@ -212,12 +214,22 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         if message is not None:
             self._report_failure(message)
         self._reported_error = _get_error(widget.canvas)
-        view.is_selected = False
 
-    # Not `model`: ComposeUI does not pass a widget's argument to a parameter of this name.
-    def _change_selection(self, selected: CadModel | None) -> None:
-        self._view.is_selected = selected is not None
-        self._view.selection_changed.emit(self._view.is_selected)
+    def _click(self, pick: FacePick) -> None:
+        self._view.clicked.emit(GeometryPick(pick.face, pick.point))
+
+    def _hover(self, pick: FacePick | None) -> None:
+        if pick is not None:  # else the widget hides the text
+            assert self._rendered_object is not None
+            self._refresh_hover_texts(self._view, self._rendered_object, self._view.hover_texts)
+
+    @staticmethod
+    def _refresh_hover_texts(
+        _view: GeometryView, widget: QGeometry, value: Mapping[str, str]
+    ) -> None:
+        pick = widget.canvas.hovered_pick
+        if pick is not None:
+            widget.show_hover_text(write_hover_text(value, GeometryPick(pick.face, pick.point)))
 
     def _report_failure(self, message: str) -> None:
         _LOGGER.warning("The view cannot show the CAD model: %s", message)

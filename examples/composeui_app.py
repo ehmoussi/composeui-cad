@@ -11,7 +11,7 @@ import attrs
 import composeui as cui
 
 from composeui_cad import CadModel, read_step
-from composeui_cad.app import GeometryView
+from composeui_cad.app import GeometryPick, GeometryView
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP_FILES = [
@@ -59,7 +59,7 @@ class AppView(cui.MainView):
         self.loader.failed.connect(self.show_error)
         self.file.value_changed.connect(self.load_file)
         self.side.value_changed.connect(self.look_from)
-        self.geometry.selection_changed.connect(self.show_selection)
+        self.geometry.clicked.connect(self.show_face)
         self.geometry.failed.connect(self.show_message)
 
     def load_file(self, name: str | None) -> None:
@@ -71,7 +71,7 @@ class AppView(cui.MainView):
 
     def show_model(self, cad_model: CadModel) -> None:
         """Display the model that the task read."""
-        self.show_message("Right-click the model to select it")
+        self.show_message("Click a face to get its number")
         if cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
@@ -93,9 +93,9 @@ class AppView(cui.MainView):
         """Fit the model from the chosen side."""
         self.geometry.camera = preset
 
-    def show_selection(self, is_selected: bool) -> None:
-        """Say whether the user selected the model."""
-        self.status.text = "Selected" if is_selected else "Not selected"
+    def show_face(self, pick: GeometryPick) -> None:
+        """Give the number of the face that the user clicked."""
+        self.show_message(f"Face {pick.face}")
 
 
 if __name__ == "__main__":

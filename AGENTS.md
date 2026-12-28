@@ -1,7 +1,7 @@
 # AGENTS.md
 
-`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and
-display STEP files and select a whole object. `GeometryView` shows a model in a ComposeUI
+`composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display
+STEP files, and give the face that the user clicks. `GeometryView` shows a model in a ComposeUI
 application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with

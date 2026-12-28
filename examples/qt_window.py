@@ -1,4 +1,4 @@
-"""Display STEP files. Press Space to switch the model and F to fit it in the view."""
+"""Display STEP files. Press Space to switch the model, F to fit it, and click a face."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ fit_shortcut = QShortcut(QKeySequence("F"), widget)
 fit_shortcut.activated.connect(widget.fit_all)
 widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
-widget.selection_changed.connect(lambda selected_model: print("Selected model:", selected_model))  # noqa: T201
+widget.clicked.connect(lambda pick: print("Clicked face", pick.face, "at", pick.point))  # noqa: T201
 widget.show()
 
 print("Qt platform:", app.platformName())  # noqa: T201

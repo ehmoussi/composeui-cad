@@ -18,6 +18,7 @@ from qtpy.QtGui import (
     QOpenGLContext,
     QPalette,
     QSurfaceFormat,
+    QVector3D,
     QWheelEvent,
 )
 from typing_extensions import override
@@ -25,27 +26,37 @@ from typing_extensions import override
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
-from composeui_cad.viewer import ViewerInvalidError
+from composeui_cad.viewer import FacePick, ViewerInvalidError
 from tests.images import count_red
+from tests.mouse import move_mouse, rest_mouse
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pytestqt.qtbot import QtBot
     from qtpy.QtGui import QImage
 
     from composeui_cad import CadModel
+    from composeui_cad.viewer import Vector
 
 
 SCREW_STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
 LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
 
 
-def _select_model(qtbot: QtBot, widget: QtCadWidget, model: CadModel) -> QPoint:
-    for x in range(80, 800, 80):
-        for y in range(60, 600, 60):
-            qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-            if widget.selected_model is model:
-                return QPoint(x, y)
-    pytest.fail("Model was not selectable")
+def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
+    """Click the widget until the click finds a face, and return the place."""
+    picks: list[FacePick] = []
+    widget.clicked.connect(picks.append)
+    try:
+        for x in range(40, widget.width(), 60):
+            for y in range(30, widget.height(), 45):
+                qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+                if picks:
+                    return QPoint(x, y)
+    finally:
+        widget.clicked.disconnect(picks.append)
+    pytest.fail("No click found the model")
 
 
 @pytest.mark.skipif(
@@ -142,7 +153,7 @@ sys.meta_path[:] = [
     if type(finder).__module__ != "_editable_skbc_composeui_cad"
 ]
 imported = sys.argv[2]
-# An empty value must not disable the selection.
+# An empty value must not prevent the use of EGL.
 os.environ["QT_XCB_GL_INTEGRATION"] = ""
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtTest import QTest
@@ -185,26 +196,18 @@ window.close()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_model_can_be_selected_after_close_and_reopen(qtbot: QtBot) -> None:
-    model = read_step(SCREW_STEP_FILE)
-
+def test_model_can_be_clicked_after_close_and_reopen(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(model)
-
-    selections: list[CadModel | None] = []
-    widget.selection_changed.connect(selections.append)
-
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    places = []
     for _ in range(2):
         with qtbot.wait_exposed(widget):
             widget.show()
-        assert not widget.grabFramebuffer().isNull()
-
-        _select_model(qtbot, widget, model)
+        places.append(_click_model(qtbot, widget))
         widget.close()
-
-    assert selections == [model, None, model, None]
+    assert places[0] == places[1]
 
 
 def _drawn_model(widget: QtCadWidget) -> tuple[QImage, QRect]:
@@ -242,7 +245,7 @@ def test_model_read_on_a_thread_is_displayed(qtbot: QtBot) -> None:
         loader.start()
     assert loader.wait(10_000)
     assert loaded.args is not None
-    _select_model(qtbot, widget, loaded.args[0])
+    _click_model(qtbot, widget)
 
 
 def test_incomplete_model_is_displayed(qtbot: QtBot, tmp_path: Path) -> None:
@@ -343,7 +346,6 @@ def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
         False,  # noqa: FBT003  # Qt requires this positional argument.
     )
     QCoreApplication.sendEvent(widget, wheel)
-    _select_model(qtbot, widget, model)
     zoomed = widget.grabFramebuffer()
     assert zoomed != fitted
 
@@ -351,8 +353,8 @@ def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
     with qtbot.wait_exposed(widget):
         widget.show()
 
-    assert widget.selected_model is model
     assert widget.grabFramebuffer() == zoomed
+    _click_model(qtbot, widget)
 
 
 def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
@@ -374,71 +376,140 @@ def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() == before
 
 
-def test_selection_reports_changes_only(qtbot: QtBot) -> None:
-    model = read_step(SCREW_STEP_FILE)
+def _project(widget: QtCadWidget, point: Vector) -> tuple[float, float]:
+    """Return where the camera shows a point, with 30 degrees from the bottom to the top."""
+    camera = widget.camera
+    assert camera is not None
+    position, focal_point, view_up = (QVector3D(*vector) for vector in camera)
+    forward = (focal_point - position).normalized()
+    right = QVector3D.crossProduct(forward, view_up).normalized()
+    up = QVector3D.crossProduct(right, forward)
+    gap = QVector3D(*point) - position
+    scale = widget.height() / 2 / math.tan(math.radians(15)) / QVector3D.dotProduct(gap, forward)
+    return (
+        widget.width() / 2 + scale * QVector3D.dotProduct(gap, right),
+        widget.height() / 2 - scale * QVector3D.dotProduct(gap, up),
+    )
+
+
+def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(model)
-    selections: list[CadModel | None] = []
-    widget.selection_changed.connect(selections.append)
-
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
-    assert not widget.grabFramebuffer().isNull()
-    point = _select_model(qtbot, widget, model)
-    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=point)
-    assert selections == [model]
-    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(1, 1))
-    assert widget.selected_model is None
-    assert selections == [model, None]
+    widget.set_side((1, -1, 1), (0, 0, 1))
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(300, 300), QPoint(340, 320))
+    picks: list[FacePick] = []
+    widget.clicked.connect(picks.append)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(400, 300))
+    assert picks == []
+
+    faces = set()
+    for x in range(40, 800, 60):
+        for y in range(30, 600, 45):
+            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
+                pick = picks.pop()
+                assert picks == []
+                # The edge of a triangle can take the click a few pixels away.
+                assert _project(widget, pick.point) == pytest.approx((x, y), abs=4)
+                faces.add(pick.face)
+    count = SCREW_STEP_FILE.read_text().count("ADVANCED_FACE(")
+    assert len(faces) > 1
+    assert faces <= set(range(count))
+
+    qtbot.keyClick(widget, Qt.Key.Key_Return)
+    qtbot.keyClick(widget, Qt.Key.Key_Space)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
+    assert len(picks) == 2  # noqa: PLR2004  # Enter picks at the center, as the click does.
+    assert picks[0] == picks[1]
+    assert widget.focusPolicy() & Qt.FocusPolicy.TabFocus  # Else Enter never comes.
 
 
-def test_replacing_selected_model_updates_selection(qtbot: QtBot) -> None:
-    first = read_step(SCREW_STEP_FILE)
-    replacement = read_step(LINKRODS_STEP_FILE)
-    widget = QtCadWidget()
-    qtbot.add_widget(widget)
-    widget.resize(800, 600)
-    widget.set_model(first)
-    selections: list[CadModel | None] = []
-    widget.selection_changed.connect(selections.append)
-
-    with qtbot.wait_exposed(widget):
-        widget.show()
-    assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, first)
-    widget.set_model(replacement)
-    assert selections == [first, None]
-    assert widget.selected_model is None
-
-    assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, replacement)
-    assert selections == [first, None, replacement]
-
-
-def test_clearing_selected_model_updates_selection_and_screen(qtbot: QtBot) -> None:
-    model = read_step(SCREW_STEP_FILE)
+def test_click_finds_the_faces_of_the_model_on_the_screen(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
     with qtbot.wait_exposed(widget):
         widget.show()
     empty = widget.grabFramebuffer()
-    widget.set_model(model)
-    assert widget.grabFramebuffer() != empty
-    _select_model(qtbot, widget, model)
-    selections: list[CadModel | None] = []
-    widget.selection_changed.connect(selections.append)
+    picks: list[FacePick] = []
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    place = _click_model(qtbot, widget)
+    widget.set_model(read_step(LINKRODS_STEP_FILE))
+    _click_model(qtbot, widget)
 
-    qtbot.wait(100)  # Let the paints that the selection asked for end.
-    with qtbot.waitSignal(widget.frameSwapped):  # The removal asks for a paint.
+    widget.clicked.connect(picks.append)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    assert len(picks) == 2  # noqa: PLR2004
+    assert picks[0].face == picks[1].face
+
+    with patch.object(widget, "update", wraps=widget.update) as update:
         widget.clear_model()
-    assert selections == [None]
-    assert widget.selected_model is None
+    update.assert_called()  # The next line draws in any case.
     assert widget.grabFramebuffer() == empty
-    widget.clear_model()
-    assert selections == [None]
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    assert len(picks) == 2  # noqa: PLR2004
+
+
+def _invalidate(widget: QtCadWidget) -> None:
+    viewer = widget._viewer  # noqa: SLF001  # No real event invalidates it alone.
+    assert viewer is not None
+    viewer.invalidate()
+    widget.grabFramebuffer()
+
+
+_CHANGES_UNDER_THE_MOUSE: dict[str, Callable[[QtCadWidget], object]] = {
+    "move": lambda widget: move_mouse(widget, QPoint(1, 1)),
+    "leave": lambda widget: QCoreApplication.sendEvent(widget, QEvent(QEvent.Type.Leave)),
+    "wheel": lambda widget: _send_wheel(widget, 120),
+    "press": lambda widget: _send_mouse(
+        widget, QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, QPoint(400, 300)
+    ),
+    "model": lambda widget: widget.set_model(read_step(LINKRODS_STEP_FILE)),
+    "clear": lambda widget: widget.clear_model(),
+    "side": lambda widget: widget.set_side((0, 0, 1), (0, 1, 0)),
+    "fit": lambda widget: widget.fit_all(),
+    "resize": lambda widget: widget.resize(640, 480),
+    "hide": lambda widget: widget.hide(),
+    "disable": lambda widget: widget.setEnabled(False),
+    "invalid": _invalidate,
+    "close": lambda widget: widget.close(),
+}
+
+
+@pytest.mark.parametrize("change", _CHANGES_UNDER_THE_MOUSE)
+def test_rest_of_the_mouse_gives_the_face_until_a_change(qtbot: QtBot, change: str) -> None:
+    widget = QtCadWidget()
+    qtbot.add_widget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    place = _click_model(qtbot, widget)
+    clicks: list[FacePick] = []
+    hovers: list[FacePick | None] = []
+    widget.clicked.connect(clicks.append)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    move_mouse(widget, QPoint(1, 1))
+    move_mouse(widget, place)
+    assert widget.hovered_pick is None  # Only a rest gives the face.
+    widget.hovered.connect(hovers.append)
+    rest_mouse(qtbot, widget, place)
+    assert hovers[-1:] == clicks
+    hovers.clear()
+
+    move_mouse(widget, place + QPoint(1, 1))  # the tremble of a hand
+    assert hovers == []
+    _CHANGES_UNDER_THE_MOUSE[change](widget)
+    qtbot.waitUntil(lambda: hovers != [])
+    assert hovers == [None]
 
 
 def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None:
@@ -479,11 +550,10 @@ def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None
     for event in (press, move, wheel):
         QCoreApplication.sendEvent(widget, event)
 
-    assert widget.selected_model is None
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, model)
+    _click_model(qtbot, widget)
 
 
 def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> None:
@@ -504,12 +574,7 @@ def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> 
     assert image.width() == round(widget.width() * widget.devicePixelRatioF())
     assert image.height() == round(widget.height() * widget.devicePixelRatioF())
 
-    for x in range(64, 640, 64):
-        for y in range(48, 480, 48):
-            qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-            if widget.selected_model is model:
-                return
-    pytest.fail("Model was not selectable after resize")
+    _click_model(qtbot, widget)
 
 
 def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
@@ -529,6 +594,8 @@ def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
     background = image.pixel(0, 0)
     scale = widget.devicePixelRatioF()
     picked = {True: 0, False: 0}
+    picks: list[FacePick] = []
+    widget.clicked.connect(picks.append)
     for x in range(20, 400, 20):
         for y in range(20, 600, 20):
             drawn = {
@@ -538,9 +605,10 @@ def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
             }
             if len(drawn) == 2:  # noqa: PLR2004  # The point is too close to the model's edge.
                 continue
-            qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
+            picks.clear()
+            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
             expected = drawn.pop()
-            assert (widget.selected_model is model) is expected, (x, y)
+            assert bool(picks) is expected, (x, y)
             picked[expected] += 1
     assert picked[True]
     assert picked[False]
@@ -758,8 +826,7 @@ def test_move_ends_when_its_button_is_up(qtbot: QtBot) -> None:
     _send_mouse(widget, QEvent.Type.MouseButtonPress, left, QPoint(400, 300))
     _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(460, 300))
     moved = widget.grabFramebuffer()
-    # A dialog took the release.
-    _send_mouse(widget, QEvent.Type.MouseMove, Qt.MouseButton.NoButton, QPoint(600, 400))
+    move_mouse(widget, QPoint(600, 400))  # A dialog took the release.
     assert widget.grabFramebuffer() == moved
     assert moves == [widget.camera]
 
@@ -972,20 +1039,27 @@ def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
     assert widget.camera == camera
 
 
-def test_axes_without_a_viewer_do_nothing(qtbot: QtBot) -> None:
+def test_click_without_a_viewer_does_nothing(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
     widget.resize(800, 600)
     widget.set_model(read_step(SCREW_STEP_FILE))
     widget.set_orientation_axes(is_shown=True)
-    moves: list[object] = []
-    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+    picks: list[object] = []
+    widget.clicked.connect(picks.append)
+    widget.camera_moved.connect(lambda: picks.append(None))
     with (
         patch("composeui_cad.qtcadwidget.Viewer", side_effect=RuntimeError("no viewer")),
         qtbot.wait_exposed(widget),
     ):
         widget.show()
         assert _find_top_dot(widget, "#60a5fa") is None
+        qtbot.keyClick(widget, Qt.Key.Key_Return)
+        move_mouse(widget, QPoint(400, 300))
+        qtbot.waitUntil(lambda: not widget._rest_timer.isActive())  # noqa: SLF001  # It rested.
+    assert widget.hovered_pick is None
+    assert widget.initialization_error == "no viewer"
+    assert picks == []
 
     widget.retry_initialization()
     dot = _find_top_dot(widget, "#60a5fa")
@@ -996,7 +1070,8 @@ def test_axes_without_a_viewer_do_nothing(qtbot: QtBot) -> None:
     widget.grabFramebuffer()
     assert widget.viewer_error is not None
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
-    assert moves == []
+    qtbot.keyClick(widget, Qt.Key.Key_Return)
+    assert picks == []
 
 
 def test_image_is_larger_and_light_and_keeps_the_screen(qtbot: QtBot) -> None:
@@ -1261,7 +1336,6 @@ else:
     assert widget._viewer is None
     assert not widget._pending_viewers
     assert widget._model is None
-    assert widget.selected_model is None
 assert not native.is_valid, "destroyed widget left its native viewer valid"
 # Invalidation alone is insufficient: close without a context succeeds only after release.
 native.close()
@@ -1365,10 +1439,8 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
     widget.set_model(original)
     with qtbot.wait_exposed(widget):
         widget.show()
-    assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, original)
-    selections: list[CadModel | None] = []
-    widget.selection_changed.connect(selections.append)
+    before = widget.grabFramebuffer()
+    assert not before.isNull()
     native = widget._viewer  # noqa: SLF001
     assert native is not None
 
@@ -1388,14 +1460,10 @@ def test_context_restoration_failure_is_reported(qtbot: QtBot) -> None:
             widget.set_model(read_step(LINKRODS_STEP_FILE))
         assert widget.viewer_error is not None
         assert not native.is_valid
-        assert widget.selected_model is None
-        assert selections == [None]
     finally:
         other.doneCurrent()
     widget.retry_initialization()
-    assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, original)
-    assert selections == [None, original]
+    assert widget.grabFramebuffer() == before  # The original model is back.
 
 
 def test_failed_acquisition_reports_failure_to_restore_previous_context(qtbot: QtBot) -> None:
@@ -1635,7 +1703,7 @@ def test_initialization_failure_reports_once_and_can_retry(
     widget.retry_initialization()
     assert widget.initialization_error is None
     assert not widget.grabFramebuffer().isNull()
-    _select_model(qtbot, widget, model)
+    _click_model(qtbot, widget)
 
 
 def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
@@ -1666,7 +1734,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
         widget.set_model(replacement)
 
     assert QOpenGLContext.currentContext() != widget.context()
-    _select_model(qtbot, widget, original)
+    _click_model(qtbot, widget)
 
 
 def test_render_failure_is_reported_once_and_can_retry(qtbot: QtBot) -> None:
@@ -1791,20 +1859,22 @@ widget = QtCadWidget(first)
 widget.resize(800, 600)
 model = read_step(sys.argv[2])
 widget.set_model(model)
-selections = []
-widget.selection_changed.connect(selections.append)
+picks = []
+widget.clicked.connect(picks.append)
+
+def find_model():
+    for x in range(80, 800, 80):
+        for y in range(60, 600, 60):
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
+                return picks.pop()
+    raise AssertionError("no click found the model")
+
 first.show()
 widget.show()
 assert QTest.qWaitForWindowExposed(first, 5000), "first window was not exposed"
 assert not widget.grabFramebuffer().isNull()
-for x in range(80, 800, 80):
-    for y in range(60, 600, 60):
-        QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-        if widget.selected_model is model:
-            break
-    if widget.selected_model is model:
-        break
-assert widget.selected_model is model, "model was not selectable before reparenting"
+before = find_model()
 destroyed = []
 widget.context().aboutToBeDestroyed.connect(lambda: destroyed.append(True))
 second.show()
@@ -1813,18 +1883,8 @@ widget.setParent(second)
 widget.show()
 app.processEvents()
 assert destroyed, "the original context was not destroyed"
-assert widget.selected_model is None, "selection was not cleared when the context was destroyed"
-assert selections == [model, None], "context destruction did not report the selection change"
 assert not widget.grabFramebuffer().isNull()
-for x in range(80, 800, 80):
-    for y in range(60, 600, 60):
-        QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-        if widget.selected_model is model:
-            break
-    if widget.selected_model is model:
-        break
-assert widget.selected_model is model, "model was not selectable after reparenting"
-assert selections == [model, None, model]
+assert find_model() == before, "the model changed after reparenting"
 widget.close()
 first.close()
 second.close()
@@ -1849,12 +1909,10 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
-    _select_model(qtbot, widget, model)
+    _click_model(qtbot, widget)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
-    selections: list[CadModel | None] = []
     errors: list[str] = []
-    widget.selection_changed.connect(selections.append)
     widget.rendering_failed.connect(errors.append)
     widget.doneCurrent()
     with pytest.raises(RuntimeError, match="owning EGL context"):
@@ -1863,8 +1921,6 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
         widget.close()
         assert not native.is_valid
         assert widget.viewer_error is not None
-        assert widget.selected_model is None
-        assert selections == [None]
         assert len(errors) == 1
         with pytest.raises(ViewerInvalidError):
             widget.set_model(read_step(LINKRODS_STEP_FILE))
@@ -1877,7 +1933,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
         with qtbot.wait_exposed(widget):
             widget.show()
         assert not widget.grabFramebuffer().isNull()
-        _select_model(qtbot, widget, model)
+        _click_model(qtbot, widget)
     else:
         widget.close()
         widget.close()
@@ -1895,7 +1951,7 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
-    _select_model(qtbot, widget, model)
+    _click_model(qtbot, widget)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
     native.invalidate()
@@ -1904,9 +1960,8 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     if callback == "paint":
         widget.grabFramebuffer()
     else:
-        qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(100, 100))
+        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
     assert widget.viewer_error is not None
-    assert widget.selected_model is None
     assert len(errors) == 1
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
     widget.mouseMoveEvent(
@@ -1946,7 +2001,7 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     widget.retry_initialization()
     assert not widget.grabFramebuffer().isNull()
     assert widget._viewer is not native  # noqa: SLF001
-    _select_model(qtbot, widget, model)
+    _click_model(qtbot, widget)
 
 
 def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbot: QtBot) -> None:
@@ -2046,14 +2101,18 @@ app.processEvents()
 assert widget.viewer_error is None
 assert widget.initialization_error is None
 assert not widget.grabFramebuffer().isNull()
-for x in range(80, 800, 80):
-    for y in range(60, 600, 60):
-        QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-        if widget.selected_model is model:
-            break
-    if widget.selected_model is model:
-        break
-assert widget.selected_model is model, "the committed model was lost during context recreation"
+picks = []
+widget.clicked.connect(picks.append)
+
+def find_model():
+    for x in range(80, 800, 80):
+        for y in range(60, 600, 60):
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
+                return picks.pop()
+    raise AssertionError("no click found the model")
+
+find_model()  # The committed model is still there.
 widget.close()
 first.close()
 second.close()
@@ -2091,7 +2150,7 @@ sys.meta_path[:] = [
 import pytest
 sys.exit(pytest.main([
     sys.argv[2], "--no-cov", "-s", "-q",
-    "-k", "test_model_can_be_selected_after_close_and_reopen",
+    "-k", "test_model_can_be_clicked_after_close_and_reopen",
 ]))
 """
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)

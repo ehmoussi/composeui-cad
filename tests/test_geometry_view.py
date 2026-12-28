@@ -14,13 +14,14 @@ import composeui as cui
 import pytest
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QColor, QImage, QMouseEvent
-from qtpy.QtWidgets import QFileDialog, QToolButton, QWidget
+from qtpy.QtWidgets import QFileDialog, QLabel, QToolButton, QWidget
 
 import composeui_cad
 from composeui_cad import read_step
-from composeui_cad.app import GeometryView
+from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
 from tests.images import count_red
+from tests.mouse import rest_mouse
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -91,13 +92,24 @@ def _show(qtbot: QtBot, main_view: cui.MainView) -> tuple[QWidget, QtCadWidget]:
     return window, widget
 
 
-def _click_model(qtbot: QtBot, view: GeometryView, widget: QtCadWidget) -> None:
+def _click_model(qtbot: QtBot, view: GeometryView, widget: QtCadWidget) -> QPoint:
+    """Click the view until the click finds a face, and return the place."""
+    picks: list[GeometryPick] = []
+    view.clicked.connect(picks.append)
     for x in range(20, widget.width(), 25):
         for y in range(20, widget.height(), 25):
-            qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-            if view.is_selected:
-                return
-    pytest.fail("Model was not selectable")
+            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
+                return QPoint(x, y)
+    pytest.fail("No click found the model")
+
+
+def _hover_text(window: QWidget) -> str | None:
+    """Return the visible text on the CAD widget."""
+    widget = window.findChild(QtCadWidget)
+    assert isinstance(widget, QtCadWidget)
+    labels = [label.text() for label in widget.findChildren(QLabel) if label.isVisible()]
+    return labels[0] if labels else None
 
 
 def test_view_follows_its_model(qtbot: QtBot) -> None:
@@ -205,26 +217,65 @@ def test_presets_look_from_their_sides(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() == default
 
 
-@pytest.mark.parametrize("has_next_model", [True, False])
-def test_view_reports_the_selection_of_the_user_only(qtbot: QtBot, has_next_model: bool) -> None:
+def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) -> None:
     main_view = _MainView()
     view = main_view.geometry
-    selections: list[bool] = []
-    view.selection_changed.connect(selections.append)
-    _window, widget = _show(qtbot, main_view)
     view.cad_model = read_step(SCREW_STEP_FILE)
-    widget.grabFramebuffer()
+    window, widget = _show(qtbot, main_view)
+    place = _click_model(qtbot, view, widget)
+    picks: list[GeometryPick] = []
+    view.clicked.connect(picks.append)
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    pick = picks[0]
+    assert _hover_text(window) is None
 
-    _click_model(qtbot, view, widget)
-    assert selections == [True]
-    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(1, 1))
-    assert not view.is_selected
-    assert selections == [True, False]
+    rest_mouse(qtbot, widget, place)
+    x, y, z = (f"{value:.6g}" for value in pick.point)
+    assert _hover_text(window) == f"Face: {pick.face}\nPoint: {x}, {y}, {z}"
+    label = next(label for label in widget.findChildren(QLabel) if label.isVisible())
+    assert widget.rect().contains(label.geometry())
+    assert not label.geometry().contains(place)
 
-    _click_model(qtbot, view, widget)
-    view.cad_model = read_step(LINKRODS_STEP_FILE) if has_next_model else None
-    assert not view.is_selected
-    assert selections == [True, False, True]
+    # Code changes the model while ComposeUI blocks the signals of the widget.
+    view.cad_model = None
+    assert _hover_text(window) is None
+
+    view.hover_texts = {"face": "Side {number}"}
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    rest_mouse(qtbot, widget, place)
+    assert _hover_text(window) == f"Side {pick.face}"
+    view.hover_texts = {}
+    assert _hover_text(window) is None
+    assert len(picks) == 1
+
+
+def test_text_at_the_mouse_stays_inside_the_view(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    window, widget = _show(qtbot, main_view)
+    view.hover_texts = {"face": "A long text " * 4 + "{number}"}
+    # Close to the model, which then fills the view
+    corner = QPoint(widget.width() - 5, widget.height() - 5)
+    _drag(qtbot, widget)
+    camera = view.camera
+    assert isinstance(camera, cui.MeshCamera)
+    x, y, z = (at + (eye - at) / 50 for eye, at in zip(camera.position, camera.focal_point))
+    view.camera = attrs.evolve(camera, position=(x, y, z))
+    rest_mouse(qtbot, widget, corner)
+    assert _hover_text(window) is not None
+    label = next(label for label in widget.findChildren(QLabel) if label.isVisible())
+    assert widget.rect().contains(label.geometry())
+    assert not label.geometry().contains(corner)
+
+
+@pytest.mark.parametrize(
+    "texts", [{"faces": "{number}"}, {"face": "{x}"}, {"point": "{x"}, {"point": "{x.a}"}]
+)
+def test_wrong_hover_text_is_rejected(texts: dict[str, str]) -> None:
+    view = GeometryView()
+    with pytest.raises(ValueError, match="text"):
+        view.hover_texts = texts
 
 
 @pytest.mark.parametrize("is_growing", [True, False])
@@ -234,14 +285,11 @@ def test_view_reports_a_viewer_lost_in_a_paint(
     main_view = _MainView()
     view = main_view.geometry
     messages: list[str] = []
-    selections: list[bool] = []
     view.failed.connect(messages.append)
     _window, widget = _show(qtbot, main_view)
     view.cad_model = read_step(SCREW_STEP_FILE)
     height = view.height
     shown = widget.grabFramebuffer()
-    _click_model(qtbot, view, widget)
-    view.selection_changed.connect(selections.append)
 
     assert widget._viewer is not None  # noqa: SLF001  # No real event invalidates it alone.
     widget._viewer.invalidate()  # noqa: SLF001
@@ -250,8 +298,7 @@ def test_view_reports_a_viewer_lost_in_a_paint(
         view.height += 50
     else:
         widget.update()
-    qtbot.waitUntil(lambda: len(messages) == 1 and selections == [False])
-    assert not view.is_selected
+    qtbot.waitUntil(lambda: len(messages) == 1)
     assert messages[0] in caplog.text
 
     view.height = height

@@ -1,6 +1,8 @@
 #include <nanobind/nanobind.h>
-#include <nanobind/stl/array.h> // IWYU pragma: keep
-#include <nanobind/stl/tuple.h> // IWYU pragma: keep
+#include <nanobind/stl/array.h>    // IWYU pragma: keep
+#include <nanobind/stl/optional.h> // IWYU pragma: keep
+#include <nanobind/stl/pair.h>     // IWYU pragma: keep
+#include <nanobind/stl/tuple.h>    // IWYU pragma: keep
 
 #include "egl_operation.h"
 #include "model.h"
@@ -10,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -32,16 +35,23 @@
 #include <AIS_DisplayMode.hxx>
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
+#include <Aspect_TypeOfDeflection.hxx>
 #include <Aspect_TypeOfLine.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_NameOfMaterial.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Quantity_Color.hxx>
 #include <Quantity_NameOfColor.hxx>
 #include <Quantity_TypeOfColor.hxx>
+#include <StdSelect_BRepOwner.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <gp_Dir.hxx>
@@ -241,6 +251,9 @@ gp_Vec to_vec(const Vector &vector)
   return std::make_from_tuple<gp_Vec>(vector);
 }
 
+// The faces of a model by their numbers, from 1
+using FaceMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+
 struct Style
 {
   Color color = {0.23, 0.43, 0.65};
@@ -349,6 +362,7 @@ public:
         _viewer->AddLight(make_handle<V3d_AmbientLight>());
         _viewer->SetLightOn();
         _context = make_handle<AIS_InteractiveContext>(_viewer);
+        _context->SetAutoActivateSelection(false);
       });
     }
     catch (...)
@@ -434,9 +448,14 @@ public:
     run_operation(
         [&] {
           Handle(AIS_Shape) candidate = make_handle<AIS_Shape>(model.shape());
+          FaceMap faces;
+          TopExp::MapShapes(model.shape(), TopAbs_FACE, faces);
           // `read_step` created the triangles. OCCT would check them again, and try again to create
           // those that it could not.
           candidate->Attributes()->SetAutoTriangulation(false);
+          // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for
+          // a relative one, before the first pick.
+          candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
           apply_style(candidate, _style);
           try
           {
@@ -466,6 +485,8 @@ public:
               _context->Remove(_shape, false);
             }
             _shape = std::move(candidate);
+            _faces = std::move(faces);
+            _is_pickable = false;
             _view->FitAll(FIT_MARGIN);
           }
           catch (...)
@@ -485,6 +506,7 @@ public:
       {
         _context->Remove(_shape, false);
         _shape.Nullify();
+        _faces.Clear();
       }
     });
   }
@@ -581,12 +603,36 @@ public:
     });
   }
 
-  bool select_at(int x, int y)
+  // The number of the face under a pixel, from 0, and the point of the model there.
+  std::optional<std::pair<int, Vector>> pick(int x, int y)
   {
-    return run_operation([&] {
-      _context->MoveTo(x, y, _view, false);
-      _context->SelectDetected();
-      return _context->NbSelected() > 0;
+    return run_operation([&]() -> std::optional<std::pair<int, Vector>> {
+      if (!_shape)
+      {
+        return std::nullopt;
+      }
+      if (!_is_pickable)
+      {
+        // Only for a user who points at the model: it takes time and memory for a large one.
+        _context->SelectionManager()->Load(_shape); // `Display` leaves it to a selection mode.
+        _context->Activate(_shape, AIS_Shape::SelectionMode(TopAbs_FACE));
+        _is_pickable = true;
+      }
+      const auto &selector = _context->MainSelector();
+      selector->Pick(x, y, _view);
+      if (selector->NbPicked() == 0)
+      {
+        return std::nullopt;
+      }
+      const Handle(StdSelect_BRepOwner) owner =
+          Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
+      const int face = owner.IsNull() ? 0 : _faces.FindIndex(owner->Shape());
+      if (face == 0)
+      {
+        return std::nullopt;
+      }
+      const gp_Pnt point = selector->PickedPoint(1);
+      return std::pair{face - 1, Vector{point.X(), point.Y(), point.Z()}};
     });
   }
 
@@ -691,6 +737,9 @@ private:
 
   bool _valid = true;
   Style _style;
+  // The faces of the shape by their numbers, from 1
+  FaceMap _faces;
+  bool _is_pickable = false;
   [[nodiscard]] bool has_owner_context() const
   {
     return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;
@@ -746,7 +795,7 @@ NB_MODULE(_viewer, m)
       .def("fit", &Viewer::fit)
       .def("set_camera", &Viewer::set_camera)
       .def("camera", &Viewer::camera)
-      .def("select_at", &Viewer::select_at)
+      .def("pick", &Viewer::pick)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 

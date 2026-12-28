@@ -26,8 +26,8 @@ def run():
     widget = QtCadWidget()
     widget.resize(800, 600)
     widget.set_model(model)
-    changes = []
-    widget.selection_changed.connect(changes.append)
+    picks = []
+    widget.clicked.connect(picks.append)
     widget.show()
     assert QTest.qWaitForWindowExposed(widget, 5000)
 
@@ -40,12 +40,12 @@ def run():
 
     for x in range(80, 800, 80):
         for y in range(60, 600, 60):
-            QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(x, y))
-            if changes:
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            if picks:
                 break
-        if changes:
+        if picks:
             break
-    assert changes == [model], "The original model was not selected"
+    assert len(picks) == 1, "No click found the original model"
 
     destroyed = []
     widget.destroyed.connect(lambda: destroyed.append(True))
