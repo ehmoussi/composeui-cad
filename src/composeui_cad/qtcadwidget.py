@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import math
 import os
 import weakref
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, NamedTuple
 
 from qtpy.compat import isalive
-from qtpy.QtCore import QEvent, Qt, Signal
+from qtpy.QtCore import QEvent, QPointF, Qt, Signal
 from qtpy.QtGui import (
     QCloseEvent,
     QColor,
+    QHideEvent,
     QMouseEvent,
     QOpenGLContext,
     QPaintEvent,
@@ -24,7 +26,7 @@ from typing_extensions import override
 
 from composeui_cad._qt_platform import select_egl
 from composeui_cad._viewer import _egl_context_is_current
-from composeui_cad.viewer import EglContextRestoreError, Viewer, ViewerInvalidError
+from composeui_cad.viewer import Camera, EglContextRestoreError, Viewer, ViewerInvalidError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
 
     from composeui_cad import CadModel
+    from composeui_cad.viewer import Vector
 
 
 GL_FRAMEBUFFER = 0x8D40
@@ -39,6 +42,13 @@ GL_FRAMEBUFFER = 0x8D40
 _MODEL_COLORS = {False: "#3a6ea5", True: "#5b8fd0"}
 # The lightness of a color past which a background is light
 _LIGHT = 128
+# The sine of the angle below which two directions are parallel
+_PARALLEL = 1e-6
+# The buttons that move the camera
+_MOVES = (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton)
+# How far the pointer goes before a press is a move of the camera, in pixels, as for a mesh of
+# ComposeUI
+_DRAG_DISTANCE = 3
 
 select_egl()
 
@@ -63,6 +73,36 @@ class _Edges(NamedTuple):
     color: str = "#404040"
 
 
+class _Press(NamedTuple):
+    button: Qt.MouseButton
+    position: QPointF
+
+
+class _Side(NamedTuple):
+    """A side from which the camera fits the model, at each size of the widget."""
+
+    direction: Vector  # from the model to the camera
+    view_up: Vector
+
+
+# From +x, -y, and +z
+_DEFAULT_SIDE = _Side((1.0, -1.0, 1.0), (0.0, 0.0, 1.0))
+
+
+def _get_side(camera: Camera) -> _Side:
+    x, y, z = (eye - center for eye, center in zip(camera.position, camera.focal_point))
+    return _Side((x, y, z), camera.view_up)
+
+
+def _check_directions(sight: Vector, view_up: Vector) -> None:
+    (a, b, c), (x, y, z) = sight, view_up
+    across = math.hypot(b * z - c * y, c * x - a * z, a * y - b * x)
+    # Also false for a number that is not finite
+    if not across > _PARALLEL * math.hypot(a, b, c) * math.hypot(x, y, z):
+        msg = "The camera needs a direction to look along, and another one across it for up"
+        raise ValueError(msg)
+
+
 def _rgb(color: QColor | str) -> tuple[float, float, float]:
     color = QColor(color)
     return color.redF(), color.greenF(), color.blueF()
@@ -81,13 +121,17 @@ class QtCadWidget(QOpenGLWidget):
     The same error is not emitted again when Qt recreates the context.
     Call ``retry_initialization()`` to retry on the next paint.
     ``rendering_failed`` reports the first error of a paint, an input event, or a change of the
-    colors. ``rendering_error`` retains it, and the widget stops drawing until
+    colors or the camera. ``rendering_error`` retains it, and the widget stops drawing until
     ``retry_rendering()``.
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
+
+    ``camera_moved`` tells that the user moved the camera: at the end of a drag, and at each wheel
+    step.
     """
 
     selection_changed = Signal(object)
+    camera_moved = Signal()
     initialization_failed = Signal(str)
     rendering_failed = Signal(str)
 
@@ -111,17 +155,30 @@ class QtCadWidget(QOpenGLWidget):
         self.initialization_error: str | None = None
         self.rendering_error: str | None = None
         self.viewer_size: tuple[int, int] | None = None
-        self._pan_position: tuple[int, int] | None = None
+        # The camera that a new viewer takes. During a move, the camera from before it
+        self._view: Camera | _Side = _DEFAULT_SIDE
+        self._press: _Press | None = None
+        self._last_position: QPointF | None = None
+        self._is_moving = False
+        self.setMouseTracking(True)
         self._edges = _Edges()
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def set_model(self, model: CadModel) -> None:
+        """Display a model, and fit it from the side that the camera looks from.
+
+        Raise ``ViewerInvalidError`` if the viewer is or becomes invalid, or another
+        ``RuntimeError``. After an error, a retry displays the previous model.
+        """
         if self.viewer_error is not None:
             raise ViewerInvalidError(self.viewer_error)
+        self._cancel_move()  # It turns around the previous model.
         if self._viewer is not None:
             with self._current_context():
                 self._viewer.display(model)
         self._model = model
+        if isinstance(self._view, Camera):
+            self._view = _get_side(self._view)  # The viewer fits a new model.
         if self.selected_model is not None:
             self.selected_model = None
             self.selection_changed.emit(None)
@@ -134,6 +191,7 @@ class QtCadWidget(QOpenGLWidget):
         ``ViewerInvalidError``. A viewer that is already invalid stays invalid, without an error. In
         both cases, a retry recreates the viewer without a model.
         """
+        self._cancel_move()
         if self._viewer is not None and self.viewer_error is None:
             try:
                 with self._current_context():
@@ -163,10 +221,46 @@ class QtCadWidget(QOpenGLWidget):
         self._change_viewer(self._apply_colors)
 
     def fit_all(self) -> None:
+        """Show the whole model from the side that the camera looks from.
+
+        The widget fits the model again when its size changes, until the user moves the camera.
+        Raise a ``RuntimeError``, such as ``ViewerInvalidError``, if the viewer fails.
+        """
+        if isinstance(self._view, Camera):
+            self._view = _get_side(self._view)
         if self._viewer is not None and self.viewer_error is None:
             with self._current_context():
-                self._viewer.fit_all()
+                self._place_camera(self._viewer)
             self.update()
+
+    def set_side(self, direction: Vector, view_up: Vector) -> None:
+        """Show the whole model from a side, also when the size of the widget changes.
+
+        ``direction`` goes from the model to the camera, and ``view_up`` points up on the screen.
+        Raise a ``ValueError`` if they are parallel or zero. A failure emits ``rendering_failed``.
+        A move that the user has not ended wins: ``camera_moved`` tells when it ends.
+        """
+        self._set_view(_Side(direction, view_up))
+
+    @property
+    def camera(self) -> Camera | None:
+        """The camera, or ``None`` while the widget fits the model."""
+        return self._view if isinstance(self._view, Camera) else None
+
+    def set_camera(self, position: Vector, focal_point: Vector, view_up: Vector) -> None:
+        """Look at the model with a camera, which stays when the size of the widget changes.
+
+        Positions are in millimeters. Raise a ``ValueError`` if the camera looks along ``view_up``
+        or has no direction. A failure emits ``rendering_failed``.
+        A move that the user has not ended wins: ``camera_moved`` tells when it ends.
+        """
+        self._set_view(Camera(position, focal_point, view_up))
+
+    def _set_view(self, view: Camera | _Side) -> None:
+        _check_directions(*(_get_side(view) if isinstance(view, Camera) else view))
+        self._view = view
+        if not self._is_moving:
+            self._change_viewer(self._place_camera)
 
     def retry_initialization(self) -> None:
         """Retry viewer initialization on the next paint."""
@@ -206,7 +300,7 @@ class QtCadWidget(QOpenGLWidget):
                     widget._model = None  # noqa: SLF001
                     widget.selected_model = None
                     widget.viewer_size = None
-                    widget._pan_position = None  # noqa: SLF001
+                    widget._forget_press()  # noqa: SLF001
             if widget is not None:
                 widget._context_cleanup = None  # noqa: SLF001
 
@@ -244,6 +338,8 @@ class QtCadWidget(QOpenGLWidget):
             if self.viewer_size != (width, height):
                 viewer.resize(width, height)
                 self.viewer_size = (width, height)
+                if not isinstance(self._view, Camera) and not self._is_moving:
+                    self._place_camera(viewer)
             functions = self.context().extraFunctions()
             functions.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
             functions.glViewport(0, 0, width, height)
@@ -259,6 +355,8 @@ class QtCadWidget(QOpenGLWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange:
             self._change_viewer(self._apply_colors)
+        elif event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._cancel_move()
 
     def _change_viewer(self, change: Callable[[Viewer], None]) -> None:
         """Change the viewer, if any. A later one takes the same state from the widget."""
@@ -281,13 +379,8 @@ class QtCadWidget(QOpenGLWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._viewer is None or self.viewer_error is not None:
             return
-        x, y = self._current_pixel_coordinates(event)
-        if event.button() == Qt.MouseButton.LeftButton:
-            with self._input_operation(), self._current_context():
-                self._viewer.start_rotation(x, y)
-        elif event.button() == Qt.MouseButton.MiddleButton:
-            self._pan_position = (x, y)
-        elif event.button() == Qt.MouseButton.RightButton:
+        if event.button() == Qt.MouseButton.RightButton:
+            x, y = self._pixel_position(event.position())
             with self._input_operation(), self._current_context():
                 selected = self._viewer.select_at(x, y)
                 selected_model = self._model if selected else None
@@ -295,38 +388,93 @@ class QtCadWidget(QOpenGLWidget):
                     self.selected_model = selected_model
                     self.selection_changed.emit(selected_model)
                 self.update()
+        # Without a model, a move would keep a camera that shows nothing of the next one.
+        elif self._press is None and event.button() in _MOVES and self._model is not None:
+            self._press = _Press(event.button(), event.position())
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if self._viewer is None or self.viewer_error is not None:
+        if self._press is not None and not event.buttons() & self._press.button:
+            self._end_press()  # Another window took the release, such as a dialog.
+        press = self._press
+        if press is None or self._viewer is None or self.viewer_error is not None:
             return
-        x, y = self._current_pixel_coordinates(event)
-        if event.buttons() & Qt.MouseButton.LeftButton:
-            with self._input_operation(), self._current_context():
+        gap = event.position() - press.position
+        if not self._is_moving and math.hypot(gap.x(), gap.y()) < _DRAG_DISTANCE:
+            return  # the tremble of a hand
+        x, y = self._pixel_position(event.position())
+        is_first = not self._is_moving
+        self._is_moving = True
+        with self._input_operation(), self._current_context():
+            if press.button == Qt.MouseButton.LeftButton:
+                if is_first:
+                    self._viewer.start_rotation(*self._pixel_position(press.position))
                 self._viewer.rotate(x, y)
-            self.update()
-        elif event.buttons() & Qt.MouseButton.MiddleButton and self._pan_position is not None:
-            previous_x, previous_y = self._pan_position
-            self._pan_position = (x, y)
-            with self._input_operation(), self._current_context():
-                self._viewer.pan(x - previous_x, previous_y - y)
-            self.update()
+            else:
+                # The corner of the widget, (0, 0), is false.
+                last = press.position if self._last_position is None else self._last_position
+                last_x, last_y = self._pixel_position(last)
+                self._viewer.pan(x - last_x, last_y - y)
+        self._last_position = event.position()
+        self.update()
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.MiddleButton:
-            self._pan_position = None
+        if self._press is None or event.button() != self._press.button:
+            return
+        self._end_press()
+
+    def _end_press(self) -> None:
+        was_moving = self._is_moving
+        self._forget_press()
+        if was_moving:
+            assert self._viewer is not None  # Its loss ends the move.
+            self._keep_camera(self._viewer)
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
         if self._viewer is None or self.viewer_error is not None:
             return
         steps = event.angleDelta().y() / 120
-        if steps == 0:
+        if steps == 0 or self._model is None:
             return
         with self._input_operation(), self._current_context():
             self._viewer.zoom(1.1**steps)
+            if not self._is_moving:  # else the end of the move keeps the camera
+                self._keep_camera(self._viewer)
+            elif self._last_position is not None:
+                # OCCT turns from the camera at the start of the rotation, without the zoom.
+                self._viewer.start_rotation(*self._pixel_position(self._last_position))
         self.update()
+
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._cancel_move()
+        super().hideEvent(event)
+
+    def _keep_camera(self, viewer: Viewer) -> None:
+        """Keep the camera at the end of a move by the user."""
+        with self._input_operation(), self._current_context():
+            self._view = Camera(*viewer.camera())
+            self.camera_moved.emit()
+
+    def _cancel_move(self) -> None:
+        """Forget a move whose end the widget will not see, and put the camera back."""
+        was_moving = self._is_moving
+        self._forget_press()
+        if was_moving:
+            self._change_viewer(self._place_camera)
+
+    def _forget_press(self) -> None:
+        self._press = None
+        self._last_position = None
+        self._is_moving = False
+
+    def _place_camera(self, viewer: Viewer) -> None:
+        if isinstance(self._view, Camera):
+            viewer.set_camera(self._view)
+        else:
+            viewer.fit(*self._view)
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -373,6 +521,7 @@ class QtCadWidget(QOpenGLWidget):
             self._apply_colors(self._viewer)
             if self._model is not None:
                 self._viewer.display(self._model)
+            self._place_camera(self._viewer)
         except BaseException:
             self._cleanup()
             raise
@@ -444,12 +593,11 @@ class QtCadWidget(QOpenGLWidget):
     def _clear_selection(self) -> None:
         had_selection = self.selected_model is not None
         self.selected_model = None
-        self._pan_position = None
+        self._forget_press()
         if had_selection:
             self.selection_changed.emit(None)
 
-    def _current_pixel_coordinates(self, event: QMouseEvent) -> tuple[int, int]:
-        position = event.position()
+    def _pixel_position(self, position: QPointF) -> tuple[int, int]:
         scale = self.devicePixelRatioF()
         return (int(position.x() * scale), int(position.y() * scale))
 

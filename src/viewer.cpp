@@ -1,11 +1,14 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h> // IWYU pragma: keep
+#include <nanobind/stl/tuple.h> // IWYU pragma: keep
 
 #include "egl_operation.h"
 #include "model.h"
 #include "occt_handle.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <exception>
 #include <stdexcept>
 #include <tuple>
@@ -31,6 +34,7 @@
 #include <AIS_Shape.hxx>
 #include <Aspect_TypeOfLine.hxx>
 #include <GeomAbs_Shape.hxx>
+#include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_NameOfMaterial.hxx>
 #include <Prs3d_Drawer.hxx>
@@ -41,6 +45,7 @@
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
 namespace nb = nanobind;
@@ -212,8 +217,24 @@ constexpr int SAMPLES = 4;
 // A point or a direction in the space of the model.
 using Vector = std::tuple<double, double, double>;
 
+// The position, the focal point, and the direction that is up on the screen.
+using Camera = std::tuple<Vector, Vector, Vector>;
+
+// The sine of the angle below which two directions are parallel.
+constexpr double PARALLEL = 1e-6;
+// The angle that the camera sees from top to bottom, in degrees, and the free space around a model
+// that fits the view: a tenth of the view. The meshes of ComposeUI use the same values.
+constexpr double VIEW_ANGLE = 30.0;
+constexpr double RADIAN = 57.29577951308232; // in degrees
+constexpr double FIT_MARGIN = (1.0 / 0.9) - 1.0;
+
 // Where the lamp shines, seen from the camera: to the right, down, and forward.
 constexpr Vector LAMP = {0.4, -0.6, -1.0};
+
+gp_Pnt to_point(const Vector &vector)
+{
+  return std::make_from_tuple<gp_Pnt>(vector);
+}
 
 gp_Vec to_vec(const Vector &vector)
 {
@@ -317,6 +338,8 @@ public:
           const DefaultFramebufferGuard framebuffer_guard;
           _view->SetWindow(_window, context);
         }
+        set_view_angle();
+        _view->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
         _view->ChangeRenderingParams().NbMsaaSamples = SAMPLES;
         // The light turns with the camera, from above its left: each side of a box has its shade.
         Handle(V3d_DirectionalLight) lamp = make_handle<V3d_DirectionalLight>();
@@ -443,7 +466,7 @@ public:
               _context->Remove(_shape, false);
             }
             _shape = std::move(candidate);
-            _view->FitAll();
+            _view->FitAll(FIT_MARGIN);
           }
           catch (...)
           {
@@ -516,7 +539,46 @@ public:
 
   void fit_all()
   {
-    run_operation([&] { _view->FitAll(); });
+    run_operation([&] { _view->FitAll(FIT_MARGIN); });
+  }
+
+  // Show the whole model from a side: `direction` goes from the model to the camera.
+  void fit(const Vector &direction, const Vector &view_up)
+  {
+    run_operation([&] {
+      check_directions(to_vec(direction), to_vec(view_up));
+      const Handle(Graphic3d_Camera) &camera = _view->Camera();
+      const gp_Pnt center = camera->Center();
+      look(center.Translated(to_vec(direction).Normalized() * camera->Distance()), center,
+           to_vec(view_up));
+      _view->FitAll(FIT_MARGIN);
+    });
+  }
+
+  void set_camera(const Camera &camera)
+  {
+    const auto &[position, focal_point, view_up] = camera;
+    const gp_Pnt eye = to_point(position);
+    const gp_Pnt center = to_point(focal_point);
+    const gp_Vec upward = to_vec(view_up);
+    run_operation([&] {
+      check_directions(gp_Vec(center, eye), upward);
+      look(eye, center, upward);
+      _view->AutoZFit();
+    });
+  }
+
+  Camera camera()
+  {
+    return run_operation([&]() -> Camera {
+      const Handle(Graphic3d_Camera) &camera = _view->Camera();
+      const gp_Pnt eye = camera->Eye();
+      const gp_Pnt &center = camera->Center();
+      const gp_Dir &view_up = camera->Up();
+      return {{eye.X(), eye.Y(), eye.Z()},
+              {center.X(), center.Y(), center.Z()},
+              {view_up.X(), view_up.Y(), view_up.Z()}};
+    });
   }
 
   bool select_at(int x, int y)
@@ -555,10 +617,40 @@ public:
       }
       _window->SetSize(width, height);
       _view->MustBeResized();
+      set_view_angle();
     });
   }
 
 private:
+  static void check_directions(const gp_Vec &sight, const gp_Vec &view_up)
+  {
+    const double lengths = sight.Magnitude() * view_up.Magnitude();
+    // Also false for a number that is not finite.
+    if (!(sight.Crossed(view_up).Magnitude() > PARALLEL * lengths))
+    {
+      throw nb::value_error("The camera needs a direction, and another one across it for up");
+    }
+  }
+
+  // OCCT applies its angle to the width of a view that is higher than wide. Keep the same angle
+  // from top to bottom at each size, as the meshes of ComposeUI do: a camera then shows the same
+  // height.
+  void set_view_angle()
+  {
+    const Handle(Graphic3d_Camera) &camera = _view->Camera();
+    constexpr double half_angle = VIEW_ANGLE / 2.0 / RADIAN;
+    const double half = std::atan(std::tan(half_angle) * std::min(1.0, camera->Aspect()));
+    camera->SetFOVy((half + half) * RADIAN);
+  }
+
+  void look(const gp_Pnt &eye, const gp_Pnt &center, const gp_Vec &view_up)
+  {
+    const Handle(Graphic3d_Camera) &camera = _view->Camera();
+    camera->SetEyeAndCenter(eye, center);
+    camera->SetUp(gp_Dir(view_up));
+    camera->OrthogonalizeUp();
+  }
+
   void ensure_valid() const
   {
     if (!_valid)
@@ -651,6 +743,9 @@ NB_MODULE(_viewer, m)
       .def("zoom", &Viewer::zoom)
       .def("pan", &Viewer::pan)
       .def("fit_all", &Viewer::fit_all)
+      .def("fit", &Viewer::fit)
+      .def("set_camera", &Viewer::set_camera)
+      .def("camera", &Viewer::camera)
       .def("select_at", &Viewer::select_at)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);

@@ -12,7 +12,8 @@ from unittest.mock import patch
 import attrs
 import composeui as cui
 import pytest
-from qtpy.QtCore import QPoint, Qt
+from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from qtpy.QtGui import QMouseEvent
 from qtpy.QtWidgets import QWidget
 
 import composeui_cad
@@ -140,6 +141,68 @@ def test_view_draws_its_edges(qtbot: QtBot) -> None:
     view.edge_color = "#ff0000"
     view.edges = False
     assert count_red(widget.grabFramebuffer()) == 0
+
+
+def _drag(qtbot: QtBot, widget: QtCadWidget) -> None:
+    start, end = QPoint(200, 200), QPoint(260, 230)
+    qtbot.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
+    # `qtbot.mouseMove` sends no button.
+    event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(end),
+        QPointF(end),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QCoreApplication.sendEvent(widget, event)
+    qtbot.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
+
+
+def test_study_keeps_the_camera_of_the_user(qtbot: QtBot, tmp_path: Path) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+    changes: list[object] = []
+    view.camera_changed.connect(lambda: changes.append(view.camera))
+    _drag(qtbot, widget)
+    assert isinstance(view.camera, cui.MeshCamera)
+    assert changes == [view.camera]
+    moved = widget.grabFramebuffer()
+    main_view.save_state(tmp_path / "study.json")
+
+    opened = _MainView()
+    opened.load_state(tmp_path / "study.json")
+    assert opened.geometry.camera == view.camera
+    opened.geometry.cad_model = read_step(SCREW_STEP_FILE)
+    _window, opened_widget = _show(qtbot, opened)
+    assert opened_widget.grabFramebuffer() == moved
+    opened.geometry.cad_model = read_step(SCREW_STEP_FILE)  # A new model keeps the camera too.
+    assert opened_widget.grabFramebuffer() == moved
+
+    opened.geometry.fit_camera()
+    assert opened.geometry.camera == view.camera.side()
+    assert opened_widget.grabFramebuffer() != moved
+    opened.geometry.fit_camera()  # Without a camera of the user, there is nothing to change.
+    assert opened.geometry.camera == view.camera.side()
+
+
+def test_presets_look_from_their_sides(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(SCREW_STEP_FILE)
+    _window, widget = _show(qtbot, main_view)
+    default = widget.grabFramebuffer()
+    images = []
+    for preset in (cui.CameraPreset.TOP, cui.CameraPreset.FRONT):
+        view.camera = preset
+        images.append(widget.grabFramebuffer())
+    assert images[0] != images[1]
+    view.camera = cui.CameraSide(direction=(0, -1, 0))
+    assert widget.grabFramebuffer() == images[1]
+    view.camera = None
+    assert widget.grabFramebuffer() == default
 
 
 @pytest.mark.parametrize("has_next_model", [True, False])

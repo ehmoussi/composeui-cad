@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 
 import attrs
-from composeui import OMIT, Signal, View, define_view
+from composeui import (
+    OMIT,
+    CameraPreset,
+    CameraSide,
+    MeshCamera,
+    Signal,
+    View,
+    define_view,
+)
+from composeui.core.signal import SignalNoArgs
 
 from composeui_cad import CadModel
 
@@ -31,6 +40,9 @@ class GeometryView(View):
     is_selected: bool = attrs.field(
         default=False, metadata={OMIT: True}, on_setattr=attrs.setters.NO_OP
     )
+    #: ``None`` fits the model, from +x, -y, and +z; a preset or a ``CameraSide`` fits it from its
+    #: side; a ``MeshCamera`` stays where it is, also for a new model
+    camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(default=None)
     #: ``True`` draws the edges of the faces, except between two that continue each other smoothly
     edges: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the width of the edges on the screen, in pixels
@@ -45,8 +57,19 @@ class GeometryView(View):
     )
     #: the height in pixels, unless the view fills its column
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
+    #: the user moved the camera; ``camera`` already holds the new one
+    camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
     #: the model on the screen became selected or not; not emitted when code changes ``cad_model``
     selection_changed: Signal[bool] = attrs.Factory(Signal[bool])
     #: the view cannot show the model; it emits the reason. A new ``cad_model`` tries again.
     #: It does not emit for a model that is already replaced
     failed: Signal[str] = attrs.Factory(Signal[str])
+
+    def fit_camera(self) -> None:
+        """Fit the model again, from the side that the user's camera looks from.
+
+        Call it after a new model to show all of it. Without a ``MeshCamera``, the view fits the
+        model already.
+        """
+        if isinstance(self.camera, MeshCamera):
+            self.camera = self.camera.side()

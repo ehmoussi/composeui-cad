@@ -36,6 +36,15 @@ class AppView(cui.MainView):
     file: cui.ComboBoxView[str] = cui.child(
         cui.ComboBoxView[str], values={path.stem: path.name for path in STEP_FILES}
     )
+    side: cui.ComboBoxView[cui.CameraPreset] = cui.child(
+        cui.ComboBoxView[cui.CameraPreset],
+        values={
+            "Iso": cui.CameraPreset.ISO,
+            "Front": cui.CameraPreset.FRONT,
+            "Top": cui.CameraPreset.TOP,
+        },
+        value=cui.CameraPreset.ISO,
+    )
     geometry: GeometryView = attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})
     status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
@@ -46,6 +55,7 @@ class AppView(cui.MainView):
         self.loader.finished.connect(self.show_model)
         self.loader.failed.connect(self.show_error)
         self.file.value_changed.connect(self.load_file)
+        self.side.value_changed.connect(self.look_from)
         self.geometry.selection_changed.connect(self.show_selection)
         self.geometry.failed.connect(self.show_message)
 
@@ -62,6 +72,7 @@ class AppView(cui.MainView):
         if cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
+        self.geometry.fit_camera()  # The camera of the user stays for a new model.
         self.geometry.cad_model = cad_model
 
     def show_error(self, error: Exception) -> None:
@@ -73,6 +84,10 @@ class AppView(cui.MainView):
     def show_message(self, message: str) -> None:
         """Show a message under the model."""
         self.status.text = message
+
+    def look_from(self, preset: cui.CameraPreset | None) -> None:
+        """Fit the model from the chosen side."""
+        self.geometry.camera = preset
 
     def show_selection(self, is_selected: bool) -> None:
         """Say whether the user selected the model."""

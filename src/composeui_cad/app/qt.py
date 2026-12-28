@@ -6,6 +6,7 @@ import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
+from composeui import CameraPreset, CameraSide, MeshCamera, MeshView
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from qtpy.QtWidgets import QSizePolicy
 from typing_extensions import override
@@ -42,6 +43,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
         self._refresh_dispatcher.update(
             {
                 "cad_model": self._refresh_cad_model,
+                "camera": self._refresh_camera,
                 "edges": self._refresh_edges,
                 "edge_width": self._refresh_edge_width,
                 "edge_color": self._refresh_edge_color,
@@ -57,6 +59,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
             widget = self._rendered_object = QtCadWidget()
             widget.setMinimumWidth(_MINIMUM_WIDTH)
             widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self._connect(widget.camera_moved, self._keep_camera)
             self._connect(widget.selection_changed, self._change_selection)
             self._connect(widget.initialization_failed, self._report_failure)
             self._connect(widget.rendering_failed, self._report_failure)
@@ -83,6 +86,30 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
         if was_selected and widget.selected_model is None and self._view.is_selected:
             self._view.is_selected = False
             self.call_on_main_thread(lambda: self._view.selection_changed.emit(False))  # noqa: FBT003  # The signal's value.
+
+    @staticmethod
+    def _refresh_camera(
+        _view: GeometryView,
+        widget: QtCadWidget,
+        value: MeshCamera | CameraPreset | CameraSide | None,
+    ) -> None:
+        if isinstance(value, MeshCamera):
+            widget.set_camera(value.position, value.focal_point, value.view_up)
+            return
+        if not isinstance(value, CameraSide):
+            # The sides of ComposeUI's meshes
+            value = MeshView.preset_camera(None, value or CameraPreset.ISO).side()
+        widget.set_side(value.direction, value.view_up)
+
+    def _keep_camera(self) -> None:
+        assert self._rendered_object is not None
+        camera = self._rendered_object.camera
+        assert camera is not None  # The user moved it.
+        with self.stop_refresh():
+            self._view.camera = MeshCamera(
+                position=camera.position, focal_point=camera.focal_point, view_up=camera.view_up
+            )
+        self._view.camera_changed.emit()
 
     @staticmethod
     def _refresh_edges(view: GeometryView, widget: QtCadWidget, value: bool) -> None:
@@ -114,6 +141,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QtCadWidget"]):
                 widget.clear_model()
             else:
                 widget.set_model(value)
+                self._refresh_camera(view, widget, view.camera)
         except RuntimeError as error:
             message = str(error)
             # The widget can keep the previous model, which is no longer the model of the view.

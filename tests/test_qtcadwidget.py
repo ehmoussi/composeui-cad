@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
@@ -607,6 +608,310 @@ def test_view_controls_follow_the_pointer(qtbot: QtBot) -> None:
         _drag(widget, Qt.MouseButton.LeftButton, QPoint(100, 120), QPoint(130, 170))
     spy.start_rotation.assert_called_once_with(int(100 * scale), int(120 * scale))
     spy.rotate.assert_called_once_with(int(130 * scale), int(170 * scale))
+
+
+def _send_mouse(
+    widget: QtCadWidget, event_type: QEvent.Type, button: Qt.MouseButton, position: QPoint
+) -> None:
+    is_move = event_type == QEvent.Type.MouseMove
+    is_release = event_type == QEvent.Type.MouseButtonRelease
+    event = QMouseEvent(
+        event_type,
+        QPointF(position),
+        QPointF(position),
+        Qt.MouseButton.NoButton if is_move else button,
+        Qt.MouseButton.NoButton if is_release else button,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QCoreApplication.sendEvent(widget, event)
+
+
+def test_model_fits_each_size_until_the_user_moves_the_camera(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    def share() -> float:
+        """Return the largest share of the width or the height that the model takes."""
+        image, bounds = _drawn_model(widget)
+        return max(bounds.width() / image.width(), bounds.height() / image.height())
+
+    shares = []
+    for width, height in ((800, 600), (200, 600)):
+        widget.resize(width, height)
+        assert (widget.width(), widget.height()) == (width, height)
+        shares.append(share())
+    # The box of the model fits, not its outline: the model can take less.
+    assert all(0.6 < value <= 0.95 for value in shares)  # noqa: PLR2004
+
+    assert widget.camera is None
+    _send_wheel(widget, -240)
+    camera = widget.camera
+    assert camera is not None
+    widget.resize(800, 600)
+    qtbot.waitUntil(lambda: (widget.width(), widget.height()) == (800, 600))
+    assert share() < shares[0] - 0.05
+    assert widget.camera == camera
+    # The camera shows the same height at each width.
+    heights = []
+    for width in (800, 400):
+        widget.resize(width, 600)
+        qtbot.waitUntil(lambda width=width: widget.width() == width)  # type: ignore[misc]
+        heights.append(_drawn_model(widget)[1].height())
+    assert heights[0] == pytest.approx(heights[1], abs=4)
+
+
+def test_camera_moves_only_past_the_tremble_of_a_hand(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    fitted = widget.grabFramebuffer()
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(402, 300))
+    assert widget.grabFramebuffer() == fitted
+    assert moves == []
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(460, 300))
+    assert widget.grabFramebuffer() != fitted
+    assert moves == [widget.camera]
+    assert widget.camera is not None
+
+
+def _get_direction(widget: QtCadWidget) -> tuple[float, ...]:
+    """Return the direction from the model to the camera."""
+    camera = widget.camera
+    assert camera is not None
+    gap = [eye - at for eye, at in zip(camera.position, camera.focal_point)]
+    return tuple(part / math.hypot(*gap) for part in gap)
+
+
+def test_fit_looks_from_its_side(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    _send_wheel(widget, 120)  # The widget then gives its camera.
+    third = 1 / math.sqrt(3)
+    assert _get_direction(widget) == pytest.approx((third, -third, third))
+    widget.set_side((0, 0, 1), (0, 1, 0))
+    _send_wheel(widget, 120)
+    assert _get_direction(widget) == pytest.approx((0, 0, 1))
+    assert widget.camera is not None
+    assert widget.camera.view_up == pytest.approx((0, 1, 0))
+
+
+@pytest.mark.parametrize("change", ["none", "resize", "wheel", "other button"])
+def test_move_goes_on_through_another_event(qtbot: QtBot, change: str) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+    left, middle = Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton
+    _send_mouse(widget, QEvent.Type.MouseButtonPress, left, QPoint(400, 300))
+    _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(500, 300))
+    moved = widget.grabFramebuffer()
+    if change == "resize":
+        widget.resize(700, 600)
+        qtbot.waitUntil(lambda: widget.width() == 700)  # noqa: PLR2004
+        widget.grabFramebuffer()
+        widget.resize(800, 600)
+        qtbot.waitUntil(lambda: widget.width() == 800)  # noqa: PLR2004
+        assert widget.grabFramebuffer() == moved
+    elif change == "wheel":
+        _send_wheel(widget, 120)
+    elif change == "other button":
+        _send_mouse(widget, QEvent.Type.MouseButtonRelease, middle, QPoint(500, 300))
+        assert widget.grabFramebuffer() == moved
+    assert moves == []
+    # One more pixel hardly changes the image, unless the move restarts from a wrong camera.
+    before = _drawn_model(widget)[1].center()
+    _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(501, 300))
+    gap = _drawn_model(widget)[1].center() - before
+    assert gap.manhattanLength() < 10  # noqa: PLR2004
+    _send_mouse(widget, QEvent.Type.MouseButtonRelease, left, QPoint(501, 300))
+    assert moves == [widget.camera]
+
+
+def test_move_ends_when_its_button_is_up(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+    left = Qt.MouseButton.LeftButton
+    _send_mouse(widget, QEvent.Type.MouseButtonPress, left, QPoint(400, 300))
+    _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(460, 300))
+    moved = widget.grabFramebuffer()
+    # A dialog took the release.
+    _send_mouse(widget, QEvent.Type.MouseMove, Qt.MouseButton.NoButton, QPoint(600, 400))
+    assert widget.grabFramebuffer() == moved
+    assert moves == [widget.camera]
+
+
+def test_new_model_ends_a_move_and_fits(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    left = Qt.MouseButton.LeftButton
+    # Moves over an empty view do not count either.
+    _send_wheel(widget, 480)
+    _drag(widget, left, QPoint(400, 300), QPoint(460, 300))
+    assert widget.camera is None
+    widget.set_model(read_step(LINKRODS_STEP_FILE))
+    fitted = widget.grabFramebuffer()
+
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    _send_mouse(widget, QEvent.Type.MouseButtonPress, left, QPoint(400, 300))
+    _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(460, 300))
+    widget.set_model(read_step(LINKRODS_STEP_FILE))
+    _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(500, 300))
+    _send_mouse(widget, QEvent.Type.MouseButtonRelease, left, QPoint(500, 300))
+    assert widget.grabFramebuffer() == fitted
+    assert widget.camera is None
+
+    # A camera that the user kept gives its side to the fit, also in the next viewer.
+    _send_wheel(widget, 480)
+    widget.set_model(read_step(LINKRODS_STEP_FILE))
+    assert widget.camera is None
+    shown = widget.grabFramebuffer()
+    assert _drawn_model(widget)[1].width() < widget.width()
+    widget.close()
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert widget.grabFramebuffer() == shown
+
+
+def test_pan_through_the_corner_does_not_jump(qtbot: QtBot) -> None:
+    images = []
+    for places in ((QPoint(0, 0), QPoint(420, 310)), (QPoint(420, 310),)):
+        widget = QtCadWidget()
+        qtbot.addWidget(widget)
+        widget.resize(800, 600)
+        widget.set_model(read_step(SCREW_STEP_FILE))
+        with qtbot.wait_exposed(widget):
+            widget.show()
+        button = Qt.MouseButton.MiddleButton
+        _send_mouse(widget, QEvent.Type.MouseButtonPress, button, QPoint(400, 300))
+        for place in places:
+            _send_mouse(widget, QEvent.Type.MouseMove, button, place)
+        images.append(_drawn_model(widget)[1].center())
+        widget.close()
+    assert (images[0] - images[1]).manhattanLength() < 5  # noqa: PLR2004
+
+
+@pytest.mark.parametrize("interruption", ["hide", "disable"])
+def test_interrupted_move_puts_the_camera_back(qtbot: QtBot, interruption: str) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    fitted = widget.grabFramebuffer()
+    moves: list[object] = []
+    widget.camera_moved.connect(lambda: moves.append(widget.camera))
+
+    start, end = QPoint(400, 300), QPoint(460, 340)
+    _send_mouse(widget, QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, start)
+    _send_mouse(widget, QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, end)
+    assert widget.grabFramebuffer() != fitted
+    if interruption == "hide":
+        widget.hide()
+        with qtbot.wait_exposed(widget):
+            widget.show()
+    else:
+        widget.setEnabled(False)
+        widget.setEnabled(True)
+    _send_mouse(widget, QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, QPoint(500, 340))
+    _send_mouse(widget, QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, end)
+
+    assert widget.grabFramebuffer() == fitted
+    assert moves == []
+
+
+def test_move_of_the_user_wins_over_a_new_side(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    start, end = QPoint(400, 300), QPoint(460, 340)
+    _send_mouse(widget, QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, start)
+    _send_mouse(widget, QEvent.Type.MouseMove, Qt.MouseButton.LeftButton, end)
+    moved = widget.grabFramebuffer()
+    widget.set_side((0, 0, 1), (0, 1, 0))
+    assert widget.grabFramebuffer() == moved
+    _send_mouse(widget, QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, end)
+    assert widget.grabFramebuffer() == moved
+    assert widget.camera is not None
+
+
+def test_camera_stays_in_a_new_viewer(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    fitted = widget.grabFramebuffer()
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(460, 340))
+    camera = widget.camera
+    assert camera is not None
+    widget.fit_all()
+    assert widget.camera is None
+    widget.set_camera(*camera)
+    moved = widget.grabFramebuffer()
+    assert moved != fitted
+
+    widget.close()  # It releases the viewer.
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    assert widget.grabFramebuffer() == moved
+    assert widget.camera == camera
+
+
+def test_camera_without_a_direction_up_is_rejected(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.set_model(read_step(SCREW_STEP_FILE))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    before = widget.grabFramebuffer()
+    with pytest.raises(ValueError, match="across"):
+        widget.set_side((0, 0, 1), (0, 0, 2))
+    with pytest.raises(ValueError, match="across"):
+        widget.set_camera((1, 1, 1), (1, 1, 1), (0, 0, 1))
+    viewer = widget._viewer  # noqa: SLF001  # The widget checks the directions first.
+    assert viewer is not None
+    widget.makeCurrent()
+    try:
+        with pytest.raises(ValueError, match="across"):
+            viewer.fit((0, 0, 1), (0, 0, 2))
+        with pytest.raises(ValueError, match="across"):
+            viewer.set_camera(((1, 1, 1), (1, 1, 1), (0, 0, 1)))
+    finally:
+        widget.doneCurrent()
+    assert viewer.is_valid
+    assert widget.grabFramebuffer() == before
 
 
 def test_zero_sized_widget_does_not_render(qtbot: QtBot) -> None:
@@ -1542,13 +1847,14 @@ def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbo
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(100, 100)
+    widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
     widget.doneCurrent()
     errors: list[str] = []
     widget.rendering_failed.connect(errors.append)
     with patch.object(widget, "makeCurrent"):
-        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(50, 50))
+        _send_wheel(widget, 120)
     assert errors == ["Could not make the widget's OpenGL context current"]
     assert widget.viewer_error is None
     widget.retry_rendering()

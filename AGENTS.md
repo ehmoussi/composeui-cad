@@ -134,8 +134,8 @@ dependency artifacts, not sources to edit for a feature.
   object. It takes its lock after it releases the GIL: the other order can block every thread.
 - **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
   a lock would stay closed. `STEPControl_Reader::ReadFile` holds one and stays outside the guard.
-- **The Python widget holds the colors.** Qt can destroy the context and its viewer at any time.
-  `_create_viewer` gives this state to the next viewer.
+- **The Python widget holds the camera and the colors.** Qt can destroy the context and its
+  viewer at any time. `_create_viewer` gives this state to the next viewer.
 - **A viewer that can be half changed becomes invalid.** Raise `ViewerInvalidError` and let the
   widget create a new viewer. Do not continue with an unknown OCCT state.
 
