@@ -16,6 +16,9 @@ nanobind_add_module(_core src/core.cpp)
 target_link_libraries(_core PRIVATE
     TKernel
     TKBRep
+    # fuse and split
+    TKBO
+    TKTopAlgo
     # step
     TKXSBase
     TKDESTEP

@@ -2,6 +2,7 @@
 
 #include "model.h"
 #include "occt_handle.h"
+#include "part_faces.h"
 
 #include <algorithm>
 #include <array>
@@ -77,18 +78,14 @@ public:
   {
     TopExp::MapShapes(shape, TopAbs_FACE, _faces);
     std::vector<Part> parts;
-    // OCCT would name "SOLID" or "COMPOUND" a shape that has no name in the file.
-    const bool names_shapes = XCAFDoc_ShapeTool::AutoNaming();
-    XCAFDoc_ShapeTool::SetAutoNaming(false);
+    const NamelessShapes nameless_shapes;
     run_protected([&] { parts = read_document(); });
-    XCAFDoc_ShapeTool::SetAutoNaming(names_shapes);
     add_other_faces(parts);
     return parts;
   }
 
 private:
   using ShapeSet = NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>;
-  using FaceColors = std::map<int, FileColor>;
 
   // The names and colors of a damaged file can make OCCT fail, or crash as in `SegfaultGuard`. The
   // shapes are still good, so go on with what OCCT read before.
@@ -295,7 +292,7 @@ private:
     return colors;
   }
 
-  // A part with several solids gives one part for each of them, and one for the other faces.
+  // A part with several solids gives one part for each of them, and one for its other faces.
   static std::vector<TopoDS_Shape> find_solids(const TopoDS_Shape &shape)
   {
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> solids;
@@ -324,58 +321,55 @@ private:
     }
     const std::vector<int> faces = find_faces(shape);
     const FaceColors colors = read_colors(node, faces);
-    for (const TopoDS_Shape &solid : find_solids(shape))
+    const std::vector<TopoDS_Shape> solids = find_solids(shape);
+    for (const TopoDS_Shape &solid : solids)
     {
-      add_part(part, find_faces(solid), colors, parts);
+      add_part(part, solid, find_faces(solid), colors, parts);
     }
-    add_part(part, faces, colors, parts);
+    if (solids.empty())
+    {
+      add_part(part, shape, faces, colors, parts);
+    }
+    else
+    {
+      add_part_of_faces(part, faces, colors, parts);
+    }
   }
 
-  // Add the part if one of these faces is in no other part.
-  void add_part(Part part, const std::vector<int> &faces, const FaceColors &colors,
-                std::vector<Part> &parts)
+  void add_part(Part part, const TopoDS_Shape &shape, std::vector<int> faces,
+                const FaceColors &colors, std::vector<Part> &parts)
   {
-    _is_used.resize(static_cast<std::size_t>(_faces.Extent()));
-    for (const int face : faces)
-    {
-      if (!_is_used.at(static_cast<std::size_t>(face)))
-      {
-        _is_used.at(static_cast<std::size_t>(face)) = true;
-        part.faces.push_back(face);
-      }
-    }
-    if (part.faces.empty())
+    if (faces.empty())
     {
       return;
     }
-    std::sort(part.faces.begin(), part.faces.end());
+    _is_used.resize(static_cast<std::size_t>(_faces.Extent()));
+    for (const int face : faces)
+    {
+      _is_used.at(static_cast<std::size_t>(face)) = true;
+    }
+    std::sort(faces.begin(), faces.end());
+    part.faces = std::move(faces);
+    part.shape = shape;
     set_colors(part, colors);
     parts.push_back(std::move(part));
   }
 
-  // The part has the color of most of its faces: some programs give the color to each face.
-  static void set_colors(Part &part, const FaceColors &colors)
+  // Add a part with those of these faces that are in no part.
+  void add_part_of_faces(const Part &part, const std::vector<int> &faces, const FaceColors &colors,
+                         std::vector<Part> &parts)
   {
-    const auto find_color = [&](int face) {
-      const auto color = colors.find(face);
-      return color == colors.end() ? std::nullopt : std::optional(color->second);
-    };
-    std::map<std::optional<FileColor>, std::size_t> counts;
-    for (const int face : part.faces)
+    std::vector<int> others;
+    std::vector<TopoDS_Shape> shapes;
+    for (const int face : faces)
     {
-      ++counts[find_color(face)];
-    }
-    part.color =
-        std::max_element(counts.begin(), counts.end(), [](const auto &first, const auto &second) {
-          return first.second < second.second;
-        })->first;
-    for (const int face : part.faces)
-    {
-      if (const auto color = find_color(face); color != part.color)
+      if (!_is_used.at(static_cast<std::size_t>(face)))
       {
-        part.face_colors[face] = color;
+        others.push_back(face);
+        shapes.push_back(_faces(face + 1));
       }
     }
+    add_part(part, make_compound(shapes), std::move(others), colors, parts);
   }
 
   void add_other_faces(std::vector<Part> &parts)
@@ -391,7 +385,7 @@ private:
     }
     std::vector<int> all(static_cast<std::size_t>(_faces.Extent()));
     std::iota(all.begin(), all.end(), 0);
-    add_part({}, all, {}, parts);
+    add_part_of_faces({}, all, {}, parts);
   }
 
   NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> _faces;

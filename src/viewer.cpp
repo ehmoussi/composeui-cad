@@ -8,6 +8,7 @@
 #include "egl_operation.h"
 #include "model.h"
 #include "occt_handle.h"
+#include "part_faces.h"
 
 #include <algorithm>
 #include <array>
@@ -77,6 +78,7 @@
 namespace nb = nanobind;
 using composeui_cad::CadModel;
 using composeui_cad::FileColor;
+using composeui_cad::find_color;
 using composeui_cad::Part;
 
 namespace
@@ -310,17 +312,19 @@ bool hides_faces(const Style &style)
 std::vector<FaceGroup> find_file_colors(const CadModel &model)
 {
   std::map<FileColor, std::vector<int>> faces_of_color;
+  int number = 0;
   for (const Part &part : model.parts())
   {
     for (const int face : part.faces)
     {
-      const auto own_color = part.face_colors.find(face);
-      const auto color = own_color == part.face_colors.end() ? part.color : own_color->second;
-      if (color)
+      // Parts can share a face: it has the color of the first one.
+      const auto color = find_color(part, face);
+      if (color && model.part_of_face(face) == number)
       {
         faces_of_color[*color].push_back(face);
       }
     }
+    ++number;
   }
   std::vector<FaceGroup> groups;
   constexpr double maximum = 255.0;
@@ -715,7 +719,7 @@ public:
           Handle(AIS_ColoredShape) candidate = make_handle<AIS_ColoredShape>(model.shape());
           FaceMap faces;
           TopExp::MapShapes(model.shape(), TopAbs_FACE, faces);
-          // `read_step` created the triangles. OCCT would check them again, and try again to create
+          // `_core` created the triangles. OCCT would check them again, and try again to create
           // those that it could not.
           candidate->Attributes()->SetAutoTriangulation(false);
           // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for

@@ -15,3 +15,8 @@
   the origin to 200 mm along z.
 - `flat_face.step` was written with OCCT for the tests: the same box, and a face without a surface,
   between 150 and 200 mm along z. OCCT cannot divide it into triangles.
+- `blocks.step` was written with OCCT for the tests: three cubes of 10 mm. The red one is at the
+  origin. The blue one is moved by 5 mm along x, so it overlaps the red one. The green one is
+  at (15, 10, 0) mm: it has only an edge in common with the blue one.
+- `pairs.step` was written with OCCT for the tests: the same red and blue cubes, twice, 100 mm apart
+  along x. The blue cube has a yellow end.

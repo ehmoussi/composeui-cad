@@ -11,7 +11,8 @@ behind it.
 
 Today, the package loads STEP files, displays a model in a Qt widget or in a
 [ComposeUI](https://github.com/ehmoussi/composeui) view, tells which face the user clicks, and shows
-groups of faces in color. It gives the parts of the file, with their names and colors.
+groups of faces in color. It gives the parts of the file, with their names and colors. It fuses the
+parts that touch or overlap, cuts the parts where they meet, and finds the parts with a wrong shape.
 
 These features are planned, and are not available yet:
 
@@ -20,7 +21,7 @@ These features are planned, and are not available yet:
 - **Interaction:** selection of parts and edges, and access to the mouse events and to temporary
   drawings, so that an application can build its own tools.
 - **Queries:** measurements, such as distances, areas, and volumes.
-- **Transformations:** operations on existing parts, such as move, fuse, cut, and partition.
+- **Transformations:** operations on existing parts, such as move and cut.
 
 The package does not aim at these features for now. This can change if applications need them:
 
@@ -138,9 +139,9 @@ FreeType and Fontconfig libraries, which OCCT uses.
 ## Import the package
 
 `import composeui_cad as cad` gives all the public names, such as `cad.read_step`,
-`cad.QtCadWidget`, and `cad.GeometryView`. The first use of a name loads its module, so the import
-loads neither Qt, nor OpenGL, nor ComposeUI. If a name needs an extra that is not installed, its
-first use raises an `ImportError` that names the extra.
+`cad.QtCadWidget`, and `cad.GeometryView`. The names that need Qt, OpenGL, or ComposeUI load them on
+their first use, and the import does not. If a name needs an extra that is not installed, its first
+use raises an `ImportError` that names the extra.
 
 On X11, the module of `QtCadWidget` makes Qt use EGL. Qt reads this choice when it first needs
 OpenGL. If your application shows another OpenGL widget before it uses `cad.QtCadWidget`, write
@@ -197,16 +198,50 @@ for number, part in enumerate(cad_model.parts):
   assembly above it, which is then not in `path`. `name` is `None` if none of them has a name.
 - `path` gives the names of the assemblies that contain the part, from the whole model. It omits an
   assembly without a name.
-- `faces` gives the numbers of its faces. Each face belongs to one part, and
-  `cad_model.part_of_face(face)` gives the number of this part.
+- `faces` gives the numbers of its faces. `cad_model.part_of_face(face)` gives the number of the
+  part that has a face. Parts can share a face, for example after `cad.split_parts`: this is then
+  the number of the first one. The view also uses the first one, for the color and the name.
 - `color` is the color that the file gives to most of its faces, as `#rrggbb`, or `None`: many files
   have no color. `face_colors` gives the color of each face that differs, or `None` for a face
   without a color in a part that has one.
 
 A part with several solids gives one for each of them, and one for its faces outside the solids. A
 part without a face, such as a wire, is not in `parts`. If a damaged file loses its names or its
-colors, the shapes stay. `read_step` does not
-read the other files that an assembly can name.
+colors, the shapes stay. `read_step` does not read the other files that an assembly can name.
+
+### Fuse, split, and check parts
+
+`cad.fuse_parts` makes one part of the parts of a group that touch each other. A group is a name and
+the numbers of its parts. For example, this fuses the parts that have the same color:
+
+```python
+from collections import defaultdict
+
+groups = defaultdict(list)
+for number, part in enumerate(cad_model.parts):
+    groups[part.color or "no color"].append(number)
+fused = cad.fuse_parts(cad_model, groups)
+for part in fused.parts:
+    print(part.name, "comes from the parts", part.sources)
+```
+
+`cad.split_parts(cad_model)` cuts the parts where they meet. Two parts that touch then share the
+same face, and the volume where parts overlap becomes a part. `sources` gives all the parts that a
+new part comes from.
+
+- Both return a new model and do not change the first one. The numbers of the parts and of the faces
+  are new, so compute your groups of faces again.
+- A fused part has the name of its group and is in no assembly: its `path` is empty. If a group has
+  several sets of parts that touch, each set gives a part with this name.
+- Parts touch if they share a surface or overlap. A common edge or point is not enough, nor is a gap
+  larger than the tolerance of the shapes.
+- A part that is not one solid, such as a surface, does not change. What belongs to no part, such as
+  a wire, is not in the new model. The new model keeps `missing_shapes` and `undefined_references`.
+- OCCT can fail on shapes that are not precise. The functions then raise `RuntimeError`. OCCT can
+  also give a wrong shape without an error: `cad.find_invalid_parts(model)` gives the numbers of the
+  parts whose shape breaks its rules.
+- A large assembly can take several seconds. OCCT uses several processors, and the functions release
+  the GIL as `read_step` does.
 
 ### Keep the window responsive
 
@@ -238,9 +273,9 @@ loader.start()
 ```
 
 Keep a reference to the thread, and call `loader.wait()` before the application exits.
-`examples/qt_window.py` is a complete example. Concurrent reads run one after the other. Do not fork
-the process during a read: a read in the child process would wait forever. With `multiprocessing`,
-use the `spawn` method.
+`examples/qt_window.py` is a complete example. Reads and operations on parts run one after the
+other. Do not fork the process during one of them: the next one in the child process would wait
+forever. With `multiprocessing`, use the `spawn` method.
 
 `read_step` also creates the triangles that the viewer displays, so that the first display does less
 work on the thread of the window. The display of a large model can still block the window for a
@@ -254,8 +289,8 @@ This protection has limits:
 
 - A crash while OCCT reads the names or the colors loses only these.
 - The memory that OCCT used for the lost shapes is not released.
-- It does not cover a crash while OCCT parses the file, a crash in the viewer, or another type of
-  crash. These still end the process.
+- It does not cover a crash while OCCT parses the file, fuses, splits, or checks parts, a
+  crash in the viewer, or another type of crash. These still end the process.
 - OCCT can also crash while it creates the triangles of a face. `read_step` then keeps the face, but
   the viewer can display it incompletely, and `missing_shapes` does not count it.
 - It is not checked on macOS. Windows has no protection.
@@ -340,9 +375,13 @@ for meshes, where both do the same. It does not show results, such as fields or 
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
   When a new model fails, the view becomes empty. Without an EGL context, each try fails: correct
   the cause, then restart the application.
-- `height` is the height in pixels, 400 by default. To fill the column instead, declare the field
-  with `attrs.field(default=cui.child(cad.GeometryView), metadata={cui.FILL: True})`. `height` then has
-  no effect.
+- `height` is the height in pixels, 400 by default. It has no effect if the field fills the column:
+
+  ```python
+  geometry: cad.GeometryView = attrs.field(
+      default=cui.child(cad.GeometryView), metadata={cui.FILL: True}
+  )
+  ```
 
 `examples/composeui_app.py` reads the files in a task, so that the window stays responsive. Set
 `cad_model` on the thread of the window: the `finished` signal of a task runs there. The view shows
@@ -361,8 +400,8 @@ viewer. Cleanup, removal, fitting, and other native operation failures invalidat
 raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
 invalidate the viewer, but retain their `EglContextRestoreError` type.
 
-The native viewer and its errors are in `composeui_cad.viewer`. Importing this module loads EGL and
-OpenGL.
+The native viewer and its errors are also in the module `composeui_cad.viewer`. Importing it, or
+using `cad.Viewer` or one of these errors, loads EGL and OpenGL.
 
 `Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
 display, removal of the model, drawing, picking, and view controls. `Viewer.invalidate()` blocks use

@@ -1,8 +1,8 @@
-"""Read, display, and query CAD models.
+"""Read, display, query, and change CAD models.
 
 Import it as ``cad``: ``import composeui_cad as cad``, then ``cad.read_step``, ``cad.QtCadWidget``,
-or ``cad.GeometryView``. The first use of a name loads its module. So the import loads neither Qt,
-nor OpenGL, nor ComposeUI, which are optional.
+or ``cad.GeometryView``. The names that need Qt, OpenGL, or ComposeUI load them on their first use:
+the import does not need them.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Union
 
 from composeui_cad._core import CadModel, Part
 from composeui_cad._core import read_step as _read_step
+from composeui_cad._operations import find_invalid_parts, fuse_parts, split_parts
 
 if TYPE_CHECKING:
     from typing_extensions import TypeAlias
@@ -37,8 +38,8 @@ def read_step(path: StrPath) -> CadModel:
 
     Raise ``ValueError`` if the file cannot be read or if it gives nothing to display.
 
-    Call it from a thread to keep a window responsive: it releases the GIL. Concurrent calls run
-    one after the other. The function also creates the triangles that the viewer displays.
+    Call it from a thread to keep a window responsive: it releases the GIL. It waits for the other
+    reads and operations on parts. The function also creates the triangles that the viewer displays.
 
     OCCT can convert some shapes and fail on others, for example in a damaged file. The model then
     omits the shapes that failed, and ``CadModel.missing_shapes`` counts them by type, for example
@@ -78,7 +79,10 @@ __all__ = [
     "Vector",
     "Viewer",
     "ViewerInvalidError",
+    "find_invalid_parts",
+    "fuse_parts",
     "read_step",
+    "split_parts",
 ]
 
 # The names that need an optional package or the display libraries, by module

@@ -1,10 +1,13 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 #include "model.h"
 #include "occt_handle.h"
+#include "part_operations.h"
 #include "part_reader.h"
 #include "segfault_guard.h"
 
@@ -16,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,6 +31,7 @@
 #include <Interface_Graph.hxx>
 #include <Interface_InterfaceModel.hxx>
 #include <STEPControl_Reader.hxx>
+#include <Standard_Failure.hxx>
 #include <Standard_Handle.hxx>
 #include <Standard_Transient.hxx>
 #include <Standard_Type.hxx>
@@ -57,6 +62,8 @@ using composeui_cad::CadModel;
 using composeui_cad::FileColor;
 using composeui_cad::MissingShapes;
 using composeui_cad::Part;
+using composeui_cad::PartGroup;
+using composeui_cad::PartOperation;
 using composeui_cad::PartReader;
 
 namespace
@@ -262,13 +269,48 @@ int count_undefined_references(const STEPControl_Reader &reader)
   return count;
 }
 
+// One read or operation runs at a time. The first reader initializes global data of OCCT without a
+// lock, and `SegfaultGuard` handles the crashes of the whole process.
+std::mutex &get_mutex()
+{
+  static std::mutex mutex;
+  return mutex;
+}
+
+// Run an operation of OCCT without the GIL. It must not use a Python object.
+template <typename Operation> auto run_operation(const Operation &operation)
+{
+  const std::scoped_lock lock(get_mutex());
+  try
+  {
+    return operation();
+  }
+  catch (const Standard_Failure &error)
+  {
+    throw std::runtime_error(std::string("OCCT failed: ") + error.what());
+  }
+}
+
+CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups)
+{
+  return run_operation([&] { return PartOperation(model).fuse(groups); });
+}
+
+CadModel split_parts(const CadModel &model)
+{
+  return run_operation([&] { return PartOperation(model).split(); });
+}
+
+std::vector<int> find_invalid_parts(const CadModel &model)
+{
+  return run_operation([&] { return composeui_cad::find_invalid_parts(model); });
+}
+
 // This function runs without the GIL, so that a thread can read a file while the others run. It
 // must not use a Python object.
 CadModel read_step(const std::string &path)
 {
-  // The first reader initializes global data of OCCT without a lock.
-  static std::mutex mutex;
-  const std::scoped_lock lock(mutex);
+  const std::scoped_lock lock(get_mutex());
   PartReader part_reader;
   STEPControl_Reader &reader = part_reader.shapes();
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
@@ -336,16 +378,23 @@ NB_MODULE(_core, m)
       .def_prop_ro(
           "name", [](const Part &part) { return part.name; }, R"pbdoc(
       The name of the part in the file. Several parts can have the same name. A part without a name
-      takes the one of the assembly above it. ``None`` if none of them has a name.
+      takes the one of the assembly above it. ``None`` if none of them has a name. A part that
+      ``fuse_parts`` made has the name of its group.
   )pbdoc")
       .def_prop_ro(
           "path", [](const Part &part) { return to_tuple(part.path); }, R"pbdoc(
       The names of the assemblies that contain the part, from the whole model. It omits those without
-      a name, and the one whose name the part takes.
+      a name, and the one whose name the part takes. It is empty for a part that ``fuse_parts``
+      made.
   )pbdoc")
       .def_prop_ro(
           "faces", [](const Part &part) { return to_tuple(part.faces); }, R"pbdoc(
       The numbers of its faces, from 0, as in ``FaceGroup`` and ``FacePick``.
+  )pbdoc")
+      .def_prop_ro(
+          "sources", [](const Part &part) { return to_tuple(part.sources); }, R"pbdoc(
+      The numbers of the parts of the previous model that ``fuse_parts`` or ``split_parts`` made
+      this one from. It is empty for a part that ``read_step`` gave.
   )pbdoc")
       .def_prop_ro(
           "color",
@@ -353,7 +402,7 @@ NB_MODULE(_core, m)
             return part.color ? std::optional(to_text(*part.color)) : std::nullopt;
           },
           R"pbdoc(
-      The color that the file gives to most of its faces, as ``#rrggbb``, or ``None``.
+      The color of most of its faces in the file, as ``#rrggbb``, or ``None``.
   )pbdoc")
       .def_prop_ro(
           "face_colors",
@@ -386,11 +435,13 @@ NB_MODULE(_core, m)
             return nb::tuple(parts);
           },
           R"pbdoc(
-      The parts of the model, in the order of the file. Each face belongs to one part.
+      The parts of the model, in the order of the file. After ``fuse_parts`` or ``split_parts``, a
+      new part is at the place of the first part that it comes from. Each face belongs to one part,
+      or to those that share it.
   )pbdoc")
       .def("part_of_face", &CadModel::part_of_face, nb::arg("face"), R"pbdoc(
-      Give the number of the part that has a face: its index in ``parts``. Give ``None`` if the
-      model does not have the face.
+      Give the number of the part that has a face: its index in ``parts``. Give the first one if
+      several parts share the face, and ``None`` if the model does not have it.
   )pbdoc")
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
@@ -400,6 +451,9 @@ NB_MODULE(_core, m)
       The number of references in the file to an entity that the file does not define.
   )pbdoc");
 
+  m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("split_parts", &split_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("find_invalid_parts", &find_invalid_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("read_step", &read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(
       Read a STEP file.
   )pbdoc");

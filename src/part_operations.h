@@ -1,0 +1,496 @@
+#pragma once
+
+#include "model.h"
+#include "occt_handle.h"
+#include "part_faces.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <BOPAlgo_Alerts.hxx>
+#include <BOPAlgo_BOP.hxx>
+#include <BOPAlgo_Builder.hxx>
+#include <BOPAlgo_Operation.hxx>
+#include <BOPAlgo_Options.hxx>
+#include <BOPAlgo_PaveFiller.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRep_Tool.hxx>
+#include <Message_Report.hxx>
+#include <NCollection_DataMap.hxx>
+#include <NCollection_List.hxx>
+#include <Prs3d_Drawer.hxx>
+#include <StdPrs_ToolTriangulatedShape.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopoDS_Shape.hxx>
+
+namespace composeui_cad
+{
+
+// The name of a group and the numbers of its parts
+using PartGroup = std::pair<std::string, std::vector<int>>;
+
+// Changes the parts of a model, and gives a new model.
+//
+// It works on a copy: OCCT can change the tolerances and the triangles of the faces that it
+// receives, and another thread can display them. The copy has the same surfaces and curves.
+class PartOperation
+{
+public:
+  explicit PartOperation(const CadModel &model)
+      : _missing_shapes(model.missing_shapes()), _undefined_references(model.undefined_references())
+  {
+    const ShapeIndex faces = list_shapes(model.shape(), TopAbs_FACE);
+    const std::vector<TopoDS_Shape> shapes = copy_shapes(model.parts(), faces.Extent());
+    for (std::size_t index = 0; index < shapes.size(); ++index)
+    {
+      const Part &part = model.parts().at(index);
+      Draft draft;
+      draft.part.name = part.name;
+      draft.part.path = part.path;
+      draft.part.color = part.color;
+      draft.part.sources = {static_cast<int>(index)};
+      draft.part.shape = shapes.at(index);
+      const ShapeIndex originals = list_shapes(part.shape, TopAbs_FACE);
+      const ShapeIndex copied_faces = list_shapes(draft.part.shape, TopAbs_FACE);
+      for (int face = 1; face <= originals.Extent(); ++face)
+      {
+        draft.colors.Bind(copied_faces(face),
+                          find_color(part, faces.FindIndex(originals(face)) - 1));
+      }
+      _drafts.push_back(std::move(draft));
+    }
+  }
+
+  // Each group gives one part for the parts that touch each other by a face or overlap.
+  CadModel fuse(const std::vector<PartGroup> &groups)
+  {
+    for (const auto &[name, numbers] : groups)
+    {
+      const std::vector<std::size_t> solids = find_solids(numbers);
+      if (solids.size() > 1)
+      {
+        fuse_group(name, solids);
+      }
+    }
+    return build();
+  }
+
+  // The parts that touch each other share their faces, and an overlap becomes a part.
+  CadModel split()
+  {
+    std::vector<int> numbers(_drafts.size());
+    std::iota(numbers.begin(), numbers.end(), 0);
+    const std::vector<std::size_t> solids = find_solids(numbers);
+    if (solids.size() > 1)
+    {
+      split_solids(solids);
+    }
+    return build();
+  }
+
+private:
+  using Shapes = NCollection_List<TopoDS_Shape>;
+  using ShapeColors =
+      NCollection_DataMap<TopoDS_Shape, std::optional<FileColor>, TopTools_ShapeMapHasher>;
+
+  using SolidOfFace = NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>;
+
+  // A part of the next model, before its faces have their numbers. A face that is not in `colors`
+  // has the color of the part.
+  struct Draft
+  {
+    Part part;
+    ShapeColors colors;
+  };
+
+  // The copies have their faces in the same order.
+  static std::vector<TopoDS_Shape> copy_shapes(const std::vector<Part> &parts, int face_count)
+  {
+    std::vector<TopoDS_Shape> copies;
+    copies.reserve(parts.size());
+    std::size_t part_faces = 0;
+    for (const Part &part : parts)
+    {
+      part_faces += part.faces.size();
+    }
+    if (part_faces == static_cast<std::size_t>(face_count))
+    {
+      // Copy a part that the assembly repeats once, so that the next model still repeats it.
+      NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> known;
+      for (const Part &part : parts)
+      {
+        const TopoDS_Shape shape = part.shape.Located(TopLoc_Location());
+        if (!known.IsBound(shape))
+        {
+          known.Bind(shape, BRepBuilderAPI_Copy(shape, false, true).Shape());
+        }
+        copies.push_back(known.Find(shape).Located(part.shape.Location()));
+      }
+      return copies;
+    }
+    // Copy the parts together, so that they still share their faces.
+    std::vector<TopoDS_Shape> shapes;
+    shapes.reserve(parts.size());
+    for (const Part &part : parts)
+    {
+      shapes.push_back(part.shape);
+    }
+    BRepBuilderAPI_Copy copy(make_compound(shapes), false, true);
+    for (TopoDS_Iterator child(copy.Shape()); child.More(); child.Next())
+    {
+      copies.push_back(child.Value());
+    }
+    return copies;
+  }
+
+  // Some files give only the triangles of a face.
+  static bool has_surfaces(const ShapeIndex &faces)
+  {
+    return std::all_of(faces.begin(), faces.end(), [](const TopoDS_Shape &face) {
+      return !BRep_Tool::Surface(TopoDS::Face(face)).IsNull();
+    });
+  }
+
+  // The parts that are one solid. OCCT does not mix solids and surfaces: the others do not change.
+  [[nodiscard]] std::vector<std::size_t> find_solids(const std::vector<int> &numbers) const
+  {
+    std::vector<std::size_t> solids;
+    for (const int number : numbers)
+    {
+      const TopoDS_Shape &shape = _drafts.at(static_cast<std::size_t>(number)).part.shape;
+      const ShapeIndex found = list_shapes(shape, TopAbs_SOLID);
+      const ShapeIndex faces = list_shapes(shape, TopAbs_FACE);
+      if (found.Extent() == 1 && list_shapes(found(1), TopAbs_FACE).Extent() == faces.Extent() &&
+          has_surfaces(faces))
+      {
+        solids.push_back(static_cast<std::size_t>(number));
+      }
+    }
+    return solids;
+  }
+
+  [[nodiscard]] TopoDS_Shape find_solid(std::size_t number) const
+  {
+    return list_shapes(_drafts.at(number).part.shape, TopAbs_SOLID)(1);
+  }
+
+  static void check(const BOPAlgo_Options &algorithm)
+  {
+    if (algorithm.HasErrors())
+    {
+      std::ostringstream reason;
+      algorithm.DumpErrors(reason);
+      throw std::runtime_error("OCCT cannot combine these parts: " + reason.str());
+    }
+    // OCCT only warns, and goes on as if the two shapes did not touch.
+    if (algorithm.GetReport()->HasAlert(
+            STANDARD_TYPE(BOPAlgo_AlertIntersectionOfPairOfShapesFailed)))
+    {
+      throw std::runtime_error("OCCT cannot combine these parts: it does not find where two of "
+                               "their faces or edges cross");
+    }
+  }
+
+  void intersect(BOPAlgo_PaveFiller &intersections, const std::vector<std::size_t> &numbers) const
+  {
+    for (const std::size_t number : numbers)
+    {
+      intersections.AddArgument(find_solid(number));
+    }
+    intersections.SetRunParallel(true);
+    intersections.Perform();
+    check(intersections);
+  }
+
+  // What a solid or a face became. It can be unchanged, or gone.
+  static Shapes find_images(BOPAlgo_Builder &builder, const TopoDS_Shape &shape)
+  {
+    Shapes images = builder.Modified(shape);
+    if (images.IsEmpty() && !builder.IsDeleted(shape))
+    {
+      images.Append(shape);
+    }
+    return images;
+  }
+
+  // The colors of the faces that the faces of this part became
+  void find_colors(BOPAlgo_Builder &builder, std::size_t number, ShapeColors &colors) const
+  {
+    const Draft &draft = _drafts.at(number);
+    for (const TopoDS_Shape &face : list_shapes(draft.part.shape, TopAbs_FACE))
+    {
+      for (const TopoDS_Shape &image : find_images(builder, face))
+      {
+        colors.TryBind(image, draft.colors.Find(face));
+      }
+    }
+  }
+
+  // The parts that overlap or share a face, and those that they connect, together
+  static std::vector<std::vector<std::size_t>> find_connected(
+      BOPAlgo_PaveFiller &intersections, const std::vector<TopoDS_Shape> &solids)
+  {
+    BOPAlgo_Builder builder;
+    for (const TopoDS_Shape &solid : solids)
+    {
+      builder.AddArgument(solid);
+    }
+    builder.SetRunParallel(true);
+    builder.PerformWithFiller(intersections);
+    check(builder);
+    std::vector<std::size_t> first_of(solids.size());
+    std::iota(first_of.begin(), first_of.end(), std::size_t{0});
+    NCollection_DataMap<TopoDS_Shape, std::size_t, TopTools_ShapeMapHasher> solid_of_face;
+    for (std::size_t index = 0; index < solids.size(); ++index)
+    {
+      for (const TopoDS_Shape &piece : find_images(builder, solids.at(index)))
+      {
+        for (const TopoDS_Shape &face : list_shapes(piece, TopAbs_FACE))
+        {
+          if (!solid_of_face.IsBound(face))
+          {
+            solid_of_face.Bind(face, index);
+            continue;
+          }
+          const std::size_t other = first_of.at(solid_of_face.Find(face));
+          const std::size_t old = first_of.at(index);
+          std::replace(first_of.begin(), first_of.end(), std::max(old, other),
+                       std::min(old, other));
+        }
+      }
+    }
+    std::map<std::size_t, std::vector<std::size_t>> connected;
+    for (std::size_t index = 0; index < solids.size(); ++index)
+    {
+      connected[first_of.at(index)].push_back(index);
+    }
+    std::vector<std::vector<std::size_t>> result;
+    result.reserve(connected.size());
+    for (auto &[first, indices] : connected)
+    {
+      result.push_back(std::move(indices));
+    }
+    return result;
+  }
+
+  void fuse_group(const std::string &name, const std::vector<std::size_t> &numbers)
+  {
+    std::vector<TopoDS_Shape> solids;
+    solids.reserve(numbers.size());
+    for (const std::size_t number : numbers)
+    {
+      solids.push_back(find_solid(number));
+    }
+    BOPAlgo_PaveFiller intersections;
+    intersect(intersections, numbers);
+    const auto connected = find_connected(intersections, solids);
+    if (connected.size() == numbers.size())
+    {
+      return; // Nothing touches.
+    }
+    BOPAlgo_BOP fusion;
+    fusion.SetOperation(BOPAlgo_FUSE);
+    fusion.AddArgument(solids.front());
+    for (std::size_t index = 1; index < solids.size(); ++index)
+    {
+      fusion.AddTool(solids.at(index));
+    }
+    fusion.SetRunParallel(true);
+    fusion.PerformWithFiller(intersections);
+    check(fusion);
+    SolidOfFace solid_of_face;
+    for (const TopoDS_Shape &solid : list_shapes(fusion.Shape(), TopAbs_SOLID))
+    {
+      for (const TopoDS_Shape &face : list_shapes(solid, TopAbs_FACE))
+      {
+        solid_of_face.Bind(face, solid);
+      }
+    }
+    for (const std::vector<std::size_t> &indices : connected)
+    {
+      if (indices.size() > 1)
+      {
+        std::vector<std::size_t> touching;
+        touching.reserve(indices.size());
+        for (const std::size_t index : indices)
+        {
+          touching.push_back(numbers.at(index));
+        }
+        merge(name, touching, fusion, solid_of_face);
+      }
+    }
+  }
+
+  // Replace the first of these parts with the solid that they became, and forget the others.
+  void merge(const std::string &name, const std::vector<std::size_t> &numbers,
+             BOPAlgo_Builder &fusion, const SolidOfFace &solid_of_face)
+  {
+    Draft merged;
+    merged.part.name = name;
+    for (const std::size_t number : numbers)
+    {
+      find_colors(fusion, number, merged.colors);
+      merged.part.sources.push_back(static_cast<int>(number));
+    }
+    std::sort(merged.part.sources.begin(), merged.part.sources.end());
+    ShapeIndex solids;
+    for (const auto &[face, color] : merged.colors.Items())
+    {
+      if (const TopoDS_Shape *solid = solid_of_face.Seek(face); solid != nullptr)
+      {
+        solids.Add(*solid);
+      }
+    }
+    // Parts that touch are one solid. OCCT can give several if the shapes are not precise.
+    if (solids.Extent() != 1)
+    {
+      throw std::runtime_error("OCCT cannot fuse the group '" + name + "': its result has " +
+                               std::to_string(solids.Extent()) + " solids for parts that touch");
+    }
+    merged.part.shape = solids(1);
+    const auto first = static_cast<std::size_t>(merged.part.sources.front());
+    merged.part.color = _drafts.at(first).part.color;
+    for (const int number : merged.part.sources)
+    {
+      _is_replaced.insert(static_cast<std::size_t>(number));
+    }
+    _results[first].push_back(std::move(merged));
+  }
+
+  void split_solids(const std::vector<std::size_t> &numbers)
+  {
+    BOPAlgo_PaveFiller intersections;
+    intersect(intersections, numbers);
+    BOPAlgo_Builder builder;
+    for (const std::size_t number : numbers)
+    {
+      builder.AddArgument(find_solid(number));
+    }
+    builder.SetRunParallel(true);
+    builder.PerformWithFiller(intersections);
+    check(builder);
+    // Each piece belongs to the first part that has it.
+    NCollection_DataMap<TopoDS_Shape, std::pair<std::size_t, std::size_t>, TopTools_ShapeMapHasher>
+        places;
+    for (const std::size_t number : numbers)
+    {
+      const Draft &draft = _drafts.at(number);
+      ShapeColors colors;
+      find_colors(builder, number, colors);
+      std::vector<Draft> &pieces = _results[number];
+      _is_replaced.insert(number);
+      for (const TopoDS_Shape &shape : find_images(builder, find_solid(number)))
+      {
+        if (places.IsBound(shape))
+        {
+          const auto &[owner, index] = places.Find(shape);
+          _results.at(owner).at(index).part.sources.push_back(static_cast<int>(number));
+          continue;
+        }
+        places.Bind(shape, {number, pieces.size()});
+        Draft piece;
+        piece.part = draft.part;
+        piece.part.shape = shape;
+        for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
+        {
+          if (const std::optional<FileColor> *color = colors.Seek(face); color != nullptr)
+          {
+            piece.colors.Bind(face, *color);
+          }
+        }
+        pieces.push_back(std::move(piece));
+      }
+    }
+  }
+
+  // The new model. A part stays at the place of its first source.
+  CadModel build()
+  {
+    std::vector<Draft> drafts;
+    for (std::size_t number = 0; number < _drafts.size(); ++number)
+    {
+      if (_is_replaced.count(number) == 0)
+      {
+        drafts.push_back(std::move(_drafts.at(number)));
+      }
+      else if (const auto results = _results.find(number); results != _results.end())
+      {
+        std::move(results->second.begin(), results->second.end(), std::back_inserter(drafts));
+      }
+    }
+    std::vector<TopoDS_Shape> shapes;
+    shapes.reserve(drafts.size());
+    for (const Draft &draft : drafts)
+    {
+      shapes.push_back(draft.part.shape);
+    }
+    const TopoDS_Compound shape = make_compound(shapes);
+    const ShapeIndex faces = list_shapes(shape, TopAbs_FACE);
+    std::vector<Part> parts;
+    parts.reserve(drafts.size());
+    for (Draft &draft : drafts)
+    {
+      FaceColors colors;
+      for (const TopoDS_Shape &face : list_shapes(draft.part.shape, TopAbs_FACE))
+      {
+        const int number = faces.FindIndex(face) - 1;
+        draft.part.faces.push_back(number);
+        const std::optional<FileColor> *own_color = draft.colors.Seek(face);
+        if (const auto color = own_color == nullptr ? draft.part.color : *own_color; color)
+        {
+          colors[number] = *color;
+        }
+      }
+      std::sort(draft.part.faces.begin(), draft.part.faces.end());
+      set_colors(draft.part, colors);
+      parts.push_back(std::move(draft.part));
+    }
+    StdPrs_ToolTriangulatedShape::Tessellate(shape, make_handle<Prs3d_Drawer>());
+    return {shape, std::move(parts), std::move(_missing_shapes), _undefined_references};
+  }
+
+  MissingShapes _missing_shapes;
+  int _undefined_references;
+  std::vector<Draft> _drafts;
+  // The parts that a new one replaces, and the new ones at the place of their first source
+  std::set<std::size_t> _is_replaced;
+  std::map<std::size_t, std::vector<Draft>> _results;
+};
+
+// The numbers of the parts whose shape breaks a rule of OCCT
+inline std::vector<int> find_invalid_parts(const CadModel &model)
+{
+  // A part that the assembly repeats needs one check.
+  NCollection_DataMap<TopoDS_Shape, bool, TopTools_ShapeMapHasher> is_valid;
+  std::vector<int> numbers;
+  for (std::size_t index = 0; index < model.parts().size(); ++index)
+  {
+    const TopoDS_Shape shape = model.parts().at(index).shape.Located(TopLoc_Location());
+    if (!is_valid.IsBound(shape))
+    {
+      is_valid.Bind(shape, BRepCheck_Analyzer(shape).IsValid());
+    }
+    if (!is_valid.Find(shape))
+    {
+      numbers.push_back(static_cast<int>(index));
+    }
+  }
+  return numbers;
+}
+
+} // namespace composeui_cad

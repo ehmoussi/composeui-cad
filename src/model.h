@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -20,7 +21,8 @@ using MissingShapes = std::map<std::string, int>;
 // Red, green, and blue, as on the screen (sRGB)
 using FileColor = std::array<std::uint8_t, 3>;
 
-// A part of the model, as the file describes it. The numbers of the faces start from 0.
+// A part of the model, from the file or from an operation on other parts. The numbers of the faces
+// start from 0.
 struct Part
 {
   std::optional<std::string> name;
@@ -29,6 +31,10 @@ struct Part
   std::optional<FileColor> color;
   // Of the faces that have another color than the part, or none while the part has one
   std::map<int, std::optional<FileColor>> face_colors;
+  // The parts of the previous model that an operation made it from
+  std::vector<int> sources;
+  // At its place in the model
+  TopoDS_Shape shape;
 };
 
 // `_core` creates a model and `_viewer` displays it: they share this type. nanobind finds a type by
@@ -37,23 +43,17 @@ struct Part
 class CadModel
 {
 public:
-  // Each face belongs to one part.
+  // Each face belongs to a part, or to several that share it.
   CadModel(TopoDS_Shape shape, std::vector<Part> parts, MissingShapes missing_shapes,
            int undefined_references)
       : _shape(std::move(shape)), _parts(std::move(parts)),
         _missing_shapes(std::move(missing_shapes)), _undefined_references(undefined_references)
   {
-    std::size_t count = 0;
-    for (const Part &part : _parts)
-    {
-      count += part.faces.size();
-    }
-    _part_of_face.resize(count);
     for (std::size_t index = 0; index < _parts.size(); ++index)
     {
       for (const int face : _parts.at(index).faces)
       {
-        _part_of_face.at(static_cast<std::size_t>(face)) = static_cast<int>(index);
+        _part_of_face.try_emplace(face, static_cast<int>(index));
       }
     }
   }
@@ -65,14 +65,11 @@ public:
   {
     return _parts;
   }
-  // The part that has this face, or nothing if the model does not have the face
+  // The first part that has this face, or nothing if the model does not have the face
   [[nodiscard]] std::optional<int> part_of_face(int face) const
   {
-    if (face < 0 || static_cast<std::size_t>(face) >= _part_of_face.size())
-    {
-      return std::nullopt;
-    }
-    return _part_of_face.at(static_cast<std::size_t>(face));
+    const auto part = _part_of_face.find(face);
+    return part == _part_of_face.end() ? std::nullopt : std::optional(part->second);
   }
   [[nodiscard]] const MissingShapes &missing_shapes() const
   {
@@ -86,7 +83,7 @@ public:
 private:
   TopoDS_Shape _shape;
   std::vector<Part> _parts;
-  std::vector<int> _part_of_face;
+  std::unordered_map<int, int> _part_of_face;
   MissingShapes _missing_shapes;
   int _undefined_references;
 };

@@ -646,6 +646,38 @@ def test_model_has_the_colors_of_its_file(qtbot: QtBot) -> None:
     assert color_at(*top).blue() > color_at(*top).red()
 
 
+def test_new_model_of_an_operation_is_displayed(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.set_edges(is_shown=False)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+
+    def draw(model: composeui_cad.CadModel) -> QImage:
+        widget.set_model(model)
+        # The fit depends on the faces inside the model.
+        widget.set_camera((60, 30, 400), (60, 30, 0), (0, 1, 0))
+        return widget.grabFramebuffer()
+
+    model = read_step(ASSEMBLY_STEP_FILE)
+    before = draw(model)
+    widget.clear_model()
+    assert widget.grabFramebuffer() != before
+    # The parts have the same surfaces and colors from outside.
+    changed = (composeui_cad.split_parts(model), composeui_cad.fuse_parts(model, {"all": range(4)}))
+    for image in map(draw, changed):
+        different = [
+            (x, y)
+            for x in range(image.width())
+            for y in range(image.height())
+            if image.pixel(x, y) != before.pixel(x, y)
+        ]
+        # The rounding can move the side of a bolt, which the camera sees as a line.
+        assert len(different) < image.height()
+    _click_model(qtbot, widget)
+
+
 def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
