@@ -9,6 +9,7 @@
 #include "occt_handle.h"
 #include "part_operations.h"
 #include "part_reader.h"
+#include "part_writer.h"
 #include "segfault_guard.h"
 
 #include <cstdint>
@@ -30,6 +31,10 @@
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
 #include <Interface_InterfaceModel.hxx>
+#include <Message.hxx>
+#include <Message_Gravity.hxx>
+#include <Message_Messenger.hxx>
+#include <Message_Printer.hxx>
 #include <STEPControl_Reader.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Handle.hxx>
@@ -65,6 +70,7 @@ using composeui_cad::Part;
 using composeui_cad::PartGroup;
 using composeui_cad::PartOperation;
 using composeui_cad::PartReader;
+using composeui_cad::PartWriter;
 
 namespace
 {
@@ -306,6 +312,17 @@ std::vector<int> find_invalid_parts(const CadModel &model)
   return run_operation([&] { return composeui_cad::find_invalid_parts(model); });
 }
 
+void write_step(const CadModel &model, const std::string &path,
+                const std::vector<std::vector<std::string>> &assemblies)
+{
+  run_operation([&] { PartWriter().write(model, assemblies, path); });
+}
+
+void write_brep(const CadModel &model, const std::string &path)
+{
+  run_operation([&] { composeui_cad::write_brep(model, path); });
+}
+
 // This function runs without the GIL, so that a thread can read a file while the others run. It
 // must not use a Python object.
 CadModel read_step(const std::string &path)
@@ -365,6 +382,12 @@ std::string to_text(const FileColor &color)
 NB_MODULE(_core, m)
 {
   m.doc() = "Geometry of composeui-cad, without OpenGL";
+
+  // OCCT describes each file that it writes on the standard output. Keep its warnings and errors.
+  for (const Handle(Message_Printer) &printer : Message::DefaultMessenger()->Printers())
+  {
+    printer->SetTraceLevel(Message_Warning);
+  }
 
   nb::class_<Part>(m, "Part")
       .def("__copy__", [](const nb::object &self) { return self; })
@@ -454,6 +477,8 @@ NB_MODULE(_core, m)
   m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &find_invalid_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("write_step", &write_step, nb::call_guard<nb::gil_scoped_release>());
+  m.def("write_brep", &write_brep, nb::call_guard<nb::gil_scoped_release>());
   m.def("read_step", &read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(
       Read a STEP file.
   )pbdoc");

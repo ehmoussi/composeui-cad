@@ -1,14 +1,19 @@
-"""Fuse, split, and check the parts of a model."""
+"""Fuse, split, check, and write the parts of a model."""
 
 from __future__ import annotations
 
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from composeui_cad import _core
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
+    from composeui_cad import StrPath
     from composeui_cad._core import CadModel
 
 
@@ -77,3 +82,50 @@ def find_invalid_parts(model: CadModel) -> list[int]:
     does not report a surface that is open. See ``fuse_parts`` for the threads.
     """
     return _core.find_invalid_parts(model)
+
+
+@contextmanager
+def _replace_when_written(path: StrPath) -> Iterator[str]:
+    """Give a temporary path. Its file replaces ``path`` only once it is complete."""
+    target = Path(path).resolve()
+    with tempfile.TemporaryDirectory(prefix=".composeui-cad-", dir=target.parent) as directory:
+        temporary = Path(directory) / "model"
+        yield str(temporary)
+        if target.exists():
+            shutil.copymode(target, temporary)
+        temporary.replace(target)
+
+
+def write_step(
+    model: CadModel, path: StrPath, groups: Mapping[str, Iterable[int]] | None = None
+) -> None:
+    """Write the parts of the model in a STEP file, with their names, colors, and assemblies.
+
+    ``Part.path`` gives the assemblies of each part. Two assemblies with the same path become one.
+    ``groups`` gives numbers of parts by the name of a group: these parts are then in an assembly
+    with this name, instead of their own ones. What belongs to no part, such as a wire, is not in
+    the file.
+
+    The lengths are in millimeters. Parts that share a face, after ``split_parts``, have their own
+    copy of it in the file: use ``write_brep`` to keep it shared.
+
+    Raise ``ValueError`` for wrong groups, as ``fuse_parts``, ``OSError`` if the directory cannot
+    receive the file, and ``RuntimeError`` if OCCT cannot write it. An existing file is replaced
+    only by a complete one. The function releases the GIL and waits as ``fuse_parts``.
+    """
+    paths = [list(part.path) for part in model.parts]
+    for name, numbers in list_groups(model, groups or {}):
+        for number in numbers:
+            paths[number] = [name]
+    with _replace_when_written(path) as temporary:
+        _core.write_step(model, temporary, paths)
+
+
+def write_brep(model: CadModel, path: StrPath) -> None:
+    """Write the shapes of the model in a BREP file, the format of OCCT.
+
+    Parts that share a face still share it in the file, which also has what belongs to no part. It
+    has no name and no color. See ``write_step`` for the errors.
+    """
+    with _replace_when_written(path) as temporary:
+        _core.write_brep(model, temporary)

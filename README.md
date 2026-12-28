@@ -12,11 +12,11 @@ behind it.
 Today, the package loads STEP files, displays a model in a Qt widget or in a
 [ComposeUI](https://github.com/ehmoussi/composeui) view, tells which face the user clicks, and shows
 groups of faces in color. It gives the parts of the file, with their names and colors. It fuses the
-parts that touch or overlap, cuts the parts where they meet, and finds the parts with a wrong shape.
+parts that touch or overlap, cuts the parts where they meet, finds the parts with a wrong shape, and
+writes STEP and BREP files.
 
 These features are planned, and are not available yet:
 
-- **Exchange:** STEP export.
 - **Display:** the ComposeUI view on the web.
 - **Interaction:** selection of parts and edges, and access to the mouse events and to temporary
   drawings, so that an application can build its own tools.
@@ -243,6 +243,27 @@ new part comes from.
 - A large assembly can take several seconds. OCCT uses several processors, and the functions release
   the GIL as `read_step` does.
 
+### Write a file
+
+```python
+cad.write_step(fused, "fused.step")
+cad.write_step(cad_model, "grouped.step", groups)
+cad.write_brep(cad.split_parts(cad_model), "split.brep")
+```
+
+`write_step` writes the parts with their names, their colors, and the assemblies of `path`. The
+order of the parts can change, and two assemblies with the same path become one. With groups, the
+parts of each group are in one assembly with its name, instead of their own assemblies. The lengths
+are in millimeters. The file does not have what belongs to no part, such as a wire, nor what
+`read_step` does not read, such as dimensions and tolerances. An incomplete model gives no warning:
+check `missing_shapes`.
+
+STEP cannot share a face between two parts: each one has its own copy. `write_brep` writes the
+format of OCCT, which keeps the shared faces and the wires, but no name and no color.
+
+Both write a temporary file beside the target. An existing file is replaced only when the new one is
+complete.
+
 ### Keep the window responsive
 
 A large file can take several seconds. `read_step` releases Python's global lock (the GIL), so
@@ -273,8 +294,8 @@ loader.start()
 ```
 
 Keep a reference to the thread, and call `loader.wait()` before the application exits.
-`examples/qt_window.py` is a complete example. Reads and operations on parts run one after the
-other. Do not fork the process during one of them: the next one in the child process would wait
+`examples/qt_window.py` is a complete example. Reads, operations on parts, and writes run one after
+the other. Do not fork the process during one of them: the next one in the child process would wait
 forever. With `multiprocessing`, use the `spawn` method.
 
 `read_step` also creates the triangles that the viewer displays, so that the first display does less
@@ -289,7 +310,7 @@ This protection has limits:
 
 - A crash while OCCT reads the names or the colors loses only these.
 - The memory that OCCT used for the lost shapes is not released.
-- It does not cover a crash while OCCT parses the file, fuses, splits, or checks parts, a
+- It does not cover a crash while OCCT parses the file, fuses, splits, checks, or writes parts, a
   crash in the viewer, or another type of crash. These still end the process.
 - OCCT can also crash while it creates the triangles of a face. `read_step` then keeps the face, but
   the viewer can display it incompletely, and `missing_shapes` does not count it.

@@ -1,7 +1,10 @@
-"""Test the operations on the parts of a model."""
+"""Test the operations on the parts of a model, and the files that they give."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,6 +52,19 @@ def test_fuse_makes_one_part_of_those_that_touch(blocks: cad.CadModel) -> None:
     assert (corner.name, corner.path, corner.color) == ("corner", ("machine",), GREEN)
     assert corner.sources == (2,)
     assert sorted(beam.faces + corner.faces) == list(range(20))
+
+
+def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Path) -> None:
+    def read_shapes() -> bytes:
+        cad.write_brep(assembly, tmp_path / "shapes.brep")
+        return (tmp_path / "shapes.brep").read_bytes()
+
+    # The file has the tolerances and the triangles, which OCCT can change.
+    before = read_shapes()
+    cad.fuse_parts(assembly, {"all": range(4)})
+    cad.split_parts(assembly)
+    cad.write_step(assembly, tmp_path / "written.step")
+    assert read_shapes() == before
 
 
 def test_fuse_connects_parts_through_others(assembly: cad.CadModel) -> None:
@@ -122,6 +138,16 @@ def test_face_without_a_surface_does_not_stop_an_operation() -> None:
         assert _describe(changed) == _describe(model)
 
 
+def test_edge_of_no_part_is_only_in_the_brep_file(tmp_path: Path) -> None:
+    model = cad.read_step(STEP_FILES / "loose_edge.step")
+    counts = []
+    for shown in (model, cad.split_parts(model)):
+        cad.write_brep(shown, tmp_path / "edge.brep")
+        counts.append((tmp_path / "edge.brep").read_text(encoding="utf-8").splitlines().count("Ed"))
+    # A box has 12 edges.
+    assert counts == [13, 12]
+
+
 @pytest.mark.parametrize(
     ("groups", "message"),
     [
@@ -131,10 +157,13 @@ def test_face_without_a_surface_does_not_stop_an_operation() -> None:
     ],
 )
 def test_wrong_groups_are_refused(
-    blocks: cad.CadModel, groups: dict[str, list[int]], message: str
+    blocks: cad.CadModel, tmp_path: Path, groups: dict[str, list[int]], message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
         cad.fuse_parts(blocks, groups)
+    with pytest.raises(ValueError, match=message):
+        cad.write_step(blocks, tmp_path / "blocks.step", groups)
+    assert not list(tmp_path.iterdir())
 
 
 def test_face_outside_its_surface_is_invalid(tmp_path: Path) -> None:
@@ -147,3 +176,232 @@ def test_face_outside_its_surface_is_invalid(tmp_path: Path) -> None:
     # The two bolts are the same shape.
     assert cad.find_invalid_parts(cad.read_step(path)) == [1, 2]
     assert cad.find_invalid_parts(cad.read_step(STEP_FILES / "assembly.step")) == []
+
+
+@pytest.mark.parametrize("name", ["assembly.step", "antenna.step", "nist_ctc_04_asme1_rd.stp"])
+def test_step_file_keeps_the_parts(tmp_path: Path, name: str) -> None:
+    model = cad.read_step(STEP_FILES / name)
+    path = tmp_path / "written.step"
+    cad.write_step(model, path)
+    written = cad.read_step(path)
+    assert _describe(written) == _describe(model)
+    assert written.missing_shapes == {}
+    assert written.undefined_references == 0
+    # The parts are still at the same places: they touch as before.
+    assert _describe(cad.split_parts(written)) == _describe(cad.split_parts(model))
+
+
+def test_step_file_has_the_groups_as_assemblies(assembly: cad.CadModel, tmp_path: Path) -> None:
+    path = tmp_path / "pièces.step"
+    cad.write_step(assembly, str(path), {"vis é": [1, 2]})
+    parts = cad.read_step(path).parts
+    assert [(part.name, part.path) for part in parts] == [
+        ("frame", ("machine",)),
+        ("pièce", ("machine",)),
+        ("bolt", ("vis é",)),
+        ("bolt", ("vis é",)),
+    ]
+
+
+def test_step_file_keeps_each_part_of_an_operation(blocks: cad.CadModel, tmp_path: Path) -> None:
+    path = tmp_path / "blocks.step"
+    fused = cad.fuse_parts(blocks, {"beam": [0, 1]})
+    cad.write_step(fused, path)
+    assert _describe(cad.read_step(path)) == _describe(fused)
+    split = cad.split_parts(blocks)
+    cad.write_step(split, path)
+    parts = cad.read_step(path).parts
+    assert [(part.name, part.color) for part in parts] == [
+        (part.name, part.color) for part in split.parts
+    ]
+    # STEP cannot share a face between two parts.
+    assert [len(part.faces) for part in parts] == [6] * 4
+    assert len({face for part in parts for face in part.faces}) == 4 * 6
+
+
+def test_step_file_keeps_parts_without_a_name(tmp_path: Path) -> None:
+    content = (STEP_FILES / "blocks.step").read_text(encoding="utf-8")
+    source = tmp_path / "nameless.step"
+    for name in ("machine", "base"):
+        content = content.replace(f"'{name}'", "''")
+    source.write_text(content, encoding="utf-8")
+    model = cad.read_step(source)
+    assert model.parts[0].name is None
+    path = tmp_path / "written.step"
+    cad.write_step(model, path)
+    assert _describe(cad.read_step(path)) == _describe(model)
+
+
+def _list_face_colors(part: cad.Part) -> list[str]:
+    return sorted(str(part.face_colors.get(face, part.color)) for face in part.faces)
+
+
+def test_step_file_keeps_the_colors_of_a_shared_face(pairs: cad.CadModel, tmp_path: Path) -> None:
+    split = cad.split_parts(pairs)
+    assert len(set(split.parts[1].faces) & set(split.parts[2].faces)) == 1
+    path = tmp_path / "split.step"
+    cad.write_step(split, path)
+    written = cad.read_step(path)
+    assert list(map(_list_face_colors, written.parts)) == list(map(_list_face_colors, split.parts))
+
+
+def test_step_file_has_each_use_of_a_part(pairs: cad.CadModel, tmp_path: Path) -> None:
+    content = (STEP_FILES / "pairs.step").read_text(encoding="utf-8")
+    source, path = tmp_path / "nameless.step", tmp_path / "written.step"
+    source.write_text(content.replace("'machine'", "''"), encoding="utf-8")
+    model = cad.read_step(source)
+    assert {part.path for part in model.parts} == {()}
+    # The part 0 is in no assembly, and the part 2 is another use of it.
+    cad.write_step(model, path, {"group": [2]})
+    assert sorted((part.name, part.path) for part in cad.read_step(path).parts) == [
+        ("arm", ()),
+        ("arm", ()),
+        ("base", ()),
+        ("base", ("group",)),
+    ]
+    # A part that the assembly repeats is once in the file, also after an operation.
+    products = len({part.name for part in pairs.parts})
+    for kept in (pairs, cad.fuse_parts(pairs, {"arms": [1, 3]})):
+        cad.write_step(kept, path)
+        assert path.read_text(encoding="utf-8").count("MANIFOLD_SOLID_BREP(") == products
+
+
+def test_step_file_keeps_two_names_of_one_shape(tmp_path: Path) -> None:
+    content = (STEP_FILES / "assembly.step").read_text(encoding="utf-8")
+    for old in ("PRODUCT('bolt','bolt'", "PRODUCT('pair','pair'", "PRODUCT('machine','machine'"):
+        content = content.replace(old, "PRODUCT('',''")
+    source, path = tmp_path / "names.step", tmp_path / "written.step"
+    source.write_text(content, encoding="utf-8")
+    model = cad.read_step(source)
+    assert [part.name for part in model.parts[1:3]] == ["left bolt", "right bolt"]
+    cad.write_step(model, path)
+    names = [part.name for part in cad.read_step(path).parts]
+    assert sorted(map(str, names)) == ["frame", "left bolt", "pièce", "right bolt"]
+
+
+def test_brep_file_keeps_the_shared_faces(blocks: cad.CadModel, tmp_path: Path) -> None:
+    def count_faces(model: cad.CadModel) -> int:
+        path = tmp_path / "blocks.brep"
+        cad.write_brep(model, path)
+        return path.read_text(encoding="utf-8").splitlines().count("Fa")
+
+    # The overlap shares a face with each of the two parts beside it.
+    assert count_faces(cad.split_parts(blocks)) == 4 * 6 - 2
+
+
+def test_target_that_cannot_be_replaced_is_an_os_error(
+    blocks: cad.CadModel, tmp_path: Path
+) -> None:
+    path = tmp_path / "blocks.step"
+    path.mkdir()
+    (path / "important").touch()
+    with pytest.raises(OSError, match=r"blocks\.step"):
+        cad.write_step(blocks, path)
+    with pytest.raises(OSError, match="missing"):
+        cad.write_brep(blocks, tmp_path / "missing" / "blocks.brep")
+    assert [item.name for item in tmp_path.rglob("*")] == ["blocks.step", "important"]
+
+
+def _run_child(script: str, *arguments: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603  # Interpreter and script are fixed.
+        [sys.executable, "-c", script, *map(str, arguments)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def test_write_prints_nothing(tmp_path: Path) -> None:
+    script = """
+import sys
+import composeui_cad as cad
+
+model = cad.read_step(sys.argv[1])
+cad.write_step(cad.fuse_parts(model, {"beam": [0, 1]}), sys.argv[2])
+cad.write_brep(model, sys.argv[2])
+"""
+    result = _run_child(script, STEP_FILES / "blocks.step", tmp_path / "written")
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Limits the size of the files of a process")
+@pytest.mark.parametrize("function", ["write_step", "write_brep"])
+def test_incomplete_file_does_not_replace_the_old_one(tmp_path: Path, function: str) -> None:
+    script = """
+import resource, signal, sys
+import composeui_cad as cad
+
+model = cad.read_step(sys.argv[1])
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (5000, 5000))
+try:
+    getattr(cad, sys.argv[3])(model, sys.argv[2])
+except RuntimeError as error:
+    assert "cannot write" in str(error), error
+else:
+    raise AssertionError("no error")
+"""
+    path = tmp_path / "old"
+    path.write_text("old", encoding="utf-8")
+    result = _run_child(script, STEP_FILES / "blocks.step", path, Path(function))
+    assert result.returncode == 0, result.stderr
+    assert path.read_text(encoding="utf-8") == "old"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires the permissions of POSIX")
+def test_new_file_has_the_permissions_of_the_old_one(blocks: cad.CadModel, tmp_path: Path) -> None:
+    path = tmp_path / "private.brep"
+    private = 0o600
+    path.touch(mode=private)
+    cad.write_brep(blocks, path)
+    assert path.stat().st_size > 0
+    assert path.stat().st_mode & 0o777 == private
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a named pipe")
+@pytest.mark.parametrize("call", ["write_step(model, pipe, [[]] * 3)", "write_brep(model, pipe)"])
+def test_other_threads_run_during_a_write(tmp_path: Path, call: str) -> None:
+    # The write waits for a reader of the pipe, which is the main thread. The public functions
+    # write a new file, so give the pipe to the native ones.
+    script = f"""
+import os, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from composeui_cad import _core
+
+model, pipe = _core.read_step(sys.argv[1]), sys.argv[2]
+os.mkfifo(pipe)
+with ThreadPoolExecutor(1) as executor:
+    future = executor.submit(lambda: _core.{call})
+    assert Path(pipe).read_bytes()
+    future.result()
+"""
+    result = _run_child(script, STEP_FILES / "blocks.step", tmp_path / "pipe")
+    assert result.returncode == 0, result.stderr
+
+
+def test_operations_run_on_several_threads(tmp_path: Path) -> None:
+    script = """
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+import composeui_cad as cad
+
+model = cad.read_step(sys.argv[1])
+barrier = Barrier(4)
+
+def run(number):
+    barrier.wait()
+    path = f"{sys.argv[2]}-{number}"
+    cad.write_step(cad.fuse_parts(model, {"beam": [0, 1]}), path)
+    parts = len(cad.split_parts(cad.read_step(path)).parts)
+    return parts, cad.find_invalid_parts(model)
+
+with ThreadPoolExecutor(4) as executor:
+    for _ in range(5):
+        assert list(executor.map(run, range(4))) == [(2, [])] * 4
+"""
+    result = _run_child(script, STEP_FILES / "blocks.step", tmp_path / "written")
+    assert result.returncode == 0, result.stderr

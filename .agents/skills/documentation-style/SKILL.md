@@ -15,7 +15,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 
 | Document | Audience | Owns |
 | --- | --- | --- |
-| `README.md` | Users of the package | Scope, what exists, installation and build requirements, running the examples, importing the package, loading a STEP file, changing parts, showing a model in a ComposeUI application, and viewer errors and recovery |
+| `README.md` | Users of the package | Scope, what exists, installation and build requirements, running the examples, importing the package, loading a STEP file, changing and writing parts, showing a model in a ComposeUI application, and viewer errors and recovery |
 | Docstrings and `.pyi` files | Callers of the Python API | The contract at its point of use |
 | `AGENTS.md` | Coding agents | Setup, commands, architecture, and project rules |
 | `.agents/skills/*/SKILL.md` | Coding agents | One focused workflow |

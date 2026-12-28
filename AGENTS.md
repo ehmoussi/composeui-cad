@@ -2,11 +2,11 @@
 
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
 files with their colors, give the face that the user clicks, and color groups of faces. The package
-also fuses, splits, and checks the parts of a model. `GeometryView` shows a model in a ComposeUI
+also fuses, splits, and writes the parts of a model. `GeometryView` shows a model in a ComposeUI
 application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
-nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads and changes models, and
+nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and writes models, and
 `_viewer` displays them.
 
 ## Setup and commands
@@ -79,7 +79,7 @@ smoke-test a wheel, and run `make test`. The repair excludes the glvnd libraries
 
 ```text
 src/composeui_cad/__init__.py        # public Python API
-src/composeui_cad/_operations.py     # fuse, split, and check the parts of a model
+src/composeui_cad/_operations.py     # fuse, split, check, and write the parts of a model
 src/composeui_cad/viewer.py          # public API of the native viewer and its errors
 src/composeui_cad/_core.pyi          # type stub for the geometry extension
 src/composeui_cad/_viewer.pyi        # type stub for the viewer extension
@@ -98,6 +98,7 @@ src/model.h                          # model that _core creates and _viewer disp
 src/part_reader.h                    # reads the parts of a file, with their names and colors
 src/part_faces.h                     # numbers and colors of the faces of the parts
 src/part_operations.h                # fuses, splits, and checks the parts of a model
+src/part_writer.h                    # writes a STEP or BREP file
 src/occt_handle.h                    # creates an OCCT object that a handle owns
 src/egl_operation.h                  # runs a native operation and restores the EGL context
 src/segfault_guard.h                 # lets OCCT turn a crash into a failed shape
@@ -151,6 +152,8 @@ dependency artifacts, not sources to edit for a feature.
   colors come after it, each protected on its own: a damaged color must not lose the shapes.
 - **An operation on parts works on a copy of the shapes, and gives a new model.** OCCT can change
   the shapes that it receives, while another thread displays them.
+- **A new file replaces the old one only when it is complete.** Write beside the target, then rename
+  it.
 - **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
   its viewer at any time. `_create_viewer` gives this state to the next viewer.
 - **A viewer that can be half changed becomes invalid.** Raise `ViewerInvalidError` and let the
