@@ -65,3 +65,45 @@ run()
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "nanobind: leaked" not in result.stderr, result.stderr
+
+
+def test_qt_example_ends_without_a_leak_message() -> None:
+    script = """
+import gc
+import runpy
+
+from qtpy.QtCore import QThread, QTimer
+from qtpy.QtWidgets import QApplication
+
+run_application = QApplication.exec
+
+def close_when_the_files_are_read():
+    loaders = [item for item in gc.get_objects() if isinstance(item, QThread)]
+    assert loaders
+    if all(loader.isFinished() for loader in loaders):
+        QApplication.processEvents()  # Give the last model to the window.
+        print("The files are read")
+        QApplication.quit()
+
+def run_until_the_files_are_read(*_):
+    timer = QTimer()
+    timer.timeout.connect(close_when_the_files_are_read)
+    timer.start(50)
+    return run_application()
+
+QApplication.exec = run_until_the_files_are_read
+runpy.run_module("examples.qt_window", run_name="__main__")
+"""
+    result = subprocess.run(  # noqa: S603  # Fixed script and interpreter.
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "The files are read" in result.stdout, result.stdout + result.stderr
+    assert "Error:" not in result.stdout, result.stdout
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "nanobind: leaked" not in result.stderr, result.stderr
