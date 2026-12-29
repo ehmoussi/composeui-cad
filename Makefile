@@ -97,6 +97,10 @@ pyright:
 pyrefly:
 	uv run --locked --all-extras pyrefly check
 
+# git's hooks of .githooks/ in this clone: a commit's branch and message follow AGENTS.md
+.PHONY: hooks
+hooks:
+	git config core.hooksPath .githooks
 
 TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
 PYTEST_ARGS ?=

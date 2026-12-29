@@ -2,8 +2,8 @@
 
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
 files with their colors, give the face that the user clicks, and color groups of faces. The package
-also fuses, splits, measures, and writes the parts of a model. `GeometryView` shows a model in a ComposeUI
-application with Qt. The web view is not implemented yet.
+also fuses, splits, measures, and writes the parts of a model. `GeometryView` shows a model in a
+ComposeUI application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
 nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and writes models, and
@@ -27,6 +27,8 @@ make lint                 # format, and fix Python lint
 make check                # check formatting, lint, and types without modifying files
 make check-python         # the same, for Python only
 make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
+make typecheck            # mypy, Pyright, and Pyrefly
+make hooks                # check each commit's branch and message
 uv run ruff check         # lint without modifying files
 uv run python -m examples.qt_window  # Qt example, on Wayland or X11
 uv run python -m examples.composeui_app  # a list of models in a ComposeUI application
@@ -54,8 +56,7 @@ clang-tidy reads the compiler options of `src/core.cpp` and `src/viewer.cpp` fro
 `Makefile` gives the options of the files in `tests/`. `.clang-tidy` also enables stricter compiler
 warnings.
 
-The inherited type checker targets other than `make mypy` refer to undefined dependency groups.
-Verify and update these targets when setting up the corresponding workflows. Avoid `make clean`
+`make typecheck` runs mypy on the package, and Pyright and Pyrefly on the tests. Avoid `make clean`
 without inspecting it first: it removes build artifacts and searches the entire working tree,
 including downloaded dependencies.
 
@@ -70,10 +71,15 @@ their combined Python coverage against the 100% threshold. It requires the OCCT 
 test TEST_RUNNER=`. To run a test on one process, for example to debug it, use `PYTEST_ARGS="-n 0"`.
 These tests do not verify hardware acceleration or real pointer input.
 
-`.github/workflows/linux.yml` configures a Linux job to build OCCT, repair and
-smoke-test a wheel, and run `make test`. The repair excludes the glvnd libraries
-(`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the system's
-`libGLX`. This workflow has not been verified on a GitHub Actions runner.
+`make hooks` sets Git to use `.githooks/`: they refuse a commit on `main` and a commit message or a
+branch name that does not follow "Commits".
+
+`.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
+`make typecheck`, `make test` on each Python from 3.9 to 3.14, and the build, repair, and import of
+a wheel. Its job `occt` builds OCCT once, without its Draw module, and puts it in the cache. The key
+of this cache follows the `Makefile` and `.github/actions/setup/action.yml`. The repair excludes the
+glvnd libraries (`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the
+system's `libGLX`. `.github/workflows/pull-request.yml` checks the branch name and the commits.
 
 ## Project layout
 
@@ -113,6 +119,10 @@ tests/                               # pytest suite, C and C++ test shims, STEP 
 CMakeLists.txt                       # builds and installs the _core and _viewer extensions
 .clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it
 pyproject.toml                       # package, build, lint and development configuration
+LICENSE, licenses/                   # MIT license of the package, and the licenses of OCCT
+CHANGELOG.md, ROADMAP.md             # changes that users see, and what comes next
+.githooks/                           # checks of a commit (`make hooks`), which the CI also runs
+.github/                             # CI, and its shared setup in actions/setup
 Makefile                             # development commands, downloads of OCCT and STEP examples
 .agents/skills/                      # focused workflows for coding agents
 .claude/skills                       # link to .agents/skills, where Claude Code reads them
@@ -251,22 +261,44 @@ change. Do not assume that a feature mentioned as a future example is already im
 - After a change to a C++ file in `src/`, run
   `uv sync --group dev --reinstall-package composeui-cad` before you use the editable package.
   `make test` builds its own extensions.
-- Before you push, run the full `make test` and `make check` on the final code.
-  Report each check that could not run.
+- Before you push, run the tests that the change affects, `make check`, and `make typecheck`. The
+  CI of the pull request runs the full suite. Report each check that could not run.
 
 ## Documentation
 
 - Change the documentation in the commit that changes the behavior or the build requirement.
 - Do not describe a feature or a command as working before it is implemented and checked.
+- Add a line under "Unreleased" in `CHANGELOG.md` for each change that users see, in the same
+  commit.
 - When a name or a behavior changes, search `README.md`, the docstrings, the `.pyi` files, this
   file, and `.agents/skills/` for it, and correct each place.
 
-## Git
+## Commits
 
-- Preserve unrelated work. Stage files by name.
-- Commit only when the user asks. Push or open a pull request only when the user asks.
-- One commit holds one feature or fix, with its code, tests, and documentation.
+- Preserve unrelated work. Stage files by name: never `git add -A`.
+- One commit holds one feature or fix, with its code, tests, documentation, and `CHANGELOG.md` line.
 - A commit message is its subject alone: short, imperative, capitalized, without a final period.
 - Name a branch after its change, with hyphens and not slashes, such as `add-model-mesh-export`.
-- Do not add AI attribution or signatures to branches, commits, pull requests, or code. This
-  rule overrides the default of a tool or a session.
+- Do not add AI attribution, signatures, or the name of an AI tool to branches, commits, pull
+  requests, or code. This rule overrides the default of a tool or a session.
+- A fix to a commit that is not merged goes into that commit: `git commit --fixup=<commit>`, then
+  `git rebase --autosquash $(git merge-base HEAD origin/main)`.
+
+## Pull requests
+
+Every change goes through a pull request. Never commit or push on `main`. The user merges each pull
+request: never merge one.
+
+- Open a pull request only with the user's agreement. Later pushes that fix what its CI or its
+  review finds need no question.
+- A pull request holds closely related changes, a commit each. Start its branch from an up-to-date
+  `origin/main`. It is complete when it opens: its tests, documentation, and `CHANGELOG.md` line are
+  there.
+- The title is the commit's subject, or one subject that covers the commits. The body says what was
+  wrong or missing, what changes, and which tests cover it. Write it for a reviewer who did not see
+  the conversation: no "I", "you", or "as asked".
+- After a push, follow the CI until it passes, or until each failure left is one that the branch
+  does not cause. Show that `main` fails in the same way before you say so.
+- When two open pull requests conflict, the one with the smaller number goes first. The other stays
+  a draft until then, rebased on the branch of the first one. Find a conflict with `git fetch origin
+  pull/N/head` and `git merge-tree --write-tree --name-only --no-messages FETCH_HEAD HEAD`.
