@@ -1,5 +1,5 @@
-# The version of OCCT and the commands that build it. The CI builds OCCT again when this file changes:
-# keep everything else in the Makefile.
+# The version of OCCT and the commands that build it. The CI builds OCCT again when this file or a
+# patch in patches/occt changes: keep everything else in the Makefile.
 
 .PHONY: download-occt
 download-occt:
@@ -28,12 +28,23 @@ download-occt:
 		mv "$$tmp/source" vendors/occt; \
 	fi
 
+.PHONY: patch-occt
+patch-occt: download-occt
+	@set -eu; \
+	for file in patches/occt/*.patch; do \
+		if patch -d vendors/occt -p1 -R -f -s --dry-run < "$$file" > /dev/null 2>&1; then \
+			echo "$$file is already applied"; \
+		else \
+			patch -d vendors/occt -p1 -N -r - < "$$file"; \
+		fi; \
+	done
+
 OCCT_BUILD_JOBS ?= 4
 OCCT_INSTALL_PREFIX ?= $(CURDIR)/vendors/occt-egl-install
 OCCT_INSTALL_RPATH ?= $$ORIGIN;$$ORIGIN/../lib
 
 .PHONY: build-occt
-build-occt: download-occt
+build-occt: patch-occt
 	cmake -S vendors/occt -B build/occt-egl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH='$(OCCT_INSTALL_RPATH)' $(OCCT_CMAKE_ARGS) -DUSE_XLIB=OFF -DCMAKE_INSTALL_PREFIX="$(OCCT_INSTALL_PREFIX)"
 	cmake --build build/occt-egl --config Release --parallel $(OCCT_BUILD_JOBS)
 

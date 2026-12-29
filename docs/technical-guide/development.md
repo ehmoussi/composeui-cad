@@ -31,6 +31,9 @@ This downloads OCCT V8_0_1 if needed, builds it in `build/occt-egl`, and install
 - On Linux, the installed libraries use relative runtime paths to find one another.
   `OCCT_INSTALL_RPATH` can override those paths.
 - To build OCCT without installing it, run `make build-occt`.
+- The build first applies the patches in `patches/occt/`, with the command `patch`. The only one
+  releases the messages of the syntax errors of a STEP file. With an OCCT that does not have it,
+  `tests/test_memory.py` fails: run `make install-occt` again.
 
 The native extensions use the OCCT installation in `vendors/occt-egl-install`. Install the project
 and its development dependencies:

@@ -42,6 +42,11 @@ the wrong revision untouched. A matching Git checkout is accepted without archiv
 verification. Downloaded OCCT sources are ignored by Git; do not edit or commit them as
 project code.
 
+`make build-occt` applies the patches in `patches/occt/` to these sources first. Ask the user before
+you add one. The license of OCCT requires a notice with the date in each changed file: put it in the
+patch, and name the file in `licenses/README.md`. Check each patch again when the version of OCCT
+changes.
+
 `make build-occt` requires CMake, a C++ compiler, and the dependencies required by OCCT's
 enabled modules. The default configuration requires Tcl, Tk, FreeType, and EGL development
 headers, among other platform dependencies. It builds an OCCT Release configuration that uses EGL
@@ -80,7 +85,8 @@ branch name that does not follow "Commits".
 `make typecheck`, `make test` on each Python from 3.9 to 3.14, the wheels of two Pythons, and the
 build of the documentation site. A push to `main` also publishes the site on GitHub Pages. The job
 `occt` builds OCCT once, without its Draw module, and puts it in the cache. The key of this cache
-follows only `occt.mk`, so keep there what changes the build of OCCT, and nothing else.
+follows only `occt.mk` and `patches/occt/`, so keep there what changes the build of OCCT, and
+nothing else.
 `.github/workflows/pull-request.yml` checks the branch name and the commits.
 
 `.github/workflows/wheels.yml` builds the wheels, with a build of OCCT of their own, without
@@ -138,6 +144,7 @@ LICENSE, licenses/                   # MIT license of the package, and the licen
 CHANGELOG.md, ROADMAP.md             # changes that users see, and what comes next
 .githooks/                           # checks of a commit (`make hooks`), which the CI also runs
 .github/                             # CI, and its shared setup in actions/setup
+patches/occt/                        # corrections of OCCT, which its build applies
 Makefile                             # development commands, and the download of STEP examples
 occt.mk                              # version and build of OCCT, which the Makefile includes
 .agents/skills/                      # focused workflows for coding agents

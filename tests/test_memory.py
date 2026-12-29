@@ -13,8 +13,8 @@ import pytest
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 CALLS = 20
-# OCCT keeps the message of a syntax error, about 100 bytes. The other operations keep nothing.
-ALLOWED_PER_CALL = 200
+# The smallest block of malloc has 32 bytes.
+ALLOWED_PER_CALL = 16
 
 
 @pytest.mark.skipif(
@@ -73,10 +73,14 @@ kept = {}
 for name, operation in operations.items():
     for _ in range(5):  # The first calls fill caches that stay.
         operation()
-    before = count_used_bytes()
-    for _ in range(int(calls)):
-        operation()
-    kept[name] = (count_used_bytes() - before) / int(calls)
+    rounds = []
+    for _ in range(3):
+        before = count_used_bytes()
+        for _ in range(int(calls)):
+            operation()
+        rounds.append((count_used_bytes() - before) / int(calls))
+    # A leak is in each round. The threads of OCCT can fill a cache in one.
+    kept[name] = min(rounds)
 # OCCT also prints, so the result has its own file.
 Path(directory, "kept.json").write_text(json.dumps(kept))
 """
