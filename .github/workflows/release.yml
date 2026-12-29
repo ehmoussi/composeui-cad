@@ -104,6 +104,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           python-version: ${{ matrix.python-version }}
+          enable-cache: false
       - name: Download the version from TestPyPI
         # only ComposeUI CAD: a dependency from TestPyPI could be anyone's upload
         run: |

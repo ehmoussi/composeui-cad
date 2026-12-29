@@ -39,8 +39,8 @@ runs:
     - uses: astral-sh/setup-uv@v10.2.0
       with:
         python-version: ${{ inputs.python-version }}
-        enable-cache: true
-        cache-dependency-glob: uv.lock
+        # 580 MB for each Python: it saves no time, and GitHub could remove OCCT to make room for it
+        enable-cache: false
 
     - name: Install the project
       shell: bash
