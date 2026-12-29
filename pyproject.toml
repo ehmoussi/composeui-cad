@@ -1,13 +1,39 @@
 [project]
 name = "composeui-cad"
 dynamic = ["version"]
-description = "Add your description here"
+description = "Read, show, measure, fuse, and split CAD models (STEP files) in Python"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "licenses/*"]
 authors = [
     { name = "El Hadi Moussi", email = "50993404+ehmoussi@users.noreply.github.com" },
 ]
 requires-python = ">=3.9"
+keywords = ["cad", "step", "brep", "opencascade", "occt", "3d", "viewer", "qt", "composeui"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Typing :: Typed",
+]
 dependencies = ["typing-extensions>=4.16.0"]
+
+[project.urls]
+Homepage = "https://github.com/ehmoussi/composeui-cad"
+Source = "https://github.com/ehmoussi/composeui-cad"
+Issues = "https://github.com/ehmoussi/composeui-cad/issues"
+Changelog = "https://github.com/ehmoussi/composeui-cad/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 qt = ["qtpy>=2.4.3", "pyside6>=6.10.3"]
