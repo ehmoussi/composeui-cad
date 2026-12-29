@@ -12,8 +12,6 @@ else.
 
 ## Planned
 
-- **The 3D view on Windows.** The geometry works there. The viewer uses EGL, which Windows does not
-  have: it needs a second version with WGL.
 - **The web:** `GeometryView` in a ComposeUI app that runs in a browser.
 - **Interaction:** the selection of parts and edges, and access to the mouse events and to temporary
   drawings, so that an app can build its own tools.

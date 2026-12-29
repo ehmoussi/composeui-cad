@@ -1,6 +1,6 @@
 # Show a model in a ComposeUI app
 
-`GeometryView` is a view for ComposeUI applications. It needs Linux and the `pyside6` extra. The
+`GeometryView` is a view for ComposeUI applications. It needs the `pyside6` extra. The
 `ui` extra installs ComposeUI without Qt: an application can then define the view, but not show it.
 Only the Qt backend shows the view.
 
@@ -76,8 +76,9 @@ for meshes, where both do the same. It does not show results, such as fields or 
   A saved study contains `shown_groups` and `other_faces`, but not `groups`: set `groups` again.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
-  When a new model fails, the view becomes empty. Without an EGL context, each try fails: correct
-  the cause, then restart the application.
+  When a new model fails, the view becomes empty. Without a context that
+  [the viewer can use](qt-widget.md#opengl-on-each-system), each try fails: correct the cause, then
+  restart the application.
 - `height` is the height in pixels, 400 by default. It has no effect if the field fills the column:
 
   ```python
@@ -91,6 +92,6 @@ for meshes, where both do the same. It does not show results, such as fields or 
 an incomplete model without a warning: check `missing_shapes` in the application.
 
 The view can share a page with a `MeshView`, which needs the `vtk` extra of ComposeUI. ComposeUI
-imports the renderer of the view before it creates its first widget. This import selects EGL for the
-whole application, as the import of `composeui_cad.qtcadwidget` does. The renderer loads the viewer
-when the view first shows.
+imports the renderer of the view before it creates its first widget. On X11, this import selects EGL
+for the whole application, as the import of `composeui_cad.qtcadwidget` does. The renderer loads the
+viewer when the view first shows.

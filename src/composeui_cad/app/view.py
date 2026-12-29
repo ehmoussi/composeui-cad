@@ -90,8 +90,8 @@ class GeometryView(EnlargeMixin, View):
     face that the user clicks. A saved study contains ``camera``,
     ``shown_groups``, and ``other_faces``, not the model nor ``groups``.
 
-    The viewer needs an EGL context from Qt, so the view works on Linux only, on Wayland and on
-    X11. ``failed`` tells when the view cannot show the model.
+    The view works on Linux, on Wayland and on X11, and on Windows with the driver of the graphics
+    card. ``failed`` tells when the view cannot show the model.
     """
 
     can_fill = True

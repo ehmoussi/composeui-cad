@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import weakref
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, NamedTuple
@@ -30,7 +29,7 @@ from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
 from composeui_cad._orientation_axes import OrientationAxes
-from composeui_cad._qt_platform import select_egl
+from composeui_cad._qt_platform import explain_missing_context, select_egl
 from composeui_cad._up_axis import turn_up
 from composeui_cad.viewer import (
     Camera,
@@ -74,7 +73,7 @@ select_egl()
 
 def _release_context_viewers(viewers: list[Viewer]) -> None:
     # The Qt wrappers can already be invalid while aboutToBeDestroyed is emitted.
-    # Native cleanup uses the still-live EGL context and its surface, if any, not those wrappers.
+    # Native cleanup uses the still-live native context and its surface, if any, not those wrappers.
     try:
         for viewer in viewers:
             viewer._close_on_context_destruction()  # noqa: SLF001
@@ -130,7 +129,8 @@ def _rgb(color: QColor | str) -> tuple[float, float, float]:
 class QtCadWidget(QOpenGLWidget):
     """Display a model with an OCCT viewer.
 
-    Qt must provide an EGL context. On X11, importing this module selects EGL for the whole
+    Qt must provide an EGL context, or a WGL context of the graphics driver on Windows.
+    On X11, importing this module selects EGL for the whole
     application, unless ``QT_XCB_GL_INTEGRATION`` already has a value. Import it before the
     application creates its first OpenGL, Qt Quick, or video widget. Otherwise, Qt keeps GLX and
     initialization fails.
@@ -416,7 +416,7 @@ class QtCadWidget(QOpenGLWidget):
         # Qt does not call initializeGL() when it cannot create an OpenGL context.
         if not self.isValid():
             self._report_initialization_error(
-                self._context_error_message("could not create an OpenGL context")
+                self._explain_missing_context("could not create an OpenGL context")
             )
 
     @override
@@ -720,7 +720,7 @@ class QtCadWidget(QOpenGLWidget):
         assert not self._pending_viewers
         # Check the native state: Qt can ignore the requested integration.
         if not _context_is_current():
-            raise RuntimeError(self._context_error_message("did not provide one"))
+            raise RuntimeError(self._explain_missing_context("did not provide one"))
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
         self._viewer = Viewer(width, height)
@@ -736,22 +736,8 @@ class QtCadWidget(QOpenGLWidget):
         self.viewer_size = (width, height)
 
     @staticmethod
-    def _context_error_message(problem: str) -> str:
-        platform = QApplication.platformName()
-        message = f"QtCadWidget requires an EGL context, but Qt's {platform} platform {problem}"
-        if platform == "xcb":
-            integration = os.environ.get("QT_XCB_GL_INTEGRATION")
-            if integration == "xcb_egl":
-                message += (
-                    ". Import composeui_cad.qtcadwidget before the first OpenGL, Qt Quick, or "
-                    "video widget. If it is already imported first, Qt could not start EGL on "
-                    "this display"
-                )
-            else:
-                message += (
-                    f". QT_XCB_GL_INTEGRATION is {integration!r}: remove it or set it to 'xcb_egl'"
-                )
-        return message
+    def _explain_missing_context(problem: str) -> str:
+        return explain_missing_context(QApplication.platformName(), problem)
 
     def _report_rendering_error(self, error: Exception) -> None:
         if self.rendering_error is None:

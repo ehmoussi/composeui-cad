@@ -22,7 +22,7 @@ Look for these signs in the Python and C++ code that the change touches:
 - **Events that Qt can repeat, reorder, or omit.** Qt can destroy and recreate a context while it
   shows or reparents a widget. It does not call `initializeGL()` when it cannot create a context.
 - **Two views of the same state.** `QOpenGLContext.currentContext()` can name a context that is no
-  longer current in EGL. Check the native state before a native operation.
+  longer current in EGL or WGL. Check the native state before a native operation.
 - **Objects with two owners or two lives:** a Python wrapper and its `QObject`, a Python `Viewer`
   and its OCCT handles, an OCCT object and the context that it borrows.
 - **Work that outlives its caller:** a queued Qt event, a callback, a timer, or a thread.

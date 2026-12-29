@@ -737,7 +737,8 @@ assert passed
 
 
 @pytest.mark.skipif(
-    os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Selects GLX, which needs X11"
+    sys.platform != "linux" or os.environ.get("QT_QPA_PLATFORM") == "wayland",
+    reason="Selects GLX, which needs X11",
 )
 @pytest.mark.parametrize("shows_later", [False, True])
 def test_view_reports_a_missing_egl_context_for_each_model(shows_later: bool) -> None:

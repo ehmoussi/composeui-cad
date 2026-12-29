@@ -94,13 +94,13 @@ else:
 
 @pytest.mark.parametrize("name", ["QtCadWidget", "Viewer"])
 def test_error_says_that_the_system_has_no_viewer(name: str) -> None:
-    # The wheel for Windows does not have this extension.
+    # A build on another system, such as macOS, can lack this extension.
     script = """
 cad.read_step(sys.argv[3])
 try:
     getattr(cad, sys.argv[2])
 except ImportError as error:
-    assert "works on Linux only" in str(error), error
+    assert "needs Linux or Windows" in str(error), error
 else:
     raise AssertionError("no error")
 """
