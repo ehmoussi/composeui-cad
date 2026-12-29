@@ -12,7 +12,12 @@ from typing_extensions import override
 
 import composeui_cad as cad
 
-STEP_FILES = Path(__file__).resolve().parents[1] / "tests/data/step"
+ROOT = Path(__file__).resolve().parents[1]
+STEP_FILES = [
+    ROOT / "examples/shaft_support.step",
+    ROOT / "tests/data/step/screw.step",
+    ROOT / "tests/data/step/linkrods.step",
+]
 
 
 class Loader(QThread):
@@ -66,7 +71,7 @@ def switch_model() -> None:
 switch_shortcut = QShortcut(QKeySequence("Space"), widget)
 switch_shortcut.activated.connect(switch_model)
 
-loaders = [Loader(STEP_FILES / name) for name in ("screw.step", "linkrods.step")]
+loaders = [Loader(path) for path in STEP_FILES]
 for loader in loaders:
     loader.loaded.connect(add_model)
     loader.failed.connect(lambda message: print("Error:", message))  # noqa: T201

@@ -1,6 +1,6 @@
 ---
 name: documentation-style
-description: "Use before creating, editing, moving, or reviewing composeui-cad documentation, including README.md, Python and C++ docstrings, AGENTS.md, and repository skills, also when the documentation changes as part of a coding task. Apply clear technical English and verify claims against the current code and build configuration."
+description: "Use before creating, editing, moving, or reviewing composeui-cad documentation, including README.md, the site in docs/, Python and C++ docstrings, AGENTS.md, and repository skills, also when the documentation changes as part of a coding task. Apply clear technical English and verify claims against the current code and build configuration."
 ---
 
 # Documentation Style
@@ -15,17 +15,22 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 
 | Document | Audience | Owns |
 | --- | --- | --- |
-| `README.md` | Users of the package | Scope, what exists, installation and build requirements, running the examples, importing the package, loading a STEP file, changing, measuring, and writing parts, showing a model in a ComposeUI application, and viewer errors and recovery |
+| `README.md` | Newcomers | What the package does, a picture, a first example, the installation, and links |
+| `docs/getting-started.md`, `docs/user-guide/`, `docs/examples-guide.md` | Users of the package | Each feature, its limits, its errors, and the examples |
+| `docs/technical-guide/` | Contributors | The build, the tests, the architecture, and the native viewer |
+| `CHANGELOG.md`, `ROADMAP.md` | Users of the package | What changed in each version, and what comes next |
 | Docstrings and `.pyi` files | Callers of the Python API | The contract at its point of use |
 | `AGENTS.md` | Coding agents | Setup, commands, architecture, and project rules |
 | `.agents/skills/*/SKILL.md` | Coding agents | One focused workflow |
 
-- Add other documentation only when the task calls for it. There is no documentation site,
-  changelog, or documentation build.
+- The site of `docs/` is built with Sphinx (`make docs`). Its API reference comes from the
+  docstrings. A new page needs a line in the `toctree` of the page above it.
+- Keep `README.md` short and attractive. Put the details in `docs/`, and link to them.
+- Run `make screenshots` after a change that shows in the images of `docs/images/`.
 - `README.md` is also the package's long description (`readme` in `pyproject.toml`). Write it for
   a reader who has not seen the code.
-- Keep one authoritative explanation per audience, and link to it. Setup and test commands are
-  in both `README.md` and `AGENTS.md`: change both.
+- Keep one authoritative explanation per audience, and link to it. The commands are in both
+  `docs/technical-guide/development.md` and `AGENTS.md`: change both.
 - Put agent rules in `AGENTS.md` or a skill, not in `README.md`.
 - Put a section where a reader who follows the document in order needs it, not always at the end.
 
@@ -81,5 +86,6 @@ wrong, check the code and say that you corrected a fact.
 4. Compare claims, examples, links, and qualifications with the source. Run changed examples
    with `uv run` and check documented commands when practical.
 5. Run `git diff --check` for tracked changes; check new files for whitespace as well.
-6. Report checks performed and any that could not run. A documentation-only change does not need
-   `make test`. Commit only when the user asks.
+6. Report checks performed and any that could not run. A documentation-only change needs
+   `make docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of `README.md` or
+   `docs/getting-started.md`. It does not need the full `make test`. Commit only when the user asks.

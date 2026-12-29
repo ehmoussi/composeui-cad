@@ -29,6 +29,8 @@ make check-python         # the same, for Python only
 make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
 make typecheck            # mypy, Pyright, and Pyrefly
 make hooks                # check each commit's branch and message
+make docs                 # build the documentation site in docs/_build/html
+make screenshots          # make the images of the documentation again
 uv run ruff check         # lint without modifying files
 uv run python -m examples.qt_window  # Qt example, on Wayland or X11
 uv run python -m examples.composeui_app  # a list of models in a ComposeUI application
@@ -75,8 +77,9 @@ These tests do not verify hardware acceleration or real pointer input.
 branch name that does not follow "Commits".
 
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
-`make typecheck`, `make test` on each Python from 3.9 to 3.14, and the build, repair, and import of
-a wheel. Its job `occt` builds OCCT once, without its Draw module, and puts it in the cache. The key
+`make typecheck`, `make test` on each Python from 3.9 to 3.14, the build, repair, and import of a
+wheel, and the build of the documentation site. A push to `main` also publishes the site on GitHub
+Pages. The job `occt` builds OCCT once, without its Draw module, and puts it in the cache. The key
 of this cache follows the `Makefile` and `.github/actions/setup/action.yml`. The repair excludes the
 glvnd libraries (`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the
 system's `libGLX`. `.github/workflows/pull-request.yml` checks the branch name and the commits.
@@ -112,7 +115,8 @@ src/egl_operation.h                  # runs a native operation and restores the 
 src/occt_threads.h                   # tells whether OCCT can use its threads, and lists them
 src/triangles.h                      # creates the triangles that the viewer displays
 src/segfault_guard.h                 # lets OCCT turn a crash into a failed shape
-examples/                            # Qt and ComposeUI examples
+examples/                            # Qt and ComposeUI examples, and the assembly that they show
+docs/                                # documentation site, with Sphinx, MyST, and Furo
 scripts/download_step_examples.py    # downloads and verifies the sample STEP files
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
@@ -128,8 +132,9 @@ Makefile                             # development commands, downloads of OCCT a
 .claude/skills                       # link to .agents/skills, where Claude Code reads them
 ```
 
-`README.md` is the user documentation. `build/`, `.venv/`, and `vendors/` are local build or
-dependency artifacts, not sources to edit for a feature.
+`README.md` is the first page that a newcomer reads, and `docs/` is the user documentation.
+`build/`, `.venv/`, and `vendors/` are local build or dependency artifacts, not sources to edit for
+a feature.
 
 ## Architecture rules
 
@@ -270,8 +275,8 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Do not describe a feature or a command as working before it is implemented and checked.
 - Add a line under "Unreleased" in `CHANGELOG.md` for each change that users see, in the same
   commit.
-- When a name or a behavior changes, search `README.md`, the docstrings, the `.pyi` files, this
-  file, and `.agents/skills/` for it, and correct each place.
+- When a name or a behavior changes, search `README.md`, `docs/`, the docstrings, the `.pyi` files,
+  this file, and `.agents/skills/` for it, and correct each place.
 
 ## Commits
 

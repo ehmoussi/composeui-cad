@@ -31,6 +31,7 @@ dependencies = ["typing-extensions>=4.16.0"]
 
 [project.urls]
 Homepage = "https://github.com/ehmoussi/composeui-cad"
+Documentation = "https://ehmoussi.github.io/composeui-cad/"
 Source = "https://github.com/ehmoussi/composeui-cad"
 Issues = "https://github.com/ehmoussi/composeui-cad/issues"
 Changelog = "https://github.com/ehmoussi/composeui-cad/blob/main/CHANGELOG.md"
@@ -95,6 +96,13 @@ dev = [
     "ruff>=0.17.4",
 ]
 
+# the documentation site (`make docs`): Sphinx, MyST and the Furo theme
+docs = [
+    "furo>=2024.8.6",
+    "myst-parser>=3.0.1",
+    "sphinx>=7.4.7",
+]
+
 [tool.mypy]
 files = ["src/composeui_cad", "examples", "tests"]
 always_false = ["PYQT5", "PYSIDE2", "PYQT6"]
@@ -157,6 +165,10 @@ ignore = [
     "S101",
     "CPY001",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Sphinx and `make screenshots` load these files as scripts, not from a package.
+"docs/**" = ["INP001"]
 
 [tool.ruff.lint.flake8-type-checking]
 # ComposeUI evaluates the types of a view's fields.
