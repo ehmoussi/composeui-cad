@@ -22,14 +22,14 @@ runs:
           libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-shape0 \
           libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
 
-    # The build of OCCT takes about 35 minutes. occt.mk holds its version and options, and nothing
-    # else: another change keeps the cache
+    # The build of OCCT takes about 35 minutes. occt.mk holds its version and options, and
+    # patches/occt its corrections, and nothing else: another change keeps the cache
     - name: Find OCCT in the cache
       id: occt
       uses: actions/cache@v4
       with:
         path: vendors/occt-egl-install
-        key: occt-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ hashFiles('occt.mk') }}
+        key: occt-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ hashFiles('occt.mk', 'patches/occt/*.patch') }}
 
     - name: Build and install OCCT
       if: steps.occt.outputs.cache-hit != 'true'

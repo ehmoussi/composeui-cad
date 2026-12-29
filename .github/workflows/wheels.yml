@@ -33,12 +33,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: vendors/occt-egl-install
-          key: occt-manylinux_2_28-${{ runner.arch }}-${{ hashFiles('occt.mk') }}
+          key: occt-manylinux_2_28-${{ runner.arch }}-${{ hashFiles('occt.mk', 'patches/occt/*.patch') }}
       - name: Build and install OCCT
         if: steps.occt.outputs.cache-hit != 'true'
         run: |
           docker run --rm -v "$PWD:/project" -w /project "$IMAGE" bash -ec '
-            dnf -q -y install mesa-libEGL-devel mesa-libGL-devel
+            dnf -q -y install mesa-libEGL-devel mesa-libGL-devel patch
             pipx install ninja
             make install-occt OCCT_CMAKE_ARGS="\$(OCCT_WHEEL_OPTIONS)"'
           sudo chown -R "$USER" vendors build
@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: vendors/occt-egl-install
-          key: occt-windows-2025-${{ runner.arch }}-${{ env.OCCT_OPTIONS }}-${{ hashFiles('occt.mk') }}
+          key: occt-windows-2025-${{ runner.arch }}-${{ env.OCCT_OPTIONS }}-${{ hashFiles('occt.mk', 'patches/occt/*.patch') }}
       - name: Build and install OCCT
         if: steps.occt.outputs.cache-hit != 'true'
         shell: bash

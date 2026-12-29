@@ -1,0 +1,26 @@
+--- a/src/DataExchange/TKDESTEP/StepFile/StepFile_ReadData.cxx
++++ b/src/DataExchange/TKDESTEP/StepFile/StepFile_ReadData.cxx
+@@ -13,6 +13,8 @@
+  commercial license or contractual agreement.
+ */
+ 
++// Changed by the composeui-cad project on 2026-12-29: ClearRecorder destroys the error messages.
++
+ #include <StepFile_ReadData.hxx>
+ 
+ #include <Interface_Check.hxx>
+@@ -380,6 +382,14 @@
+     myCurRec   = nullptr;
+     myLastRec  = nullptr;
+     myCurScope = nullptr;
++    // The allocator releases the pages, but not the messages that they own.
++    while (myFirstError != nullptr)
++    {
++      ErrorsPage* aNext = myFirstError->NextErrorPage();
++      myFirstError->~ErrorsPage();
++      myFirstError = aNext;
++    }
++    myCurError = nullptr;
+     myOtherAlloc.Reset(true);
+   }
+   if (theMode & 2)
