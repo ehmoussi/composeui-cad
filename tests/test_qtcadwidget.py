@@ -1720,6 +1720,81 @@ finally:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_viewer_draws_in_a_context_without_a_surface() -> None:
+    # Qt 6.12 gives such a context on Wayland, where EGL has no offscreen surface. X11 has one, so
+    # only the Wayland suite can fail when the viewer needs it.
+    script = """
+import ctypes, sys
+sys.path.insert(0, sys.argv[1])
+sys.meta_path[:] = [
+    finder for finder in sys.meta_path
+    if type(finder).__module__ != "_editable_skbc_composeui_cad"
+]
+from qtpy.QtGui import QOffscreenSurface, QOpenGLContext
+from qtpy.QtOpenGL import QOpenGLFramebufferObject
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication
+from composeui_cad import QtCadWidget, Viewer, read_step
+
+app = QApplication([])
+widget = QOpenGLWidget()
+widget.setFormat(QtCadWidget().format())
+widget.show()
+assert QTest.qWaitForWindowExposed(widget, 5000)
+widget.makeCurrent()
+egl = ctypes.CDLL("libEGL.so.1")
+egl.eglGetCurrentDisplay.restype = ctypes.c_void_p
+egl.eglGetCurrentContext.restype = ctypes.c_void_p
+egl.eglGetCurrentSurface.restype = ctypes.c_void_p
+egl.eglMakeCurrent.argtypes = [ctypes.c_void_p] * 4
+EGL_DRAW = 0x3059
+context = egl.eglGetCurrentContext()
+assert egl.eglMakeCurrent(egl.eglGetCurrentDisplay(), None, None, context)
+
+viewer = Viewer(100, 100)
+viewer.display(read_step(sys.argv[2]))
+attachment = QOpenGLFramebufferObject.Attachment.CombinedDepthStencil
+buffer = QOpenGLFramebufferObject(400, 300, attachment)
+assert buffer.bind()
+viewer.resize(400, 300)
+assert buffer.isBound(), "the resize left another framebuffer bound"
+viewer.fit_all()
+viewer.redraw()
+assert buffer.isBound(), "the redraw left another framebuffer bound"
+image = buffer.toImage()
+colors = {image.pixel(x, y) for x in range(0, 400, 5) for y in range(0, 300, 5)}
+assert len(colors) > 10, f"the model is not in the image: {len(colors)} colors"
+assert egl.eglGetCurrentContext() == context
+assert not egl.eglGetCurrentSurface(EGL_DRAW)
+
+# An operation that starts in another context leaves the framebuffer of this one alone.
+other = QOpenGLContext()
+other.setFormat(widget.format())
+assert other.create()
+surface = QOffscreenSurface()
+surface.setFormat(other.format())
+surface.create()
+assert other.makeCurrent(surface)
+other_buffer = QOpenGLFramebufferObject(10, 10)
+assert other_buffer.bind()
+viewer.resize(200, 150)
+assert other_buffer.isBound(), "the resize changed the framebuffer of another context"
+del other_buffer
+widget.makeCurrent()
+viewer.close()
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    result = subprocess.run(  # noqa: S603  # Isolate native context state and crash risks.
+        [sys.executable, "-c", script, package_root, str(SCREW_STEP_FILE)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("destroy", ["parent", "widget", "python"])
 @pytest.mark.parametrize("deferred_cleanup", [False, True])
 def test_destruction_releases_native_viewer(destroy: str, deferred_cleanup: bool) -> None:

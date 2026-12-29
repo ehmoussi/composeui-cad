@@ -33,7 +33,6 @@
 #include <V3d_Viewer.hxx>
 
 #include <EGL/egl.h>
-#include <EGL/eglplatform.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
 
@@ -95,7 +94,8 @@ template <typename Function> Function load_gl_function(const char *name)
   return function;
 }
 
-// OCCT may bind its own EGL surface even when Qt made the same context current.
+// OCCT binds the surface that was current when the viewer was created, even when Qt made the same
+// context current.
 class EglCurrentGuard
 {
 public:
@@ -139,28 +139,33 @@ private:
   EGLSurface _read;
 };
 
-class DefaultFramebufferGuard
+// Gives the caller its framebuffer again. Create it with the owning context current.
+class FramebufferGuard
 {
 public:
-  DefaultFramebufferGuard()
+  FramebufferGuard()
   {
     using GetInteger = void(APIENTRYP)(GLenum, GLint *);
 
     const auto get_integer = load_gl_function<GetInteger>("glGetIntegerv");
     get_integer(GL_DRAW_FRAMEBUFFER_BINDING, &_draw_framebuffer);
     get_integer(GL_READ_FRAMEBUFFER_BINDING, &_read_framebuffer);
-    _bind_framebuffer(GL_FRAMEBUFFER, 0);
   }
-  ~DefaultFramebufferGuard()
+  ~FramebufferGuard()
   {
     _bind_framebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(_draw_framebuffer));
     _bind_framebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(_read_framebuffer));
   }
 
-  DefaultFramebufferGuard(const DefaultFramebufferGuard &) = delete;
-  DefaultFramebufferGuard &operator=(const DefaultFramebufferGuard &) = delete;
-  DefaultFramebufferGuard(DefaultFramebufferGuard &&) = delete;
-  DefaultFramebufferGuard &operator=(DefaultFramebufferGuard &&) = delete;
+  void bind_default() const
+  {
+    _bind_framebuffer(GL_FRAMEBUFFER, 0);
+  }
+
+  FramebufferGuard(const FramebufferGuard &) = delete;
+  FramebufferGuard &operator=(const FramebufferGuard &) = delete;
+  FramebufferGuard(FramebufferGuard &&) = delete;
+  FramebufferGuard &operator=(FramebufferGuard &&) = delete;
 
 private:
   PFNGLBINDFRAMEBUFFERPROC _bind_framebuffer =
@@ -169,58 +174,25 @@ private:
   GLint _read_framebuffer = 0;
 };
 
-class EglSurface
+// Draws in the context of the caller, which can have no surface: Qt 6.12 gives none on Wayland.
+class BorrowedContextDriver : public OpenGl_GraphicDriver
 {
 public:
-  void create(EGLDisplay display, EGLContext context)
+  BorrowedContextDriver() : OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false)
   {
-    EGLint config_id = 0;
-    if (eglQueryContext(display, context, EGL_CONFIG_ID, &config_id) != EGL_TRUE)
-    {
-      throw std::runtime_error("Could not query the EGL context configuration");
-    }
-
-    const std::array<EGLint, 3> config_attributes = {EGL_CONFIG_ID, config_id, EGL_NONE};
-    EGLConfig config = nullptr;
-    EGLint count = 0;
-    if (eglChooseConfig(display, config_attributes.data(), &config, 1, &count) != EGL_TRUE ||
-        count != 1)
-    {
-      throw std::runtime_error("Could not find the EGL context configuration");
-    }
-    const std::array<EGLint, 5> surface_attributes = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-    _display = display;
-    _surface = eglCreatePbufferSurface(display, config, surface_attributes.data());
-    if (_surface == EGL_NO_SURFACE)
-    {
-      throw std::runtime_error("Could not create an EGL offscreen surface");
-    }
-    if (eglMakeCurrent(display, _surface, _surface, context) != EGL_TRUE)
-    {
-      throw std::runtime_error("Could not make the EGL offscreen surface current");
-    }
   }
 
-  ~EglSurface()
+  bool init(EGLDisplay display, EGLContext context)
   {
-    if (_surface != EGL_NO_SURFACE)
+    if (!InitEglContext(display, context, nullptr))
     {
-      eglDestroySurface(_display, _surface);
+      return false;
     }
+    // With a configuration, OCCT creates an offscreen surface when there is none. Wayland has no
+    // such surface. Without a configuration, OCCT uses a framebuffer of its own instead.
+    myEglConfig = nullptr;
+    return true;
   }
-
-  EglSurface() = default;
-  EglSurface(EglSurface &&other) noexcept : _display(other._display), _surface(other._surface)
-  {
-    other._surface = EGL_NO_SURFACE;
-  }
-  EglSurface(const EglSurface &) = delete;
-  EglSurface &operator=(const EglSurface &) = delete;
-  EglSurface &operator=(EglSurface &&) = delete;
-
-private:
-  EGLDisplay _display = EGL_NO_DISPLAY;
-  EGLSurface _surface = EGL_NO_SURFACE;
 };
 
 template <typename Operation>
@@ -565,9 +537,7 @@ public:
 
 struct ViewerResources
 {
-  // OCCT borrows this surface; release it after the viewer and driver.
-  EglSurface _surface;
-  Handle(OpenGl_GraphicDriver) _driver;
+  Handle(BorrowedContextDriver) _driver;
   Handle(V3d_Viewer) _viewer;
   Handle(V3d_View) _view;
   Handle(Aspect_NeutralWindow) _window;
@@ -596,16 +566,12 @@ public:
         {
           throw nb::value_error("Viewer dimensions must be positive");
         }
-        if (eglGetCurrentSurface(EGL_DRAW) == EGL_NO_SURFACE)
-        {
-          _surface.create(display, context);
-        }
         _owner_draw = eglGetCurrentSurface(EGL_DRAW);
         _owner_read = eglGetCurrentSurface(EGL_READ);
-        _driver = make_handle<OpenGl_GraphicDriver>(Handle(Aspect_DisplayConnection)(), false);
+        _driver = make_handle<BorrowedContextDriver>();
         // Qt shows the pixels as they are: OCCT must write the colors of the screen in them.
         _driver->ChangeOptions().sRGBDisable = true;
-        if (!_driver->InitEglContext(display, context, nullptr))
+        if (!_driver->init(display, context))
         {
           throw std::runtime_error("Failed to initialize the OCCT EGL driver");
         }
@@ -617,7 +583,8 @@ public:
         _window->SetSize(width, height);
         _window->SetVirtual(true);
         {
-          const DefaultFramebufferGuard framebuffer_guard;
+          const FramebufferGuard framebuffer_guard;
+          framebuffer_guard.bind_default();
           _view->SetWindow(_window, context);
         }
         set_view_angle();
@@ -701,7 +668,7 @@ public:
       return;
     }
     // Only called during Qt's aboutToBeDestroyed signal: the native context and
-    // offscreen surface still exist even if their Python wrappers are invalid.
+    // its surface, if any, still exist even if their Python wrappers are invalid.
     run_viewer_operation([&] {
       if (!has_owner_context() &&
           eglMakeCurrent(_owner_display, _owner_draw, _owner_read, _owner_context) != EGL_TRUE)
@@ -908,11 +875,9 @@ public:
   void redraw()
   {
     run_operation([&] {
-      const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
-      if (gl_context.IsNull() || !gl_context->MakeCurrent())
-      {
-        throw std::runtime_error("The OCCT OpenGL context is not current");
-      }
+      const Handle(OpenGl_Context) &gl_context = make_context_current();
+      // OCCT leaves its own framebuffer bound.
+      const FramebufferGuard framebuffer_guard;
       Handle(OpenGl_FrameBuffer) frame_buffer = make_handle<OpenGl_FrameBuffer>();
       if (!frame_buffer->InitWrapper(gl_context))
       {
@@ -931,12 +896,28 @@ public:
         throw nb::value_error("Viewer dimension must be positive");
       }
       _window->SetSize(width, height);
-      _view->MustBeResized();
+      {
+        // Without a surface, OCCT creates its framebuffer again and binds it.
+        make_context_current();
+        const FramebufferGuard framebuffer_guard;
+        _view->MustBeResized();
+      }
       set_view_angle();
     });
   }
 
 private:
+  // The context of the caller can be another one: run_viewer_operation gives it back.
+  const Handle(OpenGl_Context) & make_context_current()
+  {
+    const Handle(OpenGl_Context) &gl_context = _driver->GetSharedContext();
+    if (gl_context.IsNull() || !gl_context->MakeCurrent())
+    {
+      throw std::runtime_error("The OCCT OpenGL context is not current");
+    }
+    return gl_context;
+  }
+
   struct Rotation
   {
     // The pixel where it starts

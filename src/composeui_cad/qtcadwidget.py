@@ -74,7 +74,7 @@ select_egl()
 
 def _release_context_viewers(viewers: list[Viewer]) -> None:
     # The Qt wrappers can already be invalid while aboutToBeDestroyed is emitted.
-    # Native cleanup uses the still-live EGL context and surface, not those wrappers.
+    # Native cleanup uses the still-live EGL context and its surface, if any, not those wrappers.
     try:
         for viewer in viewers:
             viewer._close_on_context_destruction()  # noqa: SLF001
