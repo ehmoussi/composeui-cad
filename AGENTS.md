@@ -77,12 +77,18 @@ These tests do not verify hardware acceleration or real pointer input.
 branch name that does not follow "Commits".
 
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
-`make typecheck`, `make test` on each Python from 3.9 to 3.14, the build, repair, and import of a
-wheel, and the build of the documentation site. A push to `main` also publishes the site on GitHub
-Pages. The job `occt` builds OCCT once, without its Draw module, and puts it in the cache. The key
-of this cache follows the `Makefile` and `.github/actions/setup/action.yml`. The repair excludes the
-glvnd libraries (`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the
-system's `libGLX`. `.github/workflows/pull-request.yml` checks the branch name and the commits.
+`make typecheck`, `make test` on each Python from 3.9 to 3.14, two wheels, and the build of the
+documentation site. A push to `main` also publishes the site on GitHub Pages. The job `occt` builds
+OCCT once, without its Draw module, and puts it in the cache. The key of this cache follows the
+`Makefile` and `.github/actions/setup/action.yml`. `.github/workflows/pull-request.yml` checks the
+branch name and the commits.
+
+`.github/workflows/wheels.yml` builds the wheels in the `manylinux_2_28` image, with a build of OCCT
+of its own, without FreeType. It then uses them in a small container. `[tool.cibuildwheel]` in
+`pyproject.toml` has the options. Their repair excludes the glvnd libraries (`libEGL`, `libOpenGL`,
+`libGLdispatch`): bundled copies crash on import with the system's `libGLX`.
+`.github/workflows/release.yml` publishes a version to PyPI from a tag. Never push a tag or start
+this workflow: the user releases.
 
 ## Project layout
 
@@ -118,6 +124,7 @@ src/segfault_guard.h                 # lets OCCT turn a crash into a failed shap
 examples/                            # Qt and ComposeUI examples, and the assembly that they show
 docs/                                # documentation site, with Sphinx, MyST, and Furo
 scripts/download_step_examples.py    # downloads and verifies the sample STEP files
+scripts/check_wheel.py               # uses an installed wheel, without a display
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
 CMakeLists.txt                       # builds and installs the _core and _viewer extensions

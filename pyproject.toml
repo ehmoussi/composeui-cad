@@ -58,6 +58,22 @@ provider = "scikit_build_core.metadata.setuptools_scm"
 [tool.setuptools_scm] # Section required
 write_to = "src/composeui_cad/_version.py"
 
+# the wheels for Linux (`.github/workflows/wheels.yml`), with OCCT from vendors/occt-egl-install
+[tool.cibuildwheel]
+build = "cp3*"
+# OCCT is built for glibc, which Alpine Linux (musl) does not have.
+skip = ["cp3??t-*", "cp315-*", "*-musllinux_*"]
+
+[tool.cibuildwheel.linux]
+archs = ["x86_64"]
+before-all = "dnf -q -y install mesa-libEGL-devel mesa-libGL-devel"
+# Bundled glvnd libraries conflict with the system's libGLX and crash on import.
+repair-wheel-command = """
+LD_LIBRARY_PATH=$PWD/vendors/occt-egl-install/lib auditwheel repair \
+  --exclude libEGL.so.1 --exclude libOpenGL.so.0 --exclude libGLdispatch.so.0 \
+  -w {dest_dir} {wheel}
+"""
+
 [tool.uv]
 cache-keys = [
     { file = "pyproject.toml" },

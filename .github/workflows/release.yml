@@ -1,0 +1,185 @@
+name: Release
+
+# A version tag (`v0.1.0`) publishes that version to TestPyPI, installs it from there, then
+# publishes it to PyPI. A manual run stops after TestPyPI, as a dry run: it publishes the commit
+# it runs on as a development version, such as 0.1.dev12.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one release at a time, and a running one is never cut short
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # the tests again, on the released commit
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # "Rebase and merge" makes new commits: a tag on a branch's commit isn't in main's history
+      - name: Check that the tagged commit is on main
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+      - uses: ./.github/actions/setup
+        with:
+          python-version: "3.13"
+      - run: make test
+
+  # Wheels only: a source archive would need a build of OCCT on the user's computer
+  build:
+    needs: test
+    uses: ./.github/workflows/wheels.yml
+
+  version:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Check the version and its changelog entry
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for wheel in dist/*.whl; do
+            if [[ "$wheel" != "dist/composeui_cad-$version-"* ]]; then
+              echo "::error::$wheel isn't version $version"
+              exit 1
+            fi
+          done
+          if ! grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no dated entry for $version (## [$version] - YYYY-MM-DD)"
+            exit 1
+          fi
+
+  testpypi:
+    needs: version
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/composeui-cad/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # a rerun of a tag, or a dry run of the tagged commit, finds its version there already
+          skip-existing: true
+
+  # the package as a user gets it: from the index, with its dependencies from PyPI
+  testpypi-install:
+    needs: testpypi
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Download the version from TestPyPI
+        # only ComposeUI CAD: a dependency from TestPyPI could be anyone's upload
+        run: |
+          version=$(basename "$(ls dist/*.whl | head -1)" | cut -d- -f2)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # TestPyPI's index can take more than 5 minutes to list a new upload: wait up to 20
+          for _ in {1..40}; do
+            if uvx --python ${{ matrix.python-version }} pip download --no-deps \
+                --only-binary :all: --dest testpypi \
+                --index-url https://test.pypi.org/simple/ "composeui-cad==$version"; then
+              # TestPyPI keeps the first files of a version: PyPI must not get others
+              for wheel in testpypi/*.whl; do
+                cmp "$wheel" "dist/$(basename "$wheel")" \
+                  || { echo "::error::TestPyPI has another build of $version"; exit 1; }
+              done
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::TestPyPI doesn't serve composeui-cad $version"
+          exit 1
+      # The extras `ui` and `pyside6` need a version of ComposeUI that is on PyPI
+      - name: Install it without an extra, then with each one, with the dependencies from PyPI
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0
+          wheel=$(ls testpypi/composeui_cad-*.whl)
+          uv venv --python ${{ matrix.python-version }} base
+          uv pip install --python base "$wheel"
+          for extra in qt ui pyside6; do
+            uv venv --python ${{ matrix.python-version }} "$extra"
+            uv pip install --python "$extra" "${wheel}[$extra]"
+          done
+      - name: Use it
+        run: |
+          installed=$(base/bin/python -c "from importlib.metadata import version; print(version('composeui-cad'))")
+          [ "$installed" = "$VERSION" ] || { echo "::error::installed $installed, built $VERSION"; exit 1; }
+          for environment in base qt ui pyside6; do
+            "$environment/bin/python" scripts/check_wheel.py examples/shaft_support.step
+          done
+          export QT_QPA_PLATFORM=offscreen
+          qt/bin/python -c "import composeui_cad as cad; cad.QtCadWidget"
+          ui/bin/python -c "import composeui_cad as cad; cad.GeometryView"
+          pyside6/bin/python -c "import composeui_cad as cad; [getattr(cad, n) for n in cad.__all__]"
+
+  pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: testpypi-install
+    runs-on: ubuntu-latest
+    # Trusted Publishing: PyPI trusts this workflow and environment, no token is stored
+    environment:
+      name: pypi
+      url: https://pypi.org/project/composeui-cad/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # the tag's GitHub release: its changelog entry, and the files PyPI has
+  github-release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$version]" \
+            'index($0, heading) == 1 { found = 1; next } /^## |^\[.*\]: / { found = 0 } found' \
+            CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md

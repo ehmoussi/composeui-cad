@@ -58,34 +58,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: make test
 
-  # a wheel that holds OCCT works without the build's OCCT
+  # the wheels that a release publishes, for the oldest and the newest Python
   wheel:
-    needs: occt
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      - name: Build and repair the wheel
-        env:
-          LD_LIBRARY_PATH: ${{ github.workspace }}/vendors/occt-egl-install/lib
-        run: |
-          uv build --wheel --out-dir "$RUNNER_TEMP/unrepaired"
-          # Bundled glvnd libraries conflict with the system's libGLX and crash on import.
-          uvx --with 'patchelf>=0.14.5' auditwheel repair \
-            --exclude libEGL.so.1 --exclude libOpenGL.so.0 --exclude libGLdispatch.so.0 \
-            "$RUNNER_TEMP"/unrepaired/*.whl -w "$RUNNER_TEMP/repaired"
-      - name: Check the installed wheel
-        run: |
-          mv vendors/occt-egl-install "$RUNNER_TEMP/moved-occt"
-          uv venv --python 3.9 "$RUNNER_TEMP/wheel-test"
-          uv pip install --python "$RUNNER_TEMP/wheel-test/bin/python" "$RUNNER_TEMP"/repaired/*.whl
-          cd "$RUNNER_TEMP"
-          env -u LD_LIBRARY_PATH -u PYTHONPATH "$RUNNER_TEMP/wheel-test/bin/python" -I -c \
-            'import sys; import composeui_cad.viewer; from composeui_cad import CadModel, read_step; assert isinstance(read_step(sys.argv[1]), CadModel)' \
-            "$GITHUB_WORKSPACE/tests/data/step/screw.step"
+    uses: ./.github/workflows/wheels.yml
+    with:
+      build: "cp39-* cp314-*"
 
   # the documentation site: any warning fails it. The API reference needs the installed extensions
   docs:
