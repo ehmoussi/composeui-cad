@@ -30,7 +30,7 @@ STEP_FILES = [
 
 @attrs.frozen
 class Result:
-    """The model of the file, and the one to show, with its wrong parts and the choice made."""
+    """The model of the file, and the one to show, with its wrong parts and how it was made."""
 
     read: cad.CadModel
     shown: cad.CadModel
@@ -103,7 +103,7 @@ class FilesView(cui.SidebarView):
 
 @cui.define_view
 class ToolsView(cui.HorizontalView):
-    """The side of the camera, the axis that points up, and the button that saves the model."""
+    """The side of the camera, the axis that points up, and the buttons that act on the model."""
 
     vertical_align = cui.Align.CENTER
 
@@ -124,6 +124,28 @@ class ToolsView(cui.HorizontalView):
         default=cui.child(cui.RadioGroupView[str], values={"Z up": "z", "Y up": "y"}, value="z"),
         metadata={cui.STRETCH: 0},
     )
+    # Each of these three starts from the parts of the file.
+    fuse: cui.ButtonView = cui.child(
+        cui.ButtonView,
+        text="Fuse by color",
+        tooltip="Make one part of the parts that touch and have the same color",
+        variant=cui.ButtonVariant.SECONDARY,
+        is_enabled=False,
+    )
+    split: cui.ButtonView = cui.child(
+        cui.ButtonView,
+        text="Split",
+        tooltip="Cut the parts where they meet",
+        variant=cui.ButtonVariant.SECONDARY,
+        is_enabled=False,
+    )
+    reset: cui.ButtonView = cui.child(
+        cui.ButtonView,
+        text="Reset",
+        tooltip="Show the parts of the file again",
+        variant=cui.ButtonVariant.SECONDARY,
+        is_enabled=False,
+    )
     save: cui.DownloadView = cui.child(
         cui.DownloadView,
         text="Save as STEP",
@@ -135,23 +157,6 @@ class ToolsView(cui.HorizontalView):
 
 
 @cui.define_view
-class PartsView(cui.VerticalView):
-    """How to show the parts, and their tree."""
-
-    change: cui.RadioGroupView[str] = cui.child(
-        cui.RadioGroupView[str],
-        values={
-            "Parts as in the file": AS_READ,
-            "Fuse the parts of the same color": FUSED,
-            "Split the parts where they meet": SPLIT,
-        },
-        value=AS_READ,
-        orientation=cui.Orientation.VERTICAL,
-    )
-    tree: cui.TreeView = cui.child(cui.TreeView, has_search=True)
-
-
-@cui.define_view
 class ModelView(cui.SplitterView):
     """The CAD model, and its parts on the right."""
 
@@ -159,8 +164,8 @@ class ModelView(cui.SplitterView):
         default=cui.child(cad.GeometryView, orientation_axes=True, can_enlarge=True),
         metadata={cui.FILL: True, cui.STRETCH: 3},
     )
-    parts: PartsView = attrs.field(
-        default=cui.child(PartsView), metadata={cui.FILL: True, cui.STRETCH: 1}
+    parts: cui.TreeView = attrs.field(
+        default=cui.child(cui.TreeView, has_search=True), metadata={cui.STRETCH: 1}
     )
 
 
@@ -183,8 +188,7 @@ class AppView(cui.MainView):
         self.parts = self.model.parts
         # The model of the file, which each change of the parts starts from
         self.read_model: cad.CadModel | None = None
-        self.shown_change = self.wanted_change = AS_READ
-        self.parts.change.is_enabled = False  # until a file is read
+        self.shown_change = AS_READ
         # One task, so that a new choice of file or parts drops the result of the last one.
         self.loader = self.build_task(make_model)
         self.loader.finished.connect(self.show_result)
@@ -196,8 +200,10 @@ class AppView(cui.MainView):
         self.tools.save.enabled_if = lambda: (
             self.geometry.cad_model is not None and not self.loader.is_running
         )
-        self.parts.change.value_changed.connect(self.change_parts)
-        self.parts.tree.selection_changed.connect(self.show_parts)
+        self.tools.fuse.clicked.connect(self.fuse_parts)
+        self.tools.split.clicked.connect(self.split_parts)
+        self.tools.reset.clicked.connect(self.reset_parts)
+        self.parts.selection_changed.connect(self.show_parts)
         self.geometry.clicked.connect(self.show_face)
         self.geometry.failed.connect(self.show_message)
 
@@ -206,25 +212,41 @@ class AppView(cui.MainView):
         for path in STEP_FILES:
             if path.stem == node[-1]:
                 self.read_model = None
-                self.parts.change.value = self.wanted_change = AS_READ
-                self.parts.change.is_enabled = False
+                self.enable_changes(is_enabled=False)
                 self.show_message(f"Loading {path.name}...")
                 self.loader.start_latest(path, AS_READ)
 
-    def change_parts(self, change: str | None) -> None:
-        """Fuse or split the parts of the file, or show them again as they are in it."""
-        if self.read_model is None or change is None or change == self.wanted_change:
-            return  # A click on the current choice also comes here.
-        self.wanted_change = change
-        self.show_message("Changing the parts...")
-        self.loader.start_latest(self.read_model, change)
+    def fuse_parts(self) -> None:
+        """Fuse the parts of the file that have the same color."""
+        self.change_parts(FUSED)
+
+    def split_parts(self) -> None:
+        """Cut the parts of the file where they meet."""
+        self.change_parts(SPLIT)
+
+    def reset_parts(self) -> None:
+        """Show the parts as they are in the file."""
+        self.change_parts(AS_READ)
+
+    def change_parts(self, change: str) -> None:
+        """Make the parts from those of the file, in the task."""
+        if self.read_model is not None:
+            self.enable_changes(is_enabled=False)
+            self.show_message("Changing the parts...")
+            self.loader.start_latest(self.read_model, change)
+
+    def enable_changes(self, *, is_enabled: bool) -> None:
+        """Enable the buttons, except the one that gave the parts on the screen."""
+        self.tools.fuse.is_enabled = is_enabled and self.shown_change != FUSED
+        self.tools.split.is_enabled = is_enabled and self.shown_change != SPLIT
+        self.tools.reset.is_enabled = is_enabled and self.shown_change != AS_READ
 
     def show_result(self, result: Result) -> None:
         """Display the model that the task made."""
         is_new_file = result.read is not self.read_model
         self.read_model = result.read
         self.shown_change = result.change
-        self.parts.change.is_enabled = True
+        self.enable_changes(is_enabled=True)
         cad_model = result.shown
         self.show_message(f"Parts: {len(cad_model.parts)}. Click a face or a part to color it")
         if cad_model is not result.read:
@@ -235,9 +257,9 @@ class AppView(cui.MainView):
         elif cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
-        self.parts.tree.nodes = make_part_nodes(list(enumerate(cad_model.parts)))
-        self.parts.tree.selected = None
-        self.parts.tree.expanded = sorted(
+        self.parts.nodes = make_part_nodes(list(enumerate(cad_model.parts)))
+        self.parts.selected = None
+        self.parts.expanded = sorted(
             {part.path[: i + 1] for part in cad_model.parts for i in range(len(part.path))}
         )
         self.geometry.shown_groups = []
@@ -249,12 +271,11 @@ class AppView(cui.MainView):
         """Show why the file cannot be read or changed, and let the user choose again."""
         self.show_message(str(error))
         if self.read_model is not None:
-            # The last model stays, with its parts.
-            self.parts.change.value = self.wanted_change = self.shown_change
+            self.enable_changes(is_enabled=True)  # The last model stays, with its parts.
             return
         self.sidebar.files.selected = None
         self.geometry.cad_model = None
-        self.parts.tree.nodes = []
+        self.parts.nodes = []
 
     def get_model_to_save(self) -> tuple[cad.CadModel]:
         """Give the model on the screen to the task that writes it."""
@@ -292,7 +313,7 @@ class AppView(cui.MainView):
         """Color the face that the user clicked, and choose its part in the tree."""
         if self.geometry.cad_model is not None and pick.part is not None:
             path = self.geometry.cad_model.parts[pick.part].path
-            self.parts.tree.selected = (*path, f"#{pick.part}")
+            self.parts.selected = (*path, f"#{pick.part}")
         self.geometry.groups = {"clicked": [pick.face]}
         self.geometry.shown_groups = ["clicked"]
         self.show_message(f"Face {pick.face} of part {pick.part}")
