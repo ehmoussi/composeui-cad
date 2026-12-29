@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -336,6 +337,84 @@ with ThreadPoolExecutor(1) as executor:
     assert future.result().missing_shapes == {}
 """
     _run_with_shim(tmp_path, script, str(DATA / "screw.step"), crash, crashes=crash != "none")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")
+@pytest.mark.skipif(os.cpu_count() == 1, reason="OCCT has no other thread")
+def test_crash_in_a_thread_of_occt_does_not_stop_the_read(tmp_path: Path) -> None:
+    script = """
+from composeui_cad import read_step
+
+shim = ctypes.CDLL(None)
+shim.inject_occt_worker_crash()
+model = read_step(sys.argv[2])
+assert shim.count_occt_worker_crashes() == 1
+assert len(model.parts) == 1
+"""
+    _run_with_shim(tmp_path, script, str(DATA / "screw.step"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires the Linux limit of threads")
+@pytest.mark.skipif(os.cpu_count() == 1, reason="OCCT has no other thread")
+def test_read_works_when_the_system_refuses_a_thread() -> None:
+    script = """
+import resource, threading
+from composeui_cad import read_step
+
+resource.setrlimit(resource.RLIMIT_NPROC, (1, 1))
+try:
+    threading.Thread(target=int).start()
+except RuntimeError:
+    assert len(read_step(sys.argv[2]).parts) == 1
+else:
+    print("no limit")
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    # OCCT would wait forever for the thread.
+    result = subprocess.run(  # noqa: S603  # Isolate the native code.
+        [sys.executable, "-c", FIND_PACKAGE + script, package_root, str(DATA / "screw.step")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    if "no limit" in result.stdout:
+        pytest.skip("The system does not limit the threads of this user")
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="Requires fork")
+def test_child_process_can_use_occt_after_its_parent() -> None:
+    script = """
+import os
+import composeui_cad as cad
+
+model = cad.read_step(sys.argv[2])
+
+def use_occt():
+    fused = len(cad.fuse_parts(model, {"all": [0, 1]}).parts)
+    split = len(cad.split_parts(model).parts)
+    distance = cad.measure_distance(model, 0, 1).value
+    return fused, split, distance, len(cad.read_step(sys.argv[2]).parts)
+
+expected = use_occt()
+child = os.fork()
+if child == 0:
+    sys.exit(use_occt() != expected)
+assert os.waitpid(child, 0)[1] == 0
+"""
+    package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
+    # OCCT would wait forever for the threads of the parent.
+    process = subprocess.Popen(  # noqa: S603  # Isolate the native code.
+        [sys.executable, "-c", FIND_PACKAGE + script, package_root, str(DATA / "blocks.step")],
+        start_new_session=True,
+    )
+    try:
+        assert process.wait(timeout=30) == 0
+    finally:
+        # A child that waits forever stays after its parent.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")

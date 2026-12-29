@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.h"
+#include "occt_threads.h"
 #include "part_faces.h"
 
 #include <algorithm>
@@ -108,7 +109,7 @@ inline PartDistance measure_distance(const CadModel &model, int first, int secon
   // takes most of the time.
   BRepExtrema_DistShapeShape search;
   search.SetFlag(Extrema_ExtFlag_MIN);
-  search.SetMultiThread(true);
+  search.SetMultiThread(can_use_threads());
   search.LoadS1(find_faces(shape));
   search.LoadS2(find_faces(other));
   if (!search.Perform() || search.NbSolution() == 0)

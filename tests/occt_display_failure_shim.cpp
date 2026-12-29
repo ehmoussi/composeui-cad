@@ -17,6 +17,9 @@ std::atomic<int> triangulations = 0;
 std::atomic<bool> hold_triangulation = false;
 bool crash_triangulation = false;
 std::atomic<bool> lose_precision = false;
+std::atomic<bool> crash_worker = false;
+std::atomic<int> worker_crashes = 0;
+std::thread::id reading_thread;
 
 template <typename Function> Function load_occt_function(const char *name)
 {
@@ -24,6 +27,12 @@ template <typename Function> Function load_occt_function(const char *name)
   void *library = dlopen(OCCT_LIBRARY, RTLD_NOW | RTLD_LOCAL);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)  # dlsym returns a generic pointer.
   return reinterpret_cast<Function>(dlsym(library, name));
+}
+
+void crash()
+{
+  void *protected_page = mmap(nullptr, 1, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  std::memset(protected_page, 0, 1);
 }
 
 } // namespace
@@ -63,6 +72,16 @@ extern "C" void inject_occt_triangulation_crash()
   crash_triangulation = true;
 }
 
+extern "C" void inject_occt_worker_crash()
+{
+  crash_worker = true;
+}
+
+extern "C" int count_occt_worker_crashes()
+{
+  return worker_crashes;
+}
+
 extern "C" void inject_occt_precision_loss()
 {
   lose_precision = true;
@@ -89,16 +108,36 @@ _ZN28StdPrs_ToolTriangulatedShape10TessellateERK12TopoDS_ShapeRKN11opencascade6h
                                      "ShapeRKN11opencascade6handleI12Prs3d"
                                      "_DrawerEE");
   ++triangulations;
+  reading_thread = std::this_thread::get_id();
   while (hold_triangulation)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   if (crash_triangulation)
   {
-    void *protected_page = mmap(nullptr, 1, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    std::memset(protected_page, 0, 1);
+    crash();
   }
   return tessellate(shape, drawer);
+}
+
+// OCCT calls this for each face, inside the code where it handles a crash.
+extern "C" bool _ZN20BRepMesh_FaceChecker7PerformEv(void *checker)
+{
+  using Perform = bool (*)(void *);
+  static const auto perform = load_occt_function<Perform>("_ZN20BRepMesh_FaceChecker7PerformEv");
+  if (std::this_thread::get_id() != reading_thread && crash_worker.exchange(false))
+  {
+    ++worker_crashes;
+    crash();
+  }
+  // Leave a face to another thread. The limit is for a triangulation that uses only one.
+  constexpr int longest_wait = 5000;
+  for (int wait = 0; crash_worker && wait < longest_wait; ++wait)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  crash_worker = false;
+  return perform(checker);
 }
 
 extern "C" void

@@ -43,8 +43,9 @@ For each piece of code, ask how many times it runs and on how much data.
 - **A Python thread helps only if the native code releases the GIL.** The functions of `_core`
   release it. The viewer operations hold it. Before you release it elsewhere, check that the code
   touches no Python object and that OCCT supports the concurrent use.
-- **`_core` creates the triangles,** in `read_step` and at the end of `PartOperation`. The viewer
-  never does: it turns off OCCT's automatic triangulation. Change the deflection in both.
+- **`_core` creates the triangles,** in `read_step` and at the end of `PartOperation`, on several
+  threads of OCCT. The viewer never does: it turns off OCCT's automatic triangulation. Change the
+  deflection in `create_triangles`.
 - **OpenGL work stays on the thread of its context.** Load the `state-machines` skill before you
   add a thread.
 

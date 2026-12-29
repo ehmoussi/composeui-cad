@@ -7,12 +7,12 @@
 #include <nanobind/stl/vector.h>
 
 #include "model.h"
-#include "occt_handle.h"
 #include "part_measures.h"
 #include "part_operations.h"
 #include "part_reader.h"
 #include "part_writer.h"
 #include "segfault_guard.h"
+#include "triangles.h"
 
 #include <cstdint>
 #include <iomanip>
@@ -60,9 +60,6 @@
 #include <Transfer_TransientProcess.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
-
-#include <Prs3d_Drawer.hxx>
-#include <StdPrs_ToolTriangulatedShape.hxx>
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
@@ -366,8 +363,7 @@ CadModel read_step(const std::string &path)
     throw nb::value_error(message.c_str());
   }
   MissingShapes missing_shapes = MissingShapeCounter(reader.WS()).count();
-  // The viewer reuses these triangles. It would otherwise create them on the thread of the window.
-  StdPrs_ToolTriangulatedShape::Tessellate(shape, make_handle<Prs3d_Drawer>());
+  composeui_cad::create_triangles(shape);
   const int undefined_references = count_undefined_references(reader);
   return {shape, part_reader.read(shape), std::move(missing_shapes), undefined_references};
 }

@@ -1,8 +1,9 @@
 #pragma once
 
 #include "model.h"
-#include "occt_handle.h"
+#include "occt_threads.h"
 #include "part_faces.h"
+#include "triangles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,8 +33,6 @@
 #include <Message_Report.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_List.hxx>
-#include <Prs3d_Drawer.hxx>
-#include <StdPrs_ToolTriangulatedShape.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -237,7 +236,7 @@ private:
     {
       intersections.AddArgument(find_solid(number));
     }
-    intersections.SetRunParallel(true);
+    intersections.SetRunParallel(can_use_threads());
     intersections.Perform();
     check(intersections);
   }
@@ -296,7 +295,7 @@ private:
     {
       builder.AddArgument(solid);
     }
-    builder.SetRunParallel(true);
+    builder.SetRunParallel(can_use_threads());
     builder.PerformWithFiller(intersections);
     check(builder);
     std::vector<std::size_t> first_of(solids.size());
@@ -356,7 +355,7 @@ private:
     {
       fusion.AddTool(solids.at(index));
     }
-    fusion.SetRunParallel(true);
+    fusion.SetRunParallel(can_use_threads());
     fusion.PerformWithFiller(intersections);
     check(fusion);
     SolidOfFace solid_of_face;
@@ -427,7 +426,7 @@ private:
     {
       builder.AddArgument(find_solid(number));
     }
-    builder.SetRunParallel(true);
+    builder.SetRunParallel(can_use_threads());
     builder.PerformWithFiller(intersections);
     check(builder);
     // Each piece belongs to the first part that has it.
@@ -506,7 +505,7 @@ private:
       set_colors(draft.part, colors);
       parts.push_back(std::move(draft.part));
     }
-    StdPrs_ToolTriangulatedShape::Tessellate(shape, make_handle<Prs3d_Drawer>());
+    create_triangles(shape);
     return {shape, std::move(parts), std::move(_missing_shapes), _undefined_references};
   }
 

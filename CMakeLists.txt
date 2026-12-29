@@ -26,6 +26,7 @@ target_link_libraries(_core PRIVATE
     TKLCAF
     TKXCAF
     # triangles
+    TKMesh
     TKV3d
 )
 

@@ -103,6 +103,8 @@ src/part_operations.h                # fuses, splits, and checks the parts of a 
 src/part_writer.h                    # writes a STEP or BREP file
 src/occt_handle.h                    # creates an OCCT object that a handle owns
 src/egl_operation.h                  # runs a native operation and restores the EGL context
+src/occt_threads.h                   # tells whether OCCT can use its threads, and lists them
+src/triangles.h                      # creates the triangles that the viewer displays
 src/segfault_guard.h                 # lets OCCT turn a crash into a failed shape
 examples/                            # Qt and ComposeUI examples
 scripts/download_step_examples.py    # downloads and verifies the sample STEP files
@@ -147,6 +149,9 @@ dependency artifacts, not sources to edit for a feature.
 - **`read_step`, operations, and measurements run without the GIL, one at a time.** Their C++ code
   must not use a Python object. They take their common lock after they release the GIL, through
   `run_operation` for an operation: the other order can block every thread.
+- **OCCT uses its own threads only through `can_use_threads`.** OCCT waits forever for a thread that
+  does not exist, in a process created with `fork` or when the system limits them. Give its result
+  to each parallel setting of OCCT.
 - **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
   a lock would stay closed. `STEPControl_Reader::ReadFile` holds one and stays outside the guard.
 - **`PartReader` never converts a shape again, and never reads another file.** The conversion of the
