@@ -1,0 +1,39 @@
+# The native viewer
+
+`QtCadWidget` uses `composeui_cad.Viewer`, a native viewer that draws in the current EGL context. An
+app rarely needs it directly. This page explains what it does when an operation fails.
+
+## A failed operation
+
+When replacing a model, the native viewer prepares the new shape before removing the current
+shape. If preparation fails and candidate cleanup succeeds, the current shape remains in the
+viewer. Cleanup, removal, fitting, and other native operation failures invalidate the viewer and
+raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
+invalidate the viewer, but retain their `EglContextRestoreError` type.
+
+The native viewer and its errors are also in the module `composeui_cad.viewer`. Importing it, or
+using `cad.Viewer` or one of these errors, loads EGL and OpenGL.
+
+`Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
+display, removal of the model, drawing, picking, and view controls. `Viewer.invalidate()` blocks use
+without releasing resources. `Viewer.close()` releases resources and is safe to repeat. It requires
+the viewer's owning native context to be current.
+
+## The previous context
+
+Viewer operations restore the previous native context and surfaces, including an initially
+unbound context. If restoration fails, the operation raises
+`composeui_cad.viewer.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
+the message reports both failures. The operation might already have changed the viewer; the
+exception does not guarantee rollback.
+
+## The end of a widget
+
+Deleting the widget, directly or through its parent, also attempts to release its viewer
+before the native context is destroyed. This cleanup does not require a live Python widget wrapper.
+If the widget cannot acquire its context during cleanup, it retains the invalid native viewer.
+Retry or close attempts cleanup again before releasing it. Context destruction makes one final
+attempt; a recreated Qt context never reuses the old viewer. If the owning context is permanently
+unavailable, native resources are deliberately retained until process exit, rather than invoking
+OCCT destructors through a dead or unrelated context. This fallback can retain CPU memory and
+driver resources; it is not successful cleanup.

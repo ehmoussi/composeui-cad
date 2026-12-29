@@ -87,12 +87,29 @@ jobs:
             'import sys; import composeui_cad.viewer; from composeui_cad import CadModel, read_step; assert isinstance(read_step(sys.argv[1]), CadModel)' \
             "$GITHUB_WORKSPACE/tests/data/step/screw.step"
 
+  # the documentation site: any warning fails it. The API reference needs the installed extensions
+  docs:
+    needs: occt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: make docs
+      # a pull request builds the site but does not publish it
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build/html
+
   # the check of this workflow that main's ruleset requires, with `commits` of pull-request.yml: a
   # matrix gives its jobs names that change with it. It runs even when a job failed, and then fails
   required:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
     if: always()
-    needs: [occt, check, test, wheel]
+    needs: [occt, check, test, wheel, docs]
     runs-on: ubuntu-24.04
     steps:
       - name: Verify the required jobs passed
@@ -101,3 +118,22 @@ jobs:
         run: |
           echo "$RESULTS"
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
+
+  # the site that the docs job built, on GitHub Pages
+  pages:
+    if: github.event_name == 'push'
+    needs: docs
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # one deployment at a time, and a running one is never cut short
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

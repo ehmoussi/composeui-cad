@@ -15,3 +15,5 @@ until version 1.0.
 - **Show a model in a Qt window** with `QtCadWidget`, on Linux: rotate, pan, zoom, click a face, and
   show groups of faces in colors.
 - **Show a model in a ComposeUI app** with `GeometryView`, on Qt.
+- **A documentation site**, with a guide, examples, and the API reference, at
+  <https://ehmoussi.github.io/composeui-cad/>.

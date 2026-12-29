@@ -110,6 +110,18 @@ test:
 	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
 		uv run python scripts/test_backends.py --occt "$(OCCT_INSTALL_PREFIX)" $(PYTEST_ARGS)
 
+# the documentation site; its API reference reads the installed extensions
+.PHONY: docs
+docs:
+	uv run --locked --group docs --all-extras sphinx-build -W --keep-going -b html \
+		docs docs/_build/html
+
+# the images of docs/images, from the example app
+.PHONY: screenshots
+screenshots:
+	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+		uv run --locked --all-extras python -m docs.screenshots
+
 .PHONY: clean
 clean:
 	rm -rf `find . -name __pycache__`

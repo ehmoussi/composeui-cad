@@ -22,6 +22,7 @@ AS_READ, FUSED, SPLIT = "read", "fused", "split"
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP_FILES = [
+    ROOT / "examples/shaft_support.step",
     ROOT / "tests/data/step/screw.step",
     ROOT / "tests/data/step/linkrods.step",
     *sorted((ROOT / "vendors/step-examples").glob("*.stp")),

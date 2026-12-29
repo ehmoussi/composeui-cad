@@ -7,5 +7,5 @@ The code of `composeui-cad` is under the MIT license, in `LICENSE`. It uses thes
   `composeui-cad` holds OCCT as separate shared libraries, built without a change from the
   [source of version 8.0.1](https://github.com/Open-Cascade-SAS/OCCT/tree/V8_0_1). The `Makefile`
   has the commands that build them, so you can replace them with your own build.
-- **`tests/data/step/screw.step` and `linkrods.step`** come from OCCT. Only the tests use them. No
-  wheel holds them.
+- **`tests/data/step/screw.step` and `linkrods.step`** come from OCCT. Only the tests and the
+  examples use them. No wheel holds them.
