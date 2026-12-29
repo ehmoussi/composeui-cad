@@ -194,14 +194,6 @@ private:
     return copies;
   }
 
-  // Some files give only the triangles of a face.
-  static bool has_surfaces(const ShapeIndex &faces)
-  {
-    return std::all_of(faces.begin(), faces.end(), [](const TopoDS_Shape &face) {
-      return !BRep_Tool::Surface(TopoDS::Face(face)).IsNull();
-    });
-  }
-
   // The parts that are one solid. OCCT does not mix solids and surfaces: the others do not change.
   [[nodiscard]] std::vector<std::size_t> find_solids(const std::vector<int> &numbers) const
   {
@@ -209,10 +201,7 @@ private:
     for (const int number : numbers)
     {
       const TopoDS_Shape &shape = _drafts.at(static_cast<std::size_t>(number)).part.shape;
-      const ShapeIndex found = list_shapes(shape, TopAbs_SOLID);
-      const ShapeIndex faces = list_shapes(shape, TopAbs_FACE);
-      if (found.Extent() == 1 && list_shapes(found(1), TopAbs_FACE).Extent() == faces.Extent() &&
-          has_surfaces(faces))
+      if (find_only_solid(shape) && has_surfaces(list_shapes(shape, TopAbs_FACE)))
       {
         solids.push_back(static_cast<std::size_t>(number));
       }

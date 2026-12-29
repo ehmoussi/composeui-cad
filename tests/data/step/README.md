@@ -13,10 +13,17 @@
   yellow top, a pair of red bolts, and a part without a color, whose name has an accent.
 - `loose_edge.step` was written with OCCT for the tests: the same box, and an edge of no face, from
   the origin to 200 mm along z.
-- `flat_face.step` was written with OCCT for the tests: the same box, and a face without a surface,
-  between 150 and 200 mm along z. OCCT cannot divide it into triangles.
+- `flat_face.step` was written with OCCT for the tests: the same box, and a face without a width,
+  between 170 and 200 mm along z. OCCT cannot divide it into triangles.
 - `blocks.step` was written with OCCT for the tests: three cubes of 10 mm. The red one is at the
   origin. The blue one is moved by 5 mm along x, so it overlaps the red one. The green one is
   at (15, 10, 0) mm: it has only an edge in common with the blue one.
 - `pairs.step` was written with OCCT for the tests: the same red and blue cubes, twice, 100 mm apart
   along x. The blue cube has a yellow end.
+- `nested.step` was written with OCCT for the tests: a cube of 10 mm at the origin, and inside it a
+  cube of 2 mm at (3, 4, 4) mm.
+- `triangles.step` is `nested.step`, edited: a square of 10 mm at z = 20 mm, which has only
+  triangles and no surface, replaces the small cube.
+- `ring.step` was written with OCCT for the tests: a ring with a hole of 6 mm in diameter, and in
+  the hole a pin of 4 mm in diameter, both around z.
+- `sphere.step` was written with OCCT for the tests: a sphere with a radius of 10 mm.

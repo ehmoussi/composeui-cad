@@ -132,8 +132,9 @@ def test_surface_stays_beside_solids_that_change(tmp_path: Path) -> None:
         assert _describe(changed) == _describe(model)
 
 
-def test_face_without_a_surface_does_not_stop_an_operation() -> None:
-    model = cad.read_step(STEP_FILES / "flat_face.step")
+@pytest.mark.parametrize("name", ["flat_face.step", "triangles.step"])
+def test_unusual_face_does_not_stop_an_operation(name: str) -> None:
+    model = cad.read_step(STEP_FILES / name)
     for changed in (cad.fuse_parts(model, {"all": [0, 1]}), cad.split_parts(model)):
         assert _describe(changed) == _describe(model)
 

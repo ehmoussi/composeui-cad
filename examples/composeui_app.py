@@ -56,6 +56,27 @@ def make_model(job: cui.Job[Result], source: Path | cad.CadModel, change: str) -
     return Result(read, shown, cad.find_invalid_parts(shown), change)
 
 
+def measure_parts(job: cui.Job[str], cad_model: cad.CadModel, numbers: list[int]) -> str:
+    """Describe the area and the volume of the parts, on the thread of the job.
+
+    A measure waits for the current operation, so it would block the window on its thread.
+    """
+    parts = cad_model.parts
+    area = 0.0
+    volumes = []
+    measured: set[int] = set()  # Two parts can share a face.
+    for number in numbers:
+        job.raise_if_canceled()
+        faces = set(parts[number].faces) - measured
+        measured |= faces
+        area += cad.measure_area(cad_model, faces)
+        volumes.append(cad.measure_volume(cad_model, number))
+    text = f"Area: {area:,.1f} mm²"
+    if None not in volumes:
+        text += f". Volume: {sum(filter(None, volumes)):,.1f} mm³"
+    return text
+
+
 def make_step_file(cad_model: cad.CadModel) -> bytes:
     """Return the content of the STEP file of a model, on the thread of the job."""
     with tempfile.TemporaryDirectory() as directory:
@@ -190,9 +211,14 @@ class AppView(cui.MainView):
         self.read_model: cad.CadModel | None = None
         self.shown_change = AS_READ
         # One task, so that a new choice of file or parts drops the result of the last one.
-        self.loader = self.build_task(make_model)
+        # The delay before a run is for a value that changes quickly, such as a slider.
+        self.loader = self.build_task(make_model, debounce=0)
         self.loader.finished.connect(self.show_result)
         self.loader.failed.connect(self.show_error)
+        self.measurer = self.build_task(measure_parts, debounce=0)
+        self.measured_text = ""
+        self.measurer.finished.connect(self.show_measure)
+        self.measurer.failed.connect(self.show_measure_error)
         self.sidebar.files.selection_changed.connect(self.load_file)
         self.tools.side.value_changed.connect(self.look_from)
         self.tools.up.value_changed.connect(self.turn_up)
@@ -214,6 +240,7 @@ class AppView(cui.MainView):
                 self.read_model = None
                 self.enable_changes(is_enabled=False)
                 self.show_message(f"Loading {path.name}...")
+                self.measurer.cancel()  # The file would wait for it.
                 self.loader.start_latest(path, AS_READ)
 
     def fuse_parts(self) -> None:
@@ -233,6 +260,7 @@ class AppView(cui.MainView):
         if self.read_model is not None:
             self.enable_changes(is_enabled=False)
             self.show_message("Changing the parts...")
+            self.measurer.cancel()
             self.loader.start_latest(self.read_model, change)
 
     def enable_changes(self, *, is_enabled: bool) -> None:
@@ -307,7 +335,18 @@ class AppView(cui.MainView):
         faces = [face for number in numbers for face in parts[number].faces]
         self.geometry.groups = {"parts": faces}
         self.geometry.shown_groups = ["parts"]
-        self.show_message(f"Parts: {len(numbers)}. Faces: {len(faces)}")
+        self.measured_text = f"Parts: {len(numbers)}. Faces: {len(faces)}"
+        self.show_message(self.measured_text)
+        self.measurer.start_latest(cad_model, numbers)
+
+    def show_measure(self, measure: str) -> None:
+        """Add the area and the volume, unless another message replaced the one of the parts."""
+        if self.status.text == self.measured_text:
+            self.show_message(f"{self.measured_text}. {measure}")
+
+    def show_measure_error(self, error: Exception) -> None:
+        """Say why the parts have no area or volume. A canceled measure also comes here."""
+        self.show_measure(str(error))
 
     def show_face(self, pick: cad.GeometryPick) -> None:
         """Color the face that the user clicked, and choose its part in the tree."""

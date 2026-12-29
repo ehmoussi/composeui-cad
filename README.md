@@ -12,15 +12,14 @@ behind it.
 Today, the package loads STEP files, displays a model in a Qt widget or in a
 [ComposeUI](https://github.com/ehmoussi/composeui) view, tells which face the user clicks, and shows
 groups of faces in color. It gives the parts of the file, with their names and colors. It fuses the
-parts that touch or overlap, cuts the parts where they meet, finds the parts with a wrong shape, and
-writes STEP and BREP files.
+parts that touch or overlap, cuts the parts where they meet, finds the parts with a wrong shape,
+measures areas, volumes, and distances, and writes STEP and BREP files.
 
 These features are planned, and are not available yet:
 
 - **Display:** the ComposeUI view on the web.
 - **Interaction:** selection of parts and edges, and access to the mouse events and to temporary
   drawings, so that an application can build its own tools.
-- **Queries:** measurements, such as distances, areas, and volumes.
 - **Transformations:** operations on existing parts, such as move and cut.
 
 The package does not aim at these features for now. This can change if applications need them:
@@ -248,6 +247,24 @@ new part comes from.
 - A large assembly can take several seconds. OCCT uses several processors, and the functions release
   the GIL as `read_step` does.
 
+### Measure
+
+```python
+cad.measure_area(cad_model, part.faces)  # in square millimeters
+cad.measure_volume(cad_model, 3)  # of the part 3, in cubic millimeters
+gap = cad.measure_distance(cad_model, 3, 7)
+print(gap.value, "mm, between", *gap.points)
+```
+
+- The volume is `None` for a part that is not a closed solid, such as a surface.
+- The distance is 0 if the parts touch, overlap, or if one is inside the other. `points` has the
+  point of each part where the distance is the smallest.
+- OCCT measures the surfaces, not the triangles of the display. The result is approximate for
+  free-form surfaces, and it is wrong for a part that `cad.find_invalid_parts` gives. The functions
+  raise `RuntimeError` for a face that the file gives only as triangles.
+- A distance can take about a second for complex parts, and each function waits for the current read
+  or operation. Call them from another thread to keep a window responsive.
+
 ### Write a file
 
 ```python
@@ -299,9 +316,9 @@ loader.start()
 ```
 
 Keep a reference to the thread, and call `loader.wait()` before the application exits.
-`examples/qt_window.py` is a complete example. Reads, operations on parts, and writes run one after
-the other. Do not fork the process during one of them: the next one in the child process would wait
-forever. With `multiprocessing`, use the `spawn` method.
+`examples/qt_window.py` is a complete example. Reads, operations on parts, measurements, and writes
+run one after the other. Do not fork the process during one of them: the next one in the child
+process would wait forever. With `multiprocessing`, use the `spawn` method.
 
 `read_step` also creates the triangles that the viewer displays, so that the first display does less
 work on the thread of the window. The display of a large model can still block the window for a

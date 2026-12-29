@@ -1,4 +1,5 @@
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
@@ -7,6 +8,7 @@
 
 #include "model.h"
 #include "occt_handle.h"
+#include "part_measures.h"
 #include "part_operations.h"
 #include "part_reader.h"
 #include "part_writer.h"
@@ -67,6 +69,7 @@ using composeui_cad::CadModel;
 using composeui_cad::FileColor;
 using composeui_cad::MissingShapes;
 using composeui_cad::Part;
+using composeui_cad::PartDistance;
 using composeui_cad::PartGroup;
 using composeui_cad::PartOperation;
 using composeui_cad::PartReader;
@@ -312,6 +315,21 @@ std::vector<int> find_invalid_parts(const CadModel &model)
   return run_operation([&] { return composeui_cad::find_invalid_parts(model); });
 }
 
+double measure_area(const CadModel &model, const std::vector<int> &faces)
+{
+  return run_operation([&] { return composeui_cad::measure_area(model, faces); });
+}
+
+std::optional<double> measure_volume(const CadModel &model, int part)
+{
+  return run_operation([&] { return composeui_cad::measure_volume(model, part); });
+}
+
+PartDistance measure_distance(const CadModel &model, int first, int second)
+{
+  return run_operation([&] { return composeui_cad::measure_distance(model, first, second); });
+}
+
 void write_step(const CadModel &model, const std::string &path,
                 const std::vector<std::vector<std::string>> &assemblies)
 {
@@ -477,6 +495,9 @@ NB_MODULE(_core, m)
   m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &find_invalid_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("measure_area", &measure_area, nb::call_guard<nb::gil_scoped_release>());
+  m.def("measure_volume", &measure_volume, nb::call_guard<nb::gil_scoped_release>());
+  m.def("measure_distance", &measure_distance, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_step", &write_step, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_brep", &write_brep, nb::call_guard<nb::gil_scoped_release>());
   m.def("read_step", &read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(

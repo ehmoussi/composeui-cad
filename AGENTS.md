@@ -2,7 +2,7 @@
 
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
 files with their colors, give the face that the user clicks, and color groups of faces. The package
-also fuses, splits, and writes the parts of a model. `GeometryView` shows a model in a ComposeUI
+also fuses, splits, measures, and writes the parts of a model. `GeometryView` shows a model in a ComposeUI
 application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
@@ -80,6 +80,7 @@ smoke-test a wheel, and run `make test`. The repair excludes the glvnd libraries
 ```text
 src/composeui_cad/__init__.py        # public Python API
 src/composeui_cad/_operations.py     # fuse, split, check, and write the parts of a model
+src/composeui_cad/_measures.py       # measure areas, volumes, and distances
 src/composeui_cad/viewer.py          # public API of the native viewer and its errors
 src/composeui_cad/_core.pyi          # type stub for the geometry extension
 src/composeui_cad/_viewer.pyi        # type stub for the viewer extension
@@ -97,6 +98,7 @@ src/viewer.cpp                       # _viewer extension: native viewer, with EG
 src/model.h                          # model that _core creates and _viewer displays
 src/part_reader.h                    # reads the parts of a file, with their names and colors
 src/part_faces.h                     # numbers and colors of the faces of the parts
+src/part_measures.h                  # measures areas, volumes, and distances
 src/part_operations.h                # fuses, splits, and checks the parts of a model
 src/part_writer.h                    # writes a STEP or BREP file
 src/occt_handle.h                    # creates an OCCT object that a handle owns
@@ -142,7 +144,7 @@ dependency artifacts, not sources to edit for a feature.
 - **An exception does not cross a Qt callback.** A paint, input, or initialization callback
   reports its error through a signal and an attribute, such as `initialization_failed` and
   `initialization_error`. It reports the same error once until a retry, a close, or a success.
-- **`read_step` and the operations on parts run without the GIL, one at a time.** Their C++ code
+- **`read_step`, operations, and measurements run without the GIL, one at a time.** Their C++ code
   must not use a Python object. They take their common lock after they release the GIL, through
   `run_operation` for an operation: the other order can block every thread.
 - **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
@@ -151,7 +153,8 @@ dependency artifacts, not sources to edit for a feature.
   shapes stays the one of `STEPControl_Reader`, so the numbers of the faces do not change. Names and
   colors come after it, each protected on its own: a damaged color must not lose the shapes.
 - **An operation on parts works on a copy of the shapes, and gives a new model.** OCCT can change
-  the shapes that it receives, while another thread displays them.
+  the shapes that it receives, while another thread displays them. A measurement reads the shapes in
+  place: call only functions of OCCT that do not change them.
 - **A new file replaces the old one only when it is complete.** Write beside the target, then rename
   it.
 - **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
