@@ -26,21 +26,20 @@ jobs:
         with:
           fetch-depth: 0  # setuptools-scm makes the version from the history
 
-            # A library built on Ubuntu 24.04 needs its glibc: the wheels have a build of OCCT of their own.
-      # It has no FreeType: OCCT uses it, with Fontconfig and Expat, only to draw text
+            # A library built on Ubuntu 24.04 needs its glibc: the wheels have a build of OCCT of their own
       - name: Find OCCT in the cache
         id: occt
         uses: actions/cache@v4
         with:
           path: vendors/occt-egl-install
-          key: occt-manylinux_2_28-${{ runner.arch }}-${{ hashFiles('Makefile', '.github/workflows/wheels.yml') }}
+          key: occt-manylinux_2_28-${{ runner.arch }}-${{ hashFiles('occt.mk') }}
       - name: Build and install OCCT
         if: steps.occt.outputs.cache-hit != 'true'
         run: |
           docker run --rm -v "$PWD:/project" -w /project "$IMAGE" bash -ec '
             dnf -q -y install mesa-libEGL-devel mesa-libGL-devel
             pipx install ninja
-            make install-occt OCCT_CMAKE_ARGS="-G Ninja -DBUILD_MODULE_Draw=OFF -DUSE_FREETYPE=OFF"'
+            make install-occt OCCT_CMAKE_ARGS="\$(OCCT_WHEEL_OPTIONS)"'
           sudo chown -R "$USER" vendors build
 
       # pyproject.toml has its options
