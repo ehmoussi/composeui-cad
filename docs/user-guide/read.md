@@ -67,6 +67,9 @@ another thread can call it. Operations on parts, measurements, and writes do the
 after the other. Do not fork the process during one of them: the next one in the child process would
 wait forever. With `multiprocessing`, use the `spawn` method.
 
+In a program that runs for a long time, such as a server, repeated operations do not keep memory.
+There is one exception: OCCT keeps about 100 bytes for each file that has a syntax error.
+
 ## Files that crash OCCT
 
 OCCT crashes on some damaged files. On Linux, `read_step` lets OCCT turn an invalid memory access
