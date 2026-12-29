@@ -1,4 +1,4 @@
-#include "../src/egl_operation.h"
+#include "../src/gl_operation.h"
 
 #include <cassert>
 #include <exception>
@@ -9,17 +9,17 @@
 namespace
 {
 
-void test_egl_run_operation()
+void test_gl_run_operation()
 {
   int restores = 0;
   constexpr int expected = 42;
-  const int result = egl_run_operation([] { return expected; }, [&] { ++restores; });
+  const int result = gl_run_operation([] { return expected; }, [&] { ++restores; });
   assert(result == expected);
   assert(restores == 1);
 
   try
   {
-    egl_run_operation([] { throw std::logic_error("operation error"); }, [&] { ++restores; });
+    gl_run_operation([] { throw std::logic_error("operation error"); }, [&] { ++restores; });
     assert(false);
   }
   catch (const std::logic_error &error)
@@ -30,14 +30,14 @@ void test_egl_run_operation()
 
   try
   {
-    egl_run_operation([] {},
-                      [&] {
-                        ++restores;
-                        throw EglContextRestoreError("restore error");
-                      });
+    gl_run_operation([] {},
+                     [&] {
+                       ++restores;
+                       throw ContextRestoreError("restore error");
+                     });
     assert(false);
   }
-  catch (const EglContextRestoreError &error)
+  catch (const ContextRestoreError &error)
   {
     assert(std::string(error.what()) == "restore error");
   }
@@ -45,14 +45,14 @@ void test_egl_run_operation()
 
   try
   {
-    egl_run_operation([] { throw std::logic_error("operation error"); },
-                      [&] {
-                        ++restores;
-                        throw EglContextRestoreError("restore error");
-                      });
+    gl_run_operation([] { throw std::logic_error("operation error"); },
+                     [&] {
+                       ++restores;
+                       throw ContextRestoreError("restore error");
+                     });
     assert(false);
   }
-  catch (const EglContextRestoreError &error)
+  catch (const ContextRestoreError &error)
   {
     const std::string message(error.what());
     assert(message.find("operation error") != std::string::npos);
@@ -67,7 +67,7 @@ int main()
 {
   try
   {
-    test_egl_run_operation();
+    test_gl_run_operation();
   }
   catch (const std::exception &error)
   {

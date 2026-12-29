@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from composeui_cad.qtcadwidget import QtCadWidget
     from composeui_cad.viewer import (
         Camera,
-        EglContextRestoreError,
+        ContextRestoreError,
         FaceGroup,
         FacePick,
         Vector,
@@ -82,7 +82,7 @@ def read_step(path: StrPath) -> CadModel:
 __all__ = [
     "CadModel",
     "Camera",
-    "EglContextRestoreError",
+    "ContextRestoreError",
     "FaceGroup",
     "FacePick",
     "GeometryPick",
@@ -110,7 +110,7 @@ _LAZY_NAMES = {
     "composeui_cad.qtcadwidget": ("QtCadWidget",),
     "composeui_cad.viewer": (
         "Camera",
-        "EglContextRestoreError",
+        "ContextRestoreError",
         "FaceGroup",
         "FacePick",
         "Vector",

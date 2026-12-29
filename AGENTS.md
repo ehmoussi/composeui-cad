@@ -119,7 +119,8 @@ src/part_measures.h                  # measures areas, volumes, and distances
 src/part_operations.h                # fuses, splits, and checks the parts of a model
 src/part_writer.h                    # writes a STEP or BREP file
 src/occt_handle.h                    # creates an OCCT object that a handle owns
-src/egl_operation.h                  # runs a native operation and restores the EGL context
+src/gl_context.h                     # borrows the current OpenGL context, with EGL
+src/gl_operation.h                   # runs a native operation and restores the OpenGL context
 src/occt_threads.h                   # tells whether OCCT can use its threads, and lists them
 src/triangles.h                      # creates the triangles that the viewer displays
 src/segfault_guard.h                 # lets OCCT turn a crash into a failed shape
