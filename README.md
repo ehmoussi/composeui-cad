@@ -91,8 +91,9 @@ If Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
 error: correct the cause, then restart the application. On X11, the message says what to check. To
 see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
 
-This example uses the `QtCadWidget` widget. `examples/composeui_app.py` shows a list of models in a
-ComposeUI application:
+This example uses the `QtCadWidget` widget. `examples/composeui_app.py` is a ComposeUI application.
+It shows a list of files, the model, and the tree of its parts. It can fuse the parts of the same
+color, split the parts where they meet, and save the result as a STEP file:
 
 ```bash
 uv run python -m examples.composeui_app
