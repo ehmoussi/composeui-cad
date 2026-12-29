@@ -3,17 +3,19 @@ project(${SKBUILD_PROJECT_NAME} LANGUAGES CXX)
 
 find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 
-# The viewer needs an OCCT build that uses EGL (USE_XLIB=OFF), as `make install-occt` creates.
+# On Linux, the viewer needs an OCCT build with EGL (USE_XLIB=OFF), as `make install-occt` creates.
 list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendors/occt-egl-install")
 find_package(nanobind CONFIG REQUIRED)
 
 find_package(OpenCASCADE CONFIG REQUIRED)
 
-set(extensions _core)
-# The viewer draws with EGL, which Windows does not have.
-if(NOT WIN32)
+# The viewer draws with WGL on Windows, and with EGL elsewhere.
+if(WIN32)
+    find_package(OpenGL REQUIRED)
+    set(opengl_library OpenGL::GL)
+else()
     find_package(OpenGL REQUIRED COMPONENTS EGL)
-    list(APPEND extensions _viewer)
+    set(opengl_library OpenGL::EGL)
 endif()
 
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
@@ -35,19 +37,21 @@ target_link_libraries(_core PRIVATE
     TKV3d
 )
 
-if(NOT WIN32)
-    nanobind_add_module(_viewer src/viewer.cpp)
-    target_link_libraries(_viewer PRIVATE
-        TKernel
-        TKBRep
-        TKService
-        TKV3d
-        TKOpenGl
-        OpenGL::EGL
-    )
+nanobind_add_module(_viewer src/viewer.cpp)
+target_link_libraries(_viewer PRIVATE
+    TKernel
+    TKBRep
+    TKService
+    TKV3d
+    TKOpenGl
+    ${opengl_library}
+)
+if(WIN32)
+    # windows.h defines the macros min and max without this.
+    target_compile_definitions(_viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-foreach(extension IN LISTS extensions)
+foreach(extension IN ITEMS _core _viewer)
     target_compile_features(${extension} PRIVATE cxx_std_17)
     target_include_directories(${extension} PRIVATE ${OpenCASCADE_INCLUDE_DIR})
     # OCCT is compiled with this definition, except by MSVC. src/segfault_guard.h needs the same one.
@@ -60,4 +64,4 @@ foreach(extension IN LISTS extensions)
     endif()
 endforeach()
 
-install(TARGETS ${extensions} DESTINATION ${SKBUILD_PROJECT_NAME})
+install(TARGETS _core _viewer DESTINATION ${SKBUILD_PROJECT_NAME})

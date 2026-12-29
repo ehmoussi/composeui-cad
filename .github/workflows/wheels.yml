@@ -1,7 +1,7 @@
 name: Wheels
 
 # Build the wheels, each with OCCT inside, and check them: on Linux in a small container, on Windows
-# with the tests of the geometry. ci.yml calls it for the oldest and the newest Python, and
+# with the tests. ci.yml calls it for the oldest and the newest Python, and
 # release.yml for all of them
 on:
   workflow_call:
@@ -64,7 +64,6 @@ jobs:
           name: wheels-linux
           path: wheelhouse/
 
-  # The geometry only: the viewer needs EGL
   windows:
     runs-on: windows-2025
     timeout-minutes: 120

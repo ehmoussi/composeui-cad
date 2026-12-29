@@ -1,7 +1,7 @@
 # The native viewer
 
-`QtCadWidget` uses `composeui_cad.Viewer`, a native viewer that draws in the current EGL context. An
-app rarely needs it directly. This page explains what it does when an operation fails.
+`QtCadWidget` uses `composeui_cad.Viewer`, a native viewer that draws in the current OpenGL context.
+An app rarely needs it directly. This page explains what it does when an operation fails.
 
 ## A failed operation
 
@@ -12,7 +12,7 @@ raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. Context resto
 invalidate the viewer, but retain their `ContextRestoreError` type.
 
 The native viewer and its errors are also in the module `composeui_cad.viewer`. Importing it, or
-using `cad.Viewer` or one of these errors, loads EGL and OpenGL.
+using `cad.Viewer` or one of these errors, loads OpenGL, and EGL on Linux.
 
 `Viewer.is_valid` reports whether operations are allowed. An invalid or closed viewer rejects
 display, removal of the model, drawing, picking, and view controls. `Viewer.invalidate()` blocks use
@@ -26,6 +26,12 @@ unbound context. If restoration fails, the operation raises
 `composeui_cad.viewer.ContextRestoreError`, a `RuntimeError`. If the operation also failed,
 the message reports both failures. The operation might already have changed the viewer; the
 exception does not guarantee rollback.
+
+## The window on Windows
+
+On Windows, OCCT finds its drawing surface from a window. The viewer gives it the window of the
+current context: Qt has a hidden one for each `QOpenGLWidget`. The viewer still draws in the
+framebuffer of the widget, as on Linux. OCCT and Qt must use the same `opengl32.dll`.
 
 ## The end of a widget
 

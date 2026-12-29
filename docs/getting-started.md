@@ -3,8 +3,8 @@
 ## Install
 
 ComposeUI CAD is not on PyPI yet: build it from source, on Linux. It needs Python 3.9 or newer and
-[uv](https://docs.astral.sh/uv/). On Windows, only the geometry works, and this page does not
-describe its build. On Ubuntu:
+[uv](https://docs.astral.sh/uv/). The package also works on Windows, but this page does not
+describe its build there. On Ubuntu:
 
 ```bash
 sudo apt update
@@ -32,8 +32,8 @@ use raises an `ImportError` that names the extra:
 | `ui` | ComposeUI | Define a `GeometryView`, without Qt |
 | `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a ComposeUI app |
 
-The 3D view works on Linux only. On Windows, `cad.QtCadWidget` raises an `ImportError`,
-even with its extra.
+The 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
+[OpenGL on each system](user-guide/qt-widget.md#opengl-on-each-system).
 
 ## Read a first model
 

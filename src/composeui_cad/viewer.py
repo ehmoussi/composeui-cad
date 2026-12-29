@@ -1,6 +1,7 @@
-"""Native viewer that displays a CAD model in the current EGL context.
+"""Native viewer that displays a CAD model in the current OpenGL context.
 
-Importing this module loads EGL and OpenGL. Reading a file with ``composeui_cad`` does not.
+Importing this module loads OpenGL, and EGL on Linux. Reading a file with ``composeui_cad``
+does not.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ try:
         _context_is_current,  # noqa: F401  # The widget imports it from here.
     )
 except ModuleNotFoundError as error:
-    msg = "composeui-cad cannot show a model on this system: its 3D view works on Linux only"
+    msg = "composeui-cad cannot show a model on this system: its 3D view needs Linux or Windows"
     raise ImportError(msg) from error
 
 if TYPE_CHECKING:

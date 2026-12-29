@@ -41,6 +41,8 @@ code before the fix, for the intended reason.
   `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`.
 - **Crash, deadlock, or destruction order:** a child process with a timeout. Assert on its return
   code, and show its output on failure.
+- **Windows:** `scripts/test_windows_wheel.py` lists the files that run there, on the wheel. Read the
+  native context with `tests/native_context.py`. Mark a test that needs EGL, X11, or `LD_PRELOAD`.
 - **Build or packaging:** a real build or an installed wheel, outside the source tree. A test in
   the source tree can miss a missing library.
 

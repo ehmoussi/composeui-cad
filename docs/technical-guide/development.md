@@ -61,8 +61,11 @@ Each wheel holds OCCT and its license. This build of OCCT has no FreeType, which
 draw text. The CI of a pull request builds the wheels of the oldest and the newest Python.
 
 - **On Linux,** the build uses the `manylinux_2_28` image: the wheels need glibc 2.28 or newer.
-- **On Windows,** a wheel has only the geometry, without `_viewer`. The tests of the geometry run on
-  the wheel itself, because `make test` needs Linux.
+- **On Windows,** `scripts/test_windows_wheel.py` tests the wheel itself, because `make test` needs
+  Linux. The runner has no graphics driver, so the script downloads Mesa, a software OpenGL, and
+  gives it to Qt and to OCCT. The one of PySide6 is too old for OCCT. On a computer with a graphics
+  driver, `--gpu` uses it. A card can then change a pixel by one level between two images, which
+  some tests refuse.
 
 A wheel for Linux does not hold the libraries `libEGL.so.1`, `libGL.so.1`, `libOpenGL.so.0`, and
 `libGLdispatch.so.0`. The system must provide them, for example with the Ubuntu packages `libegl1`,

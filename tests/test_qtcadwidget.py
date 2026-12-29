@@ -29,6 +29,7 @@ from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import FaceGroup, FacePick, ViewerInvalidError
 from tests.images import count_red, find_top_dot
 from tests.mouse import move_mouse, rest_mouse
+from tests.native_context import NATIVE_CONTEXT, get_native_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,6 +47,7 @@ LINKRODS_STEP_FILE = Path(__file__).parent / "data" / "step" / "linkrods.step"
 ANTENNA_STEP_FILE = Path(__file__).parent / "data" / "step" / "antenna.step"
 LOOSE_EDGE_STEP_FILE = Path(__file__).parent / "data" / "step" / "loose_edge.step"
 FLAT_FACE_STEP_FILE = Path(__file__).parent / "data" / "step" / "flat_face.step"
+LINUX_ONLY = pytest.mark.skipif(sys.platform != "linux", reason="Uses EGL or LD_PRELOAD")
 
 
 def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
@@ -63,6 +65,7 @@ def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
     pytest.fail("No click found the model")
 
 
+@LINUX_ONLY
 @pytest.mark.skipif(
     os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Checks Qt platforms that need X11"
 )
@@ -144,6 +147,7 @@ widget.close()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@LINUX_ONLY
 @pytest.mark.skipif(
     os.environ.get("QT_QPA_PLATFORM") == "wayland", reason="Checks Qt's xcb platform"
 )
@@ -192,6 +196,39 @@ window.close()
     result = subprocess.run(  # noqa: S603  # Qt selects its integration once per process.
         [sys.executable, "-c", script, package_root, imported],
         env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Qt for Windows has its own OpenGL")
+def test_software_opengl_of_qt_is_reported() -> None:
+    # Qt loads another library than OCCT, which then finds no context.
+    script = """
+import sys
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication
+from composeui_cad import QtCadWidget, read_step
+
+app = QApplication([])
+widget = QtCadWidget()
+errors = []
+widget.initialization_failed.connect(errors.append)
+widget.set_model(read_step(sys.argv[1]))
+widget.show()
+assert QTest.qWaitForWindowExposed(widget, 5000)
+widget.grabFramebuffer()
+assert len(errors) == 1, errors
+assert "requires a WGL context" in errors[0], errors
+assert "QT_OPENGL" in errors[0], errors
+widget.close()
+"""
+    result = subprocess.run(  # noqa: S603  # Qt selects its OpenGL library once per process.
+        [sys.executable, "-c", script, str(SCREW_STEP_FILE)],
+        env={**os.environ, "QT_OPENGL": "software"},
         capture_output=True,
         text=True,
         timeout=30,
@@ -1628,9 +1665,17 @@ def test_previous_context_is_restored(qtbot: QtBot) -> None:
     assert surface.isValid()
     assert other.makeCurrent(surface)
     try:
+        native = get_native_context()
+        assert native[0]  # The other values can be empty: Qt can have no surface here.
         widget.fit_all()
         assert QOpenGLContext.currentContext() == other
         assert other.surface() == surface
+        assert get_native_context() == native
+        # Without the help of Qt, which also gives the context back
+        viewer = widget._viewer  # noqa: SLF001
+        assert viewer is not None
+        viewer.redraw()
+        assert get_native_context() == native
         with (
             patch.object(widget, "makeCurrent"),
             pytest.raises(RuntimeError, match="Could not make the widget's OpenGL context current"),
@@ -1642,7 +1687,7 @@ def test_previous_context_is_restored(qtbot: QtBot) -> None:
         other.doneCurrent()
 
 
-@pytest.mark.parametrize("restore_fails", [False, True])
+@pytest.mark.parametrize("restore_fails", [False, pytest.param(True, marks=LINUX_ONLY)])
 def test_native_redraw_restores_no_current_context(tmp_path: Path, restore_fails: bool) -> None:
     env = os.environ.copy()
     if restore_fails:
@@ -1683,13 +1728,9 @@ widget.show()
 # The first paint binds the framebuffer that a direct redraw needs. Wayland paints it later.
 assert QTest.qWaitForWindowExposed(widget, 5000)
 assert widget.initialization_error is None
-egl = ctypes.CDLL("libEGL.so.1")
-egl.eglGetCurrentContext.restype = ctypes.c_void_p
-egl.eglGetCurrentDisplay.restype = ctypes.c_void_p
 widget.doneCurrent()
 assert QOpenGLContext.currentContext() is None
-assert not egl.eglGetCurrentContext()
-assert not egl.eglGetCurrentDisplay()
+assert not any(get_native_context())
 try:
     if sys.argv[2] == "yes":
         ctypes.CDLL(None).inject_egl_unbind_failure()
@@ -1702,15 +1743,20 @@ try:
         assert not widget._viewer.is_valid
     else:
         widget._viewer.redraw()
-        assert not egl.eglGetCurrentContext(), "native redraw left an EGL context current"
-        assert not egl.eglGetCurrentDisplay()
+        assert not any(get_native_context()), "native redraw left a context current"
     assert QOpenGLContext.currentContext() is None
 finally:
     widget.close()
 """
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     result = subprocess.run(  # noqa: S603  # Isolate native context state and crash risks.
-        [sys.executable, "-c", script, package_root, "yes" if restore_fails else "no"],
+        [
+            sys.executable,
+            "-c",
+            NATIVE_CONTEXT + script,
+            package_root,
+            "yes" if restore_fails else "no",
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -1720,6 +1766,7 @@ finally:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@LINUX_ONLY
 def test_viewer_draws_in_a_context_without_a_surface() -> None:
     # Qt 6.12 gives such a context on Wayland, where EGL has no offscreen surface. X11 has one, so
     # only the Wayland suite can fail when the viewer needs it.
@@ -1864,6 +1911,7 @@ native.close()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@LINUX_ONLY
 def test_parent_destruction_with_unavailable_context_is_safe(tmp_path: Path) -> None:
     compiler = shutil.which("cc")
     assert compiler is not None
@@ -2069,13 +2117,8 @@ app.processEvents()
 widget.makeCurrent()
 native = widget._viewer
 assert native is not None
-egl = ctypes.CDLL("libEGL.so.1")
-egl.eglGetCurrentDisplay.restype = ctypes.c_void_p
-egl.eglGetCurrentContext.restype = ctypes.c_void_p
-egl.eglMakeCurrent.argtypes = [ctypes.c_void_p] * 4
-display = egl.eglGetCurrentDisplay()
-assert egl.eglGetCurrentContext()
-assert egl.eglMakeCurrent(display, None, None, None)
+assert any(get_native_context())
+lose_native_context()
 assert QOpenGLContext.currentContext() == widget.context()
 try:
     with patch.object(widget, "makeCurrent"):
@@ -2085,7 +2128,7 @@ try:
             assert "Could not make the widget's OpenGL context current" in str(error), str(error)
         else:
             raise AssertionError("operation ran without the owning native context")
-        assert not egl.eglGetCurrentContext()
+        assert not any(get_native_context())
         assert native.is_valid
         assert widget.viewer_error is None
     widget.makeCurrent()
@@ -2098,11 +2141,10 @@ try:
     assert surface.isValid()
     assert other.makeCurrent(surface)
     make_widget_current = widget.makeCurrent
-    def lose_native_context():
+    def make_and_lose_current():
         make_widget_current()
-        current_display = egl.eglGetCurrentDisplay()
-        assert egl.eglMakeCurrent(current_display, None, None, None)
-    with patch.object(widget, "makeCurrent", side_effect=lose_native_context):
+        lose_native_context()
+    with patch.object(widget, "makeCurrent", side_effect=make_and_lose_current):
         try:
             widget.fit_all()
         except RuntimeError as error:
@@ -2114,7 +2156,7 @@ try:
         assert widget.viewer_error is None
     other.doneCurrent()
     assert QOpenGLContext.currentContext() is None
-    with patch.object(widget, "makeCurrent", side_effect=lose_native_context):
+    with patch.object(widget, "makeCurrent", side_effect=make_and_lose_current):
         try:
             widget.fit_all()
         except RuntimeError as error:
@@ -2130,7 +2172,13 @@ finally:
 """
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     result = subprocess.run(  # noqa: S603  # Bound native context failure and crash risks.
-        [sys.executable, "-c", script, package_root, str(SCREW_STEP_FILE.resolve())],
+        [
+            sys.executable,
+            "-c",
+            NATIVE_CONTEXT + script,
+            package_root,
+            str(SCREW_STEP_FILE.resolve()),
+        ],
         capture_output=True,
         text=True,
         timeout=30,
@@ -2527,6 +2575,7 @@ def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbo
     assert not widget.grabFramebuffer().isNull()
 
 
+@LINUX_ONLY
 @pytest.mark.parametrize("context_available", [True, False])
 def test_deferred_cleanup_during_context_destruction(
     tmp_path: Path, context_available: bool
@@ -2672,6 +2721,7 @@ sys.exit(pytest.main([
     assert "a Window is created without a EGL Surface" not in output, output
 
 
+@LINUX_ONLY
 def test_native_operation_and_context_restoration_failures_are_both_reported(
     tmp_path: Path,
 ) -> None:

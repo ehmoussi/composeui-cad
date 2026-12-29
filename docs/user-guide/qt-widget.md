@@ -1,7 +1,7 @@
 # Show a model in a Qt window
 
 `QtCadWidget` is a Qt widget that shows a model. It needs the `qt` extra. It works on Linux, on
-Wayland and on X11.
+Wayland and on X11, and on Windows.
 
 ```python
 from qtpy.QtWidgets import QApplication
@@ -68,9 +68,13 @@ processes](read.md#threads-and-processes) gives the rules for another thread.
 work on the thread of the window. The display of a large model can still block the window for a
 moment.
 
-## EGL and OpenGL
+## OpenGL on each system
 
-The viewer needs an EGL context from Qt. On X11, Qt uses GLX by default. Importing
+**On Windows,** the viewer needs the OpenGL of the graphics driver. It cannot use the software
+OpenGL of Qt, which Qt chooses on a computer without a driver, or when the environment variable
+`QT_OPENGL` is `software`.
+
+**On Linux,** the viewer needs an EGL context from Qt. On X11, Qt uses GLX by default. Importing
 `composeui_cad.qtcadwidget` selects EGL: it sets the environment variable `QT_XCB_GL_INTEGRATION` to
 `xcb_egl`, unless the variable already has a value. This choice also applies to the other OpenGL
 widgets of the application and to the programs that it starts. It has no effect on Wayland.
@@ -79,10 +83,10 @@ Qt reads this variable once, when the application creates its first OpenGL, Qt Q
 widget. Import `composeui_cad.qtcadwidget` before that. An import at the start of the program is
 enough.
 
-If Qt provides no EGL context, or no OpenGL context at all, `QtCadWidget` emits
-`initialization_failed` and keeps the message in `initialization_error`. A retry cannot fix this
-error: correct the cause, then restart the application. On X11, the message says what to check. To
-see which integration Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
+If Qt provides no context that the viewer can use, `QtCadWidget` emits `initialization_failed` and
+keeps the message in `initialization_error`. A retry cannot fix this error: correct the cause, then
+restart the application. On X11 and on Windows, the message says what to check. To see which OpenGL
+Qt starts, run the application with `QT_LOGGING_RULES=qt.qpa.gl=true`.
 
 With `import composeui_cad as cad`, this import happens at the first use of `cad.QtCadWidget`. If
 your application shows another OpenGL widget before it uses `cad.QtCadWidget`, write `from

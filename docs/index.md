@@ -9,8 +9,8 @@ It is made for [ComposeUI](https://github.com/ehmoussi/composeui) apps, but **yo
 ComposeUI to use it.** The geometry works in any Python script, also on a computer without a
 display. The 3D view is a Qt widget, for any Qt app.
 
-> **Status:** pre-alpha. On Windows, only the geometry works: the 3D view needs Linux. The API can
-> change in any release: see [the changelog](../CHANGELOG.md).
+> **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release: see
+> [the changelog](../CHANGELOG.md).
 
 ## What you can do today
 
