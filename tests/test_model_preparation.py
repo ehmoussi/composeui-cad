@@ -336,3 +336,27 @@ with ThreadPoolExecutor(1) as executor:
     assert future.result().missing_shapes == {}
 """
     _run_with_shim(tmp_path, script, str(DATA / "screw.step"), crash, crashes=crash != "none")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")
+def test_operation_that_loses_the_precision_is_not_silent(tmp_path: Path) -> None:
+    script = """
+import composeui_cad as cad
+
+shim = ctypes.CDLL(None)
+model = cad.read_step(sys.argv[2])
+shim.inject_occt_precision_loss()
+try:
+    cad.fuse_parts(model, {"beam": [0, 1]})
+except RuntimeError as error:
+    assert "'beam': its result has a tolerance of 1.34e+154 mm" in str(error), error
+else:
+    raise AssertionError("no error")
+assert len(cad.fuse_parts(model, {"beam": [0, 1]}).parts) == 2
+shim.inject_occt_precision_loss()
+split = cad.split_parts(model)
+# The green cube, the last part, does not change.
+wrong = cad.find_invalid_parts(split)
+assert wrong and len(split.parts) - 1 not in wrong, wrong
+"""
+    _run_with_shim(tmp_path, script, str(DATA / "blocks.step"))

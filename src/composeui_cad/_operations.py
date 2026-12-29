@@ -52,8 +52,9 @@ def fuse_parts(model: CadModel, groups: Mapping[str, Iterable[int]]) -> CadModel
     part, such as a wire, is not in the new model.
 
     Raise ``ValueError`` if a group has a number that the model does not have, or if two groups
-    have the same part. Raise ``RuntimeError`` if OCCT fails. OCCT can also give a wrong shape: see
-    ``find_invalid_parts``. ``model`` does not change.
+    have the same part. Raise ``RuntimeError`` if OCCT fails, or if it gives a new part a tolerance
+    above 1 % of its size that the parts of the group do not explain. OCCT can also give a wrong
+    shape without an error: see ``find_invalid_parts``. ``model`` does not change.
 
     It releases the GIL, so a thread can call it. It waits for the other reads and operations.
     """
@@ -69,7 +70,10 @@ def split_parts(model: CadModel) -> CadModel:
     ``Part.sources`` gives all the parts that it comes from.
 
     A part that is not one solid, such as a surface, does not change. What belongs to no part, such
-    as a wire, is not in the new model. See ``fuse_parts`` for the errors and the threads.
+    as a wire, is not in the new model.
+
+    Raise ``RuntimeError`` if OCCT fails. The function does not check the tolerance of the new
+    parts: see ``find_invalid_parts``. See ``fuse_parts`` for the threads.
     """
     return _core.split_parts(model)
 
@@ -77,9 +81,14 @@ def split_parts(model: CadModel) -> CadModel:
 def find_invalid_parts(model: CadModel) -> list[int]:
     """Return the numbers of the parts whose shape is wrong for OCCT.
 
-    For example, an edge of a face is not on its surface, or two outlines cross. An empty list does
-    not prove that a shape is the one that you expect. The function does not compare the parts, and
-    does not report a surface that is open. See ``fuse_parts`` for the threads.
+    For example, an edge of a face is not on its surface, or two outlines cross. A part is also
+    wrong if its tolerance is above 1 % of its size, the diagonal of its box. The tolerance is the
+    largest gap that OCCT accepts between its edges and its surfaces. OCCT can then combine or show
+    the part badly.
+
+    An empty list does not prove that a shape is the one that you expect. The function does not
+    compare the parts, and does not report a surface that is open. See ``fuse_parts`` for the
+    threads.
     """
     return _core.find_invalid_parts(model)
 

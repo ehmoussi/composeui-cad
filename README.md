@@ -238,9 +238,13 @@ new part comes from.
   larger than the tolerance of the shapes.
 - A part that is not one solid, such as a surface, does not change. What belongs to no part, such as
   a wire, is not in the new model. The new model keeps `missing_shapes` and `undefined_references`.
-- OCCT can fail on shapes that are not precise. The functions then raise `RuntimeError`. OCCT can
-  also give a wrong shape without an error: `cad.find_invalid_parts(model)` gives the numbers of the
-  parts whose shape breaks its rules.
+- OCCT can fail on shapes that are not precise. The functions then raise `RuntimeError`.
+- OCCT can also give a wrong shape without an error. `cad.find_invalid_parts(model)` gives the
+  numbers of the parts whose shape breaks its rules, or whose tolerance is above 1 % of their size.
+  The tolerance is the largest gap that OCCT accepts between the edges and the surfaces. Call it on
+  the result of each operation.
+- `cad.fuse_parts` raises `RuntimeError` if OCCT gives a fused part such a tolerance, and the parts
+  of its group do not explain it.
 - A large assembly can take several seconds. OCCT uses several processors, and the functions release
   the GIL as `read_step` does.
 

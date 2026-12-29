@@ -178,6 +178,33 @@ def test_face_outside_its_surface_is_invalid(tmp_path: Path) -> None:
     assert cad.find_invalid_parts(cad.read_step(STEP_FILES / "assembly.step")) == []
 
 
+@pytest.mark.parametrize(
+    ("point", "distance", "invalid", "invalid_after"),
+    [
+        ("#49", 0.1, [], []),
+        ("#49", 1.0, [0], [0]),
+        # This corner of the green cube is on the arm, which gets its tolerance.
+        ("#747", 1.0, [2], [0, 1]),
+    ],
+)
+def test_part_that_is_not_precise_is_invalid(
+    tmp_path: Path, point: str, distance: float, invalid: list[int], invalid_after: list[int]
+) -> None:
+    content = (STEP_FILES / "blocks.step").read_text(encoding="utf-8")
+    corner = f"{point} = CARTESIAN_POINT('',(0.,0.,0.));"
+    assert content.count(corner) == 1
+    path = tmp_path / "moved.step"
+    # Move a corner of a cube away from its edges. The box of the cube has a diagonal of 17 mm.
+    moved = corner.replace("(0.,0.,0.)", f"({distance},0.,0.)")
+    path.write_text(content.replace(corner, moved), encoding="utf-8")
+    model = cad.read_step(path)
+    assert cad.find_invalid_parts(model) == invalid
+    # The fusion accepts a tolerance that comes from the file.
+    fused = cad.fuse_parts(model, {"all": range(3)})
+    assert [part.sources for part in fused.parts] == [(0, 1), (2,)]
+    assert cad.find_invalid_parts(fused) == invalid_after
+
+
 @pytest.mark.parametrize("name", ["assembly.step", "antenna.step", "nist_ctc_04_asme1_rd.stp"])
 def test_step_file_keeps_the_parts(tmp_path: Path, name: str) -> None:
     model = cad.read_step(STEP_FILES / name)

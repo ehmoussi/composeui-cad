@@ -5,6 +5,7 @@
 #include "part_faces.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <map>
@@ -23,9 +24,11 @@
 #include <BOPAlgo_Operation.hxx>
 #include <BOPAlgo_Options.hxx>
 #include <BOPAlgo_PaveFiller.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <Message_Report.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_List.hxx>
@@ -43,6 +46,26 @@ namespace composeui_cad
 
 // The name of a group and the numbers of its parts
 using PartGroup = std::pair<std::string, std::vector<int>>;
+
+// The largest distance that OCCT accepts between the vertices or edges of a shape and its surfaces
+inline double find_tolerance(const TopoDS_Shape &shape)
+{
+  return std::max(BRep_Tool::MaxTolerance(shape, TopAbs_VERTEX),
+                  BRep_Tool::MaxTolerance(shape, TopAbs_EDGE));
+}
+
+// OCCT raises the tolerance of a vertex or an edge that it places badly. When it is no longer small
+// compared with the shape, OCCT can take what is outside the shape for a part of its boundary, and
+// `BRepCheck_Analyzer` accepts it. In the sample files, a good shape stays below 0.0003 times its
+// size, and a wrong one is above 0.7 times.
+inline bool is_imprecise(const TopoDS_Shape &shape)
+{
+  constexpr double largest_ratio = 0.01;
+  Bnd_Box box;
+  // Use the triangles, without the tolerances of the edges and vertices: the box could be infinite.
+  BRepBndLib::AddOptimal(shape, box, true, false);
+  return !box.IsVoid() && find_tolerance(shape) > largest_ratio * std::sqrt(box.SquareExtent());
+}
 
 // Changes the parts of a model, and gives a new model.
 //
@@ -79,15 +102,28 @@ public:
   // Each group gives one part for the parts that touch each other by a face or overlap.
   CadModel fuse(const std::vector<PartGroup> &groups)
   {
+    // The largest tolerance in the group of each part. OCCT can change it, so read it before.
+    std::vector<double> tolerances(_drafts.size(), 0.0);
     for (const auto &[name, numbers] : groups)
     {
       const std::vector<std::size_t> solids = find_solids(numbers);
       if (solids.size() > 1)
       {
+        double largest = 0.0;
+        for (const std::size_t number : solids)
+        {
+          largest = std::max(largest, find_tolerance(_drafts.at(number).part.shape));
+        }
+        for (const std::size_t number : solids)
+        {
+          tolerances.at(number) = largest;
+        }
         fuse_group(name, solids);
       }
     }
-    return build();
+    CadModel model = build();
+    check_precision(model, tolerances);
+    return model;
   }
 
   // The parts that touch each other share their faces, and an overlap becomes a part.
@@ -215,6 +251,27 @@ private:
     intersections.SetRunParallel(true);
     intersections.Perform();
     check(intersections);
+  }
+
+  // A file can have parts that are not precise. OCCT adds the tolerances of two shapes that touch,
+  // so refuse only a tolerance that this does not explain.
+  static void check_precision(const CadModel &fused, const std::vector<double> &tolerances)
+  {
+    constexpr double largest_increase = 2.0;
+    for (const Part &part : fused.parts())
+    {
+      const double before = tolerances.at(static_cast<std::size_t>(part.sources.front()));
+      const double tolerance = find_tolerance(part.shape);
+      if (part.sources.size() > 1 && tolerance > largest_increase * before &&
+          is_imprecise(part.shape))
+      {
+        std::ostringstream message;
+        message << "OCCT cannot fuse the group '" << part.name.value_or("")
+                << "': its result has a tolerance of " << tolerance
+                << " mm, too large for its size";
+        throw std::runtime_error(message.str());
+      }
+    }
   }
 
   // What a solid or a face became. It can be unchanged, or gone.
@@ -472,7 +529,7 @@ private:
   std::map<std::size_t, std::vector<Draft>> _results;
 };
 
-// The numbers of the parts whose shape breaks a rule of OCCT
+// The numbers of the parts whose shape breaks a rule of OCCT, or is not precise
 inline std::vector<int> find_invalid_parts(const CadModel &model)
 {
   // A part that the assembly repeats needs one check.
@@ -483,7 +540,7 @@ inline std::vector<int> find_invalid_parts(const CadModel &model)
     const TopoDS_Shape shape = model.parts().at(index).shape.Located(TopLoc_Location());
     if (!is_valid.IsBound(shape))
     {
-      is_valid.Bind(shape, BRepCheck_Analyzer(shape).IsValid());
+      is_valid.Bind(shape, BRepCheck_Analyzer(shape).IsValid() && !is_imprecise(shape));
     }
     if (!is_valid.Find(shape))
     {

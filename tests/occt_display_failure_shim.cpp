@@ -16,6 +16,7 @@ bool fail_fit = false;
 std::atomic<int> triangulations = 0;
 std::atomic<bool> hold_triangulation = false;
 bool crash_triangulation = false;
+std::atomic<bool> lose_precision = false;
 
 template <typename Function> Function load_occt_function(const char *name)
 {
@@ -60,6 +61,22 @@ extern "C" void hold_occt_triangulation(bool hold)
 extern "C" void inject_occt_triangulation_crash()
 {
   crash_triangulation = true;
+}
+
+extern "C" void inject_occt_precision_loss()
+{
+  lose_precision = true;
+}
+
+// OCCT can give this tolerance to a very short edge: the square root of the largest number.
+extern "C" void _ZNK12BRep_Builder10UpdateEdgeERK11TopoDS_Edged(const void *builder,
+                                                                const void *edge, double tolerance)
+{
+  using Update = void (*)(const void *, const void *, double);
+  static const auto update =
+      load_occt_function<Update>("_ZNK12BRep_Builder10UpdateEdgeERK11TopoDS_Edged");
+  constexpr double wrong_tolerance = 1.34e154;
+  update(builder, edge, lose_precision.exchange(false) ? wrong_tolerance : tolerance);
 }
 
 extern "C" bool
