@@ -51,13 +51,21 @@ OCCT installation, configure the build to find its CMake package, for example wi
 `CMAKE_PREFIX_PATH`. That installation must use EGL (`USE_XLIB=OFF`), and its libraries must also be
 able to find their dependencies.
 
-The editable build depends on the OCCT installation remaining at the recorded path. It is not
-a portable distribution. The Linux wheel workflow builds the wheel and repairs it separately with
-`auditwheel`. The wheel does not include the GL vendor-neutral
-dispatch libraries `libEGL.so.1`, `libOpenGL.so.0`, and `libGLdispatch.so.0`. The system must
-provide them, for example with the Ubuntu packages `libegl1` and `libopengl0`. Only the viewer and
-the Qt widget load them. `import composeui_cad` and `read_step` do not, but they still need the
-FreeType and Fontconfig libraries, which OCCT uses.
+The editable build depends on the OCCT installation remaining at the recorded path. It is not a
+portable distribution.
+
+## The wheels
+
+`.github/workflows/wheels.yml` builds the wheels for Linux with
+[cibuildwheel](https://cibuildwheel.pypa.io/), in the `manylinux_2_28` image: they need glibc 2.28
+or newer. Each wheel holds OCCT and its license. This build of OCCT has no FreeType, which
+OCCT uses only to draw text. The CI of a pull request builds two of them, for the oldest and the
+newest Python.
+
+A wheel does not hold the libraries `libEGL.so.1`, `libGL.so.1`, `libOpenGL.so.0`, and
+`libGLdispatch.so.0`. The system must provide them, for example with the Ubuntu packages `libegl1`,
+`libgl1`, and `libopengl0`. Only the
+viewer and the Qt widget load them: the geometry works without them.
 
 ## Run the tests
 
@@ -99,3 +107,57 @@ The API reference comes from the docstrings, so the build needs the installed ex
 
 Every change goes through a pull request. Its CI runs the checks and the full suite on each
 supported Python. A user-visible change adds a line to [the changelog](../../CHANGELOG.md).
+
+## Release a version
+
+`.github/workflows/release.yml` publishes the wheels to PyPI with
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/): PyPI trusts the workflow, so the
+repository stores no token. It publishes no source archive, because `pip` would then try to build
+the package without OCCT on the other systems.
+
+Before the first release:
+
+1. Wait for ComposeUI 0.8, and change the extras, as [the roadmap](../../ROADMAP.md) says. Until
+   then, the install from TestPyPI fails, and the workflow stops before PyPI.
+2. On [PyPI](https://pypi.org/manage/account/publishing/) and on
+   [TestPyPI](https://test.pypi.org/manage/account/publishing/), add a publisher for the project
+   `composeui-cad`: the owner `ehmoussi`, the repository `composeui-cad`, the workflow
+   `release.yml`, and the environment `pypi` (`testpypi` on TestPyPI).
+3. In the settings of the repository, check that the two environments `pypi` and `testpypi` have a
+   reviewer. Allow only the tags `v*` in `pypi`: a tag on another branch runs the workflow of that
+   branch.
+4. In `README.md` and `docs/getting-started.md`, replace the build from source with
+   `pip install composeui-cad`.
+
+To release a version, for example 0.2.0:
+
+1. In a pull request, give the version its entry in `CHANGELOG.md`: put `## [0.2.0] - 2027-01-20`,
+   with the date of the day, below `## [Unreleased]`.
+2. Once the pull request is merged, run the Release workflow by hand on `main`, in the Actions of
+   the repository, and approve the deployment to `testpypi`. This dry run publishes a development
+   version, such as `0.1.1.dev12`, and stops after its install from TestPyPI. Let it finish before
+   you push the tag: one release runs at a time.
+3. Tag the commit of `main`, and push the tag. A merge makes new commits: those of the branch of the
+   pull request are not in the history of `main`.
+
+   ```bash
+   git fetch origin
+   git tag -a v0.2.0 -m v0.2.0 origin/main
+   git push origin v0.2.0
+   ```
+
+4. In the run of the Release workflow, approve the deployment to `testpypi`, then the one to `pypi`.
+
+For a tag, the workflow does these steps in this order:
+
+- It checks that the commit is on `main`, and runs the tests again.
+- It builds and checks the wheels. Their version must be the one of the tag, and `CHANGELOG.md` must
+  have a dated entry for it.
+- It publishes to TestPyPI, and installs the version from there without an extra and with each one.
+  TestPyPI can list a new version late: the install waits up to 20 minutes.
+- It publishes to PyPI, then creates the release on GitHub with the changelog entry and the wheels.
+
+If a job fails, use "Re-run failed jobs". "Re-run all jobs" builds the wheels again, and TestPyPI
+keeps the first ones: the workflow then stops.
+
+PyPI never accepts the number of a version twice: a mistake in a release needs a new version.
