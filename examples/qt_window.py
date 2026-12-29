@@ -80,4 +80,7 @@ for loader in loaders:
 exit_code = app.exec()
 for loader in loaders:
     loader.wait()  # Qt aborts when a running thread is destroyed.
+# PySide keeps the class `Loader`, and so the variables of this file, until Python ends. The models
+# must go before that: nanobind reports those that are left as leaks.
+cad_models.clear()
 sys.exit(exit_code)
