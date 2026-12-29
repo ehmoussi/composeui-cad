@@ -2,8 +2,8 @@
 
 ## Set up the repository
 
-The project needs Linux, [uv](https://docs.astral.sh/uv/), a C++ compiler, and a build of Open
-CASCADE Technology (OCCT).
+To work on the project, you need Linux, [uv](https://docs.astral.sh/uv/), a C++ compiler, and a
+build of Open CASCADE Technology (OCCT).
 
 The build of OCCT requires CMake and development packages for its enabled modules. On Ubuntu,
 install them, then get the repository:
@@ -56,16 +56,18 @@ portable distribution.
 
 ## The wheels
 
-`.github/workflows/wheels.yml` builds the wheels for Linux with
-[cibuildwheel](https://cibuildwheel.pypa.io/), in the `manylinux_2_28` image: they need glibc 2.28
-or newer. Each wheel holds OCCT and its license. This build of OCCT has no FreeType, which
-OCCT uses only to draw text. The CI of a pull request builds two of them, for the oldest and the
-newest Python.
+`.github/workflows/wheels.yml` builds the wheels with [cibuildwheel](https://cibuildwheel.pypa.io/).
+Each wheel holds OCCT and its license. This build of OCCT has no FreeType, which OCCT uses only to
+draw text. The CI of a pull request builds the wheels of the oldest and the newest Python.
 
-A wheel does not hold the libraries `libEGL.so.1`, `libGL.so.1`, `libOpenGL.so.0`, and
+- **On Linux,** the build uses the `manylinux_2_28` image: the wheels need glibc 2.28 or newer.
+- **On Windows,** a wheel has only the geometry, without `_viewer`. The tests of the geometry run on
+  the wheel itself, because `make test` needs Linux.
+
+A wheel for Linux does not hold the libraries `libEGL.so.1`, `libGL.so.1`, `libOpenGL.so.0`, and
 `libGLdispatch.so.0`. The system must provide them, for example with the Ubuntu packages `libegl1`,
-`libgl1`, and `libopengl0`. Only the
-viewer and the Qt widget load them: the geometry works without them.
+`libgl1`, and `libopengl0`. Only the viewer and the Qt widget load them: the geometry works without
+them.
 
 ## Run the tests
 
@@ -153,8 +155,9 @@ For a tag, the workflow does these steps in this order:
 - It checks that the commit is on `main`, and runs the tests again.
 - It builds and checks the wheels. Their version must be the one of the tag, and `CHANGELOG.md` must
   have a dated entry for it.
-- It publishes to TestPyPI, and installs the version from there without an extra and with each one.
-  TestPyPI can list a new version late: the install waits up to 20 minutes.
+- It publishes to TestPyPI, and installs the version from there on Linux, without an extra and with
+  each one. It does not install the wheels for Windows, which the build tests. TestPyPI can list a
+  new version late: the install waits up to 20 minutes.
 - It publishes to PyPI, then creates the release on GitHub with the changelog entry and the wheels.
 
 If a job fails, use "Re-run failed jobs". "Re-run all jobs" builds the wheels again, and TestPyPI

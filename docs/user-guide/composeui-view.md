@@ -1,8 +1,8 @@
 # Show a model in a ComposeUI app
 
-`GeometryView` is a view for ComposeUI applications. It needs the `pyside6` extra. The `ui` extra
-installs ComposeUI without Qt: an application can then define the view, but not show it. Only the Qt
-backend shows the view.
+`GeometryView` is a view for ComposeUI applications. It needs Linux and the `pyside6` extra. The
+`ui` extra installs ComposeUI without Qt: an application can then define the view, but not show it.
+Only the Qt backend shows the view.
 
 `GeometryView` needs a version of ComposeUI after 0.7.0. That version is not released yet. In this
 repository, `uv sync --group dev` installs it from Git. In another project, give the same Git source

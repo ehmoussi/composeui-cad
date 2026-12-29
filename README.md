@@ -46,8 +46,8 @@ cad.write_step(fused, "fused.step")
 
 The geometry needs no display: the same code runs in a script on a server.
 
-> **Status:** pre-alpha, on Linux only. The API can change in any release. Windows and the web are
-> on [the roadmap][roadmap].
+> **Status:** pre-alpha. On Windows, only the geometry works: the 3D view needs Linux. The API can
+> change in any release. The next steps are on [the roadmap][roadmap].
 
 ## Installation
 

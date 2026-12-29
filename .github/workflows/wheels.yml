@@ -1,7 +1,8 @@
 name: Wheels
 
-# Build the wheels for Linux, each with OCCT inside, and check them as a user gets them. ci.yml calls
-# it for the oldest and the newest Python, and release.yml for all of them
+# Build the wheels, each with OCCT inside, and check them: on Linux in a small container, on Windows
+# with the tests of the geometry. ci.yml calls it for the oldest and the newest Python, and
+# release.yml for all of them
 on:
   workflow_call:
     inputs:
@@ -18,7 +19,7 @@ env:
   IMAGE: quay.io/pypa/manylinux_2_28_x86_64
 
 jobs:
-  build:
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -26,10 +27,10 @@ jobs:
         with:
           fetch-depth: 0  # setuptools-scm makes the version from the history
 
-            # A library built on Ubuntu 24.04 needs its glibc: the wheels have a build of OCCT of their own
+      # A library built on Ubuntu 24.04 needs its glibc: the wheels have a build of OCCT of their own
       - name: Find OCCT in the cache
         id: occt
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: vendors/occt-egl-install
           key: occt-manylinux_2_28-${{ runner.arch }}-${{ hashFiles('occt.mk') }}
@@ -41,6 +42,12 @@ jobs:
             pipx install ninja
             make install-occt OCCT_CMAKE_ARGS="\$(OCCT_WHEEL_OPTIONS)"'
           sudo chown -R "$USER" vendors build
+      # now, so that a wheel that fails does not lose this build
+      - if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendors/occt-egl-install
+          key: ${{ steps.occt.outputs.cache-primary-key }}
 
       # pyproject.toml has its options
       - uses: pypa/cibuildwheel@v4.4.0
@@ -54,18 +61,57 @@ jobs:
       - run: pipx run twine check --strict wheelhouse/*
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: wheels-linux
+          path: wheelhouse/
+
+  # The geometry only: the viewer needs EGL
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      OCCT_OPTIONS: -DBUILD_MODULE_Draw=OFF -DUSE_FREETYPE=OFF -DINSTALL_DIR_LAYOUT=Unix
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Find OCCT in the cache
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: vendors/occt-egl-install
+          key: occt-windows-2025-${{ runner.arch }}-${{ env.OCCT_OPTIONS }}-${{ hashFiles('occt.mk') }}
+      - name: Build and install OCCT
+        if: steps.occt.outputs.cache-hit != 'true'
+        shell: bash
+        run: make install-occt OCCT_CMAKE_ARGS="$OCCT_OPTIONS"
+      # now, so that a wheel that fails does not lose this build
+      - if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendors/occt-egl-install
+          key: ${{ steps.occt.outputs.cache-primary-key }}
+      # pyproject.toml has its options, and the tests that it runs on each wheel
+      - uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: ${{ inputs.build }}
+          SETUPTOOLS_SCM_OVERRIDES_FOR_COMPOSEUI_CAD: >-
+            ${{ github.ref_type != 'tag' && '{local_scheme = "no-local-version"}' || '' }}
+      - run: pipx run twine check --strict wheelhouse/*
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-windows
           path: wheelhouse/
 
   # On a small system, which has nothing more than the documentation asks for
   check:
-    needs: build
+    needs: linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: wheels-linux
           path: dist/
       - name: Use the geometry, then load the viewer with the display libraries
         run: |

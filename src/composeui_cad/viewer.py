@@ -7,7 +7,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from composeui_cad._viewer import EglContextRestoreError, Viewer, ViewerInvalidError
+try:
+    from composeui_cad._viewer import (
+        EglContextRestoreError,
+        Viewer,
+        ViewerInvalidError,
+        _egl_context_is_current,  # noqa: F401  # The widget imports it from here.
+    )
+except ModuleNotFoundError as error:
+    msg = "composeui-cad cannot show a model on this system: its 3D view works on Linux only"
+    raise ImportError(msg) from error
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

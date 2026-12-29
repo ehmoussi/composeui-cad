@@ -9,6 +9,8 @@ until version 1.0.
 
 - **Read STEP files** with `read_step`: the parts, their names, assemblies, and colors, and what is
   missing from a damaged file. It works without OpenGL.
+- **The geometry works on Windows** too: read, measure, fuse, split, check, and write. The 3D view
+  works on Linux only.
 - **Fuse, split, and check parts** with `fuse_parts`, `split_parts`, and `find_invalid_parts`.
 - **Measure** with `measure_area`, `measure_volume`, and `measure_distance`.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.
