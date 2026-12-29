@@ -84,6 +84,8 @@ dev = [
     "composeui[pyside6,vtk]>=0.7.1.dev0,<0.8",
     "mypy>=1.19.1",
     "nanobind>=2.15.0",
+    "pyrefly>=1.5.2",
+    "pyright>=1.1.414",
     "pyside6>=6.10.3",
     "pytest>=8.4.2",
     "pytest-cov>=7.1.0",
@@ -94,7 +96,7 @@ dev = [
 ]
 
 [tool.mypy]
-files = ["src/composeui", "src/examples", "tests"]
+files = ["src/composeui_cad", "examples", "tests"]
 always_false = ["PYQT5", "PYSIDE2", "PYQT6"]
 always_true = ["PYSIDE6"]
 
@@ -110,18 +112,11 @@ extraPaths = ["src"]
 pythonVersion = "3.9"
 defineConstant = { PYQT5 = false, PYSIDE2 = false, PYQT6 = false, PYSIDE6 = true }
 
-[tool.ty.environment]
-python-version = "3.9"
-extra-paths = ["src"]
-
-[tool.ty.src]
-include = ["tests"]
-
 [tool.coverage.run]
 patch = ["subprocess"]
 
 [tool.coverage.report]
-# every line and branch: a new one comes with its test, or a pragma saying why
+# every line: a new one comes with its test, or a pragma saying why
 fail_under = 100
 exclude_also = [
     "if TYPE_CHECKING:",

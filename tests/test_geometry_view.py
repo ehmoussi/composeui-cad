@@ -237,6 +237,7 @@ def test_presets_follow_the_axis_that_points_up(
     view.cad_model = read_step(ANTENNA_STEP_FILE)
     _window, widget = _show(qtbot, main_view)
     presets = (None, cui.CameraPreset.FRONT, cui.CameraPreset.TOP)
+    turned = widget.grabFramebuffer()
     for preset, (direction, view_up) in zip(presets, sides):
         view.up = "z"
         view.camera = preset
@@ -257,7 +258,7 @@ def test_presets_follow_the_axis_that_points_up(
     assert view.camera == moved
     assert widget.grabFramebuffer() == image
     # The next preset and the next model follow the axis too.
-    view.camera = preset
+    view.camera = presets[-1]
     assert widget.grabFramebuffer() == turned
     view.cad_model = read_step(ANTENNA_STEP_FILE)
     assert widget.grabFramebuffer() == turned

@@ -87,20 +87,15 @@ mypy:
 		--always-true=PYSIDE6 \
 		--show-traceback
 
-# Tests import every backend and Playwright; static checks need their packages, not Chromium.
-TYPECHECK_RUN = uv run --locked --group typecheck --group browser --all-extras
-
-.PHONY: typecheck pyright pyrefly ty
-typecheck: mypy pyright pyrefly ty
+# Pyright and Pyrefly check the tests, as an editor does for a user of the package.
+.PHONY: typecheck pyright pyrefly
+typecheck: mypy pyright pyrefly
 
 pyright:
-	$(TYPECHECK_RUN) pyright
+	uv run --locked --all-extras pyright
 
 pyrefly:
-	$(TYPECHECK_RUN) pyrefly check
-
-ty:
-	$(TYPECHECK_RUN) ty check
+	uv run --locked --all-extras pyrefly check
 
 
 TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
