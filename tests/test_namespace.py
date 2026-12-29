@@ -90,3 +90,19 @@ else:
     raise AssertionError("no error")
 """
     _run_child(HIDE.replace('name.partition(".")[0]', "name") + script, "PySide6.QtOpenGL")
+
+
+@pytest.mark.parametrize("name", ["QtCadWidget", "Viewer"])
+def test_error_says_that_the_system_has_no_viewer(name: str) -> None:
+    # The wheel for Windows does not have this extension.
+    script = """
+cad.read_step(sys.argv[3])
+try:
+    getattr(cad, sys.argv[2])
+except ImportError as error:
+    assert "works on Linux only" in str(error), error
+else:
+    raise AssertionError("no error")
+"""
+    hide = HIDE.replace('name.partition(".")[0]', "name")
+    _run_child(hide + script, "composeui_cad._viewer", name, str(STEP_FILE))

@@ -32,7 +32,6 @@ from typing_extensions import override
 from composeui_cad._orientation_axes import OrientationAxes
 from composeui_cad._qt_platform import select_egl
 from composeui_cad._up_axis import turn_up
-from composeui_cad._viewer import _egl_context_is_current
 from composeui_cad.viewer import (
     Camera,
     EglContextRestoreError,
@@ -40,6 +39,7 @@ from composeui_cad.viewer import (
     FacePick,
     Viewer,
     ViewerInvalidError,
+    _egl_context_is_current,
 )
 
 if TYPE_CHECKING:

@@ -77,16 +77,18 @@ These tests do not verify hardware acceleration or real pointer input.
 branch name that does not follow "Commits".
 
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
-`make typecheck`, `make test` on each Python from 3.9 to 3.14, two wheels, and the build of the
-documentation site. A push to `main` also publishes the site on GitHub Pages. The job `occt` builds
-OCCT once, without its Draw module, and puts it in the cache. The key of this cache follows only
-`occt.mk`, so keep there what changes the build of OCCT, and nothing else.
+`make typecheck`, `make test` on each Python from 3.9 to 3.14, the wheels of two Pythons, and the
+build of the documentation site. A push to `main` also publishes the site on GitHub Pages. The job
+`occt` builds OCCT once, without its Draw module, and puts it in the cache. The key of this cache
+follows only `occt.mk`, so keep there what changes the build of OCCT, and nothing else.
 `.github/workflows/pull-request.yml` checks the branch name and the commits.
 
-`.github/workflows/wheels.yml` builds the wheels in the `manylinux_2_28` image, with a build of OCCT
-of its own, without FreeType. It then uses them in a small container. `[tool.cibuildwheel]` in
-`pyproject.toml` has the options. Their repair excludes the glvnd libraries (`libEGL`, `libOpenGL`,
-`libGLdispatch`): bundled copies crash on import with the system's `libGLX`.
+`.github/workflows/wheels.yml` builds the wheels, with a build of OCCT of their own, without
+FreeType. On Linux, it uses the `manylinux_2_28` image, then checks them in a small container. On
+Windows, a wheel has only `_core`, and the tests of the geometry run on it. The options of OCCT for
+Windows are in this workflow, and the key of its cache contains them. `[tool.cibuildwheel]` in
+`pyproject.toml` has the options of the wheels. On Linux, their repair excludes the glvnd libraries
+(`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on import with the system's `libGLX`.
 `.github/workflows/release.yml` publishes a version to PyPI from a tag. Never push a tag or start
 this workflow: the user releases.
 
@@ -127,7 +129,7 @@ scripts/download_step_examples.py    # downloads and verifies the sample STEP fi
 scripts/check_wheel.py               # uses an installed wheel, without a display
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
-CMakeLists.txt                       # builds and installs the _core and _viewer extensions
+CMakeLists.txt                       # builds and installs _core, and _viewer except on Windows
 .clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it
 pyproject.toml                       # package, build, lint and development configuration
 LICENSE, licenses/                   # MIT license of the package, and the licenses of OCCT
@@ -146,9 +148,10 @@ a feature.
 
 ## Architecture rules
 
-- **The viewer uses EGL only,** on Wayland and on X11. OCCT chooses GLX or EGL when it is compiled,
-  so link `_viewer` to an OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py`
-  makes Qt use EGL. Qt reads this choice when it first needs OpenGL, so keep it at import.
+- **The viewer uses EGL only,** on Wayland and on X11. Windows has no `_viewer`. Import it only in
+  `viewer.py`, which gives a clear error without it. OCCT chooses GLX or EGL when it is compiled, so
+  link `_viewer` to an OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py` makes Qt
+  use EGL. Qt reads this choice when it first needs OpenGL, so keep it at import.
 - **The native code does not depend on Qt or ComposeUI.** `src/viewer.cpp` works with the
   current EGL context. A message that names a Qt setting belongs in the widget.
 - **Geometry does not depend on the display.** `_core` and `import composeui_cad` must not load EGL,

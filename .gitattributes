@@ -1,0 +1,4 @@
+# A shell on Windows cannot run a command with the line ends of Windows.
+* text=auto eol=lf
+# The test files keep the line ends that they came with.
+tests/data/** -text

@@ -330,6 +330,19 @@ def test_target_that_cannot_be_replaced_is_an_os_error(
     assert [item.name for item in tmp_path.rglob("*")] == ["blocks.step", "important"]
 
 
+def test_path_can_have_any_character(tmp_path: Path) -> None:
+    # OCCT writes in a new folder beside the file, which only then gets its name.
+    folder = tmp_path / "pièces 模型"
+    folder.mkdir()
+    path = folder / "vis é.step"
+    model = cad.read_step(STEP_FILES / "screw.step")
+    cad.write_step(model, path)
+    assert path.is_file()
+    assert len(cad.read_step(path).parts) == len(model.parts)
+    cad.write_brep(model, path.with_suffix(".brep"))
+    assert path.with_suffix(".brep").is_file()
+
+
 def _run_child(script: str, *arguments: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603  # Interpreter and script are fixed.
         [sys.executable, "-c", script, *map(str, arguments)],
