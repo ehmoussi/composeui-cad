@@ -22,19 +22,19 @@ runs:
           libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-shape0 \
           libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
 
-    # The build of OCCT takes most of the time of a job. The Makefile holds its version and options
+    # The build of OCCT takes about 35 minutes. occt.mk holds its version and options, and nothing
+    # else: another change keeps the cache
     - name: Find OCCT in the cache
       id: occt
       uses: actions/cache@v4
       with:
         path: vendors/occt-egl-install
-        key: occt-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ hashFiles('Makefile', '.github/actions/setup/action.yml') }}
+        key: occt-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ hashFiles('occt.mk') }}
 
-    # Draw is OCCT's test program. It needs Tcl and Tk, and the extensions do not use it
     - name: Build and install OCCT
       if: steps.occt.outputs.cache-hit != 'true'
       shell: bash
-      run: make install-occt OCCT_CMAKE_ARGS="-G Ninja -DBUILD_MODULE_Draw=OFF"
+      run: make install-occt OCCT_CMAKE_ARGS='$(OCCT_CI_OPTIONS)'
 
     - uses: astral-sh/setup-uv@v10.2.0
       with:

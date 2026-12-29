@@ -79,9 +79,9 @@ branch name that does not follow "Commits".
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
 `make typecheck`, `make test` on each Python from 3.9 to 3.14, two wheels, and the build of the
 documentation site. A push to `main` also publishes the site on GitHub Pages. The job `occt` builds
-OCCT once, without its Draw module, and puts it in the cache. The key of this cache follows the
-`Makefile` and `.github/actions/setup/action.yml`. `.github/workflows/pull-request.yml` checks the
-branch name and the commits.
+OCCT once, without its Draw module, and puts it in the cache. The key of this cache follows only
+`occt.mk`, so keep there what changes the build of OCCT, and nothing else.
+`.github/workflows/pull-request.yml` checks the branch name and the commits.
 
 `.github/workflows/wheels.yml` builds the wheels in the `manylinux_2_28` image, with a build of OCCT
 of its own, without FreeType. It then uses them in a small container. `[tool.cibuildwheel]` in
@@ -134,7 +134,8 @@ LICENSE, licenses/                   # MIT license of the package, and the licen
 CHANGELOG.md, ROADMAP.md             # changes that users see, and what comes next
 .githooks/                           # checks of a commit (`make hooks`), which the CI also runs
 .github/                             # CI, and its shared setup in actions/setup
-Makefile                             # development commands, downloads of OCCT and STEP examples
+Makefile                             # development commands, and the download of STEP examples
+occt.mk                              # version and build of OCCT, which the Makefile includes
 .agents/skills/                      # focused workflows for coding agents
 .claude/skills                       # link to .agents/skills, where Claude Code reads them
 ```
