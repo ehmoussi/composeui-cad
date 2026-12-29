@@ -178,6 +178,10 @@ a feature.
 - **`read_step`, operations, and measurements run without the GIL, one at a time.** Their C++ code
   must not use a Python object. They take their common lock after they release the GIL, through
   `run_operation` for an operation: the other order can block every thread.
+- **Treat each memory leak as a bug.** ComposeUI will use the package in a web server, whose process
+  runs for a long time. A nanobind `leaked` message at exit, or memory that grows when the same work
+  is repeated, needs its cause and a fix. Before you call one harmless, repeat the work many times
+  and measure the memory of the process.
 - **OCCT uses its own threads only through `can_use_threads`.** OCCT waits forever for a thread that
   does not exist, in a process created with `fork` or when the system limits them. Give its result
   to each parallel setting of OCCT.
