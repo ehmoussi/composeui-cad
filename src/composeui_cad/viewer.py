@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, NamedTuple
 
 try:
     from composeui_cad._viewer import (
-        EglContextRestoreError,
+        ContextRestoreError,
         Viewer,
         ViewerInvalidError,
-        _egl_context_is_current,  # noqa: F401  # The widget imports it from here.
+        _context_is_current,  # noqa: F401  # The widget imports it from here.
     )
 except ModuleNotFoundError as error:
     msg = "composeui-cad cannot show a model on this system: its 3D view works on Linux only"
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Camera",
-    "EglContextRestoreError",
+    "ContextRestoreError",
     "FaceGroup",
     "FacePick",
     "Vector",

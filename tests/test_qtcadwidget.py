@@ -1674,7 +1674,7 @@ from qtpy.QtGui import QOpenGLContext
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad.qtcadwidget import QtCadWidget
-from composeui_cad.viewer import EglContextRestoreError
+from composeui_cad.viewer import ContextRestoreError
 
 app = QApplication([])
 widget = QtCadWidget()
@@ -1695,8 +1695,8 @@ try:
         ctypes.CDLL(None).inject_egl_unbind_failure()
         try:
             widget._viewer.redraw()
-        except EglContextRestoreError as error:
-            assert "previous unbound EGL context" in str(error), str(error)
+        except ContextRestoreError as error:
+            assert "previous unbound OpenGL context" in str(error), str(error)
         else:
             raise AssertionError("failed unbind did not report a restoration error")
         assert not widget._viewer.is_valid
@@ -1915,7 +1915,7 @@ assert not native.is_valid
 try:
     native.close()
 except RuntimeError as error:
-    assert "owning EGL context" in str(error), str(error)
+    assert "owning OpenGL context" in str(error), str(error)
 else:
     raise AssertionError("cleanup ran despite failed context acquisition")
 del native
@@ -2171,7 +2171,7 @@ def test_initialization_failure_reports_once_and_can_retry(
     class FailingViewer:
         set_background = set_style = Mock()
 
-        def _egl_owner_context_is_current(self) -> bool:
+        def _owner_context_is_current(self) -> bool:
             return True
 
         def display(self, _model: CadModel) -> None:
@@ -2225,7 +2225,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
     assert QOpenGLContext.currentContext() != widget.context()
 
     class FailingViewer:
-        def _egl_owner_context_is_current(self) -> bool:
+        def _owner_context_is_current(self) -> bool:
             return True
 
         def display(self, _model: CadModel) -> None:
@@ -2420,7 +2420,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
     errors: list[str] = []
     widget.rendering_failed.connect(errors.append)
     widget.doneCurrent()
-    with pytest.raises(RuntimeError, match="owning EGL context"):
+    with pytest.raises(RuntimeError, match="owning OpenGL context"):
         native.close()
     with patch.object(widget, "makeCurrent"):
         widget.close()
@@ -2694,7 +2694,7 @@ sys.meta_path[:] = [
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 from composeui_cad.qtcadwidget import QtCadWidget
-from composeui_cad.viewer import EglContextRestoreError, ViewerInvalidError
+from composeui_cad.viewer import ContextRestoreError, ViewerInvalidError
 
 app = QApplication([])
 widget = QtCadWidget()
@@ -2707,11 +2707,11 @@ try:
     ctypes.CDLL(None).inject_egl_restore_failure()
     try:
         widget._viewer.zoom(-1)
-    except EglContextRestoreError as error:
+    except ContextRestoreError as error:
         assert "Zoom factor must be positive" in str(error), str(error)
-        assert "Failed to restore the previous EGL context and surfaces" in str(error), str(error)
+        assert "restore the previous OpenGL context and surfaces" in str(error), str(error)
     else:
-        raise AssertionError("Expected an EGL context restoration error")
+        raise AssertionError("Expected a context restoration error")
     assert not widget._viewer.is_valid
     try:
         widget.fit_all()

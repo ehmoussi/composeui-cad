@@ -5,7 +5,8 @@
 #include <nanobind/stl/tuple.h>    // IWYU pragma: keep
 #include <nanobind/stl/vector.h>   // IWYU pragma: keep
 
-#include "egl_operation.h"
+#include "gl_context.h"
+#include "gl_operation.h"
 #include "model.h"
 #include "occt_handle.h"
 #include "part_faces.h"
@@ -24,17 +25,11 @@
 
 #include <Standard_Handle.hxx>
 
-#include <Aspect_DisplayConnection.hxx>
 #include <Aspect_NeutralWindow.hxx>
 #include <OpenGl_Context.hxx>
 #include <OpenGl_FrameBuffer.hxx>
-#include <OpenGl_GraphicDriver.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
-
-#include <EGL/egl.h>
-#include <GL/gl.h>
-#include <GL/glext.h>
 
 #include <AIS_ColoredDrawer.hxx>
 #include <AIS_ColoredShape.hxx>
@@ -82,125 +77,6 @@ using composeui_cad::Part;
 
 namespace
 {
-
-template <typename Function> Function load_gl_function(const char *name)
-{
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)  # EGL returns a generic pointer.
-  const auto function = reinterpret_cast<Function>(eglGetProcAddress(name));
-  if (function == nullptr)
-  {
-    throw std::runtime_error("Could not load OpenGL framebuffer functions");
-  }
-  return function;
-}
-
-// OCCT binds the surface that was current when the viewer was created, even when Qt made the same
-// context current.
-class EglCurrentGuard
-{
-public:
-  EglCurrentGuard()
-      : _display(eglGetCurrentDisplay()), _context(eglGetCurrentContext()),
-        _draw(eglGetCurrentSurface(EGL_DRAW)), _read(eglGetCurrentSurface(EGL_READ))
-  {
-  }
-  ~EglCurrentGuard() = default;
-
-  void restore()
-  {
-    if (_display == EGL_NO_DISPLAY)
-    {
-      EGLDisplay current_display = eglGetCurrentDisplay();
-      if (current_display != EGL_NO_DISPLAY &&
-          eglMakeCurrent(current_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) !=
-              EGL_TRUE)
-      {
-        throw EglContextRestoreError("Failed to restore the previous unbound EGL context");
-      }
-      return;
-    }
-    if ((eglGetCurrentDisplay() != _display || eglGetCurrentContext() != _context ||
-         eglGetCurrentSurface(EGL_DRAW) != _draw || eglGetCurrentSurface(EGL_READ) != _read) &&
-        eglMakeCurrent(_display, _draw, _read, _context) != EGL_TRUE)
-    {
-      throw EglContextRestoreError("Failed to restore the previous EGL context and surfaces");
-    }
-  }
-
-  EglCurrentGuard(const EglCurrentGuard &) = delete;
-  EglCurrentGuard &operator=(const EglCurrentGuard &) = delete;
-  EglCurrentGuard(EglCurrentGuard &&) = delete;
-  EglCurrentGuard &operator=(EglCurrentGuard &&) = delete;
-
-private:
-  EGLDisplay _display;
-  EGLContext _context;
-  EGLSurface _draw;
-  EGLSurface _read;
-};
-
-// Gives the caller its framebuffer again. Create it with the owning context current.
-class FramebufferGuard
-{
-public:
-  FramebufferGuard()
-  {
-    using GetInteger = void(APIENTRYP)(GLenum, GLint *);
-
-    const auto get_integer = load_gl_function<GetInteger>("glGetIntegerv");
-    get_integer(GL_DRAW_FRAMEBUFFER_BINDING, &_draw_framebuffer);
-    get_integer(GL_READ_FRAMEBUFFER_BINDING, &_read_framebuffer);
-  }
-  ~FramebufferGuard()
-  {
-    _bind_framebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(_draw_framebuffer));
-    _bind_framebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(_read_framebuffer));
-  }
-
-  void bind_default() const
-  {
-    _bind_framebuffer(GL_FRAMEBUFFER, 0);
-  }
-
-  FramebufferGuard(const FramebufferGuard &) = delete;
-  FramebufferGuard &operator=(const FramebufferGuard &) = delete;
-  FramebufferGuard(FramebufferGuard &&) = delete;
-  FramebufferGuard &operator=(FramebufferGuard &&) = delete;
-
-private:
-  PFNGLBINDFRAMEBUFFERPROC _bind_framebuffer =
-      load_gl_function<PFNGLBINDFRAMEBUFFERPROC>("glBindFramebuffer");
-  GLint _draw_framebuffer = 0;
-  GLint _read_framebuffer = 0;
-};
-
-// Draws in the context of the caller, which can have no surface: Qt 6.12 gives none on Wayland.
-class BorrowedContextDriver : public OpenGl_GraphicDriver
-{
-public:
-  BorrowedContextDriver() : OpenGl_GraphicDriver(Handle(Aspect_DisplayConnection)(), false)
-  {
-  }
-
-  bool init(EGLDisplay display, EGLContext context)
-  {
-    if (!InitEglContext(display, context, nullptr))
-    {
-      return false;
-    }
-    // With a configuration, OCCT creates an offscreen surface when there is none. Wayland has no
-    // such surface. Without a configuration, OCCT uses a framebuffer of its own instead.
-    myEglConfig = nullptr;
-    return true;
-  }
-};
-
-template <typename Operation>
-auto run_viewer_operation(Operation &&operation) -> decltype(operation())
-{
-  EglCurrentGuard guard;
-  return egl_run_operation(std::forward<Operation>(operation), [&guard] { guard.restore(); });
-}
 
 // Red, green, and blue, from 0 to 1, as the screen shows them.
 using Color = std::array<double, 3>;
@@ -553,39 +429,36 @@ public:
     try
     {
       run_viewer_operation([&] {
-        EGLDisplay display = eglGetCurrentDisplay();
-        EGLContext context = eglGetCurrentContext();
-        if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT)
+        const GlContext context = GlContext::get_current();
+        if (!context.exists())
         {
-          throw std::runtime_error("A current EGL context is required");
+          throw std::runtime_error("A current OpenGL context is required");
         }
-        _owner_context = context;
-        _owner_display = display;
+        _owner = context;
 
         if (width <= 0 || height <= 0)
         {
           throw nb::value_error("Viewer dimensions must be positive");
         }
-        _owner_draw = eglGetCurrentSurface(EGL_DRAW);
-        _owner_read = eglGetCurrentSurface(EGL_READ);
         _driver = make_handle<BorrowedContextDriver>();
         // Qt shows the pixels as they are: OCCT must write the colors of the screen in them.
         _driver->ChangeOptions().sRGBDisable = true;
-        if (!_driver->init(display, context))
+        if (!_driver->init(context))
         {
-          throw std::runtime_error("Failed to initialize the OCCT EGL driver");
+          throw std::runtime_error("Failed to initialize the OpenGL driver of OCCT");
         }
         _driver->SetBuffersNoSwap(true);
         _viewer = make_handle<V3d_Viewer>(_driver);
         _view = _viewer->CreateView();
         _view->SetImmediateUpdate(false);
         _window = make_handle<Aspect_NeutralWindow>();
+        _window->SetNativeHandle(find_window(context));
         _window->SetSize(width, height);
         _window->SetVirtual(true);
         {
           const FramebufferGuard framebuffer_guard;
           framebuffer_guard.bind_default();
-          _view->SetWindow(_window, context);
+          _view->SetWindow(_window, context.get_handle());
         }
         set_view_angle();
         _view->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
@@ -603,7 +476,7 @@ public:
     }
     catch (...)
     {
-      egl_finish_operation(std::current_exception(), [&] {
+      gl_finish_operation(std::current_exception(), [&] {
         if (!_driver.IsNull() && !has_owner_context())
         {
           quarantine_if_unsafe();
@@ -638,10 +511,9 @@ public:
     return _valid;
   }
 
-  [[nodiscard]] bool egl_owner_context_is_current() const
+  [[nodiscard]] bool owner_context_is_current() const
   {
-    return _owner_context != EGL_NO_CONTEXT && _owner_display != EGL_NO_DISPLAY &&
-           has_owner_context();
+    return _owner.exists() && has_owner_context();
   }
 
   void invalidate()
@@ -654,7 +526,7 @@ public:
     _valid = false;
     if (!_driver.IsNull() && !has_owner_context())
     {
-      throw std::runtime_error("Native viewer cleanup requires its owning EGL context");
+      throw std::runtime_error("Native viewer cleanup requires its owning OpenGL context");
     }
     run_viewer_operation(
         [&] { const ViewerResources resources(std::move(static_cast<ViewerResources &>(*this))); });
@@ -670,10 +542,9 @@ public:
     // Only called during Qt's aboutToBeDestroyed signal: the native context and
     // its surface, if any, still exist even if their Python wrappers are invalid.
     run_viewer_operation([&] {
-      if (!has_owner_context() &&
-          eglMakeCurrent(_owner_display, _owner_draw, _owner_read, _owner_context) != EGL_TRUE)
+      if (!has_owner_context() && !_owner.make_current())
       {
-        throw std::runtime_error("Could not acquire the owning EGL context for destruction");
+        throw std::runtime_error("Could not acquire the owning OpenGL context for destruction");
       }
       close();
     });
@@ -1092,7 +963,7 @@ private:
     {
       return run_viewer_operation(std::forward<Operation>(operation));
     }
-    catch (const EglContextRestoreError &)
+    catch (const ContextRestoreError &)
     {
       _valid = false;
       throw;
@@ -1125,7 +996,7 @@ private:
   std::optional<Rotation> _rotation;
   [[nodiscard]] bool has_owner_context() const
   {
-    return eglGetCurrentDisplay() == _owner_display && eglGetCurrentContext() == _owner_context;
+    return _owner.is_current();
   }
 
   void quarantine_if_unsafe()
@@ -1138,15 +1009,12 @@ private:
     }
   }
 
-  EGLDisplay _owner_display = EGL_NO_DISPLAY;
-  EGLContext _owner_context = EGL_NO_CONTEXT;
-  EGLSurface _owner_draw = EGL_NO_SURFACE;
-  EGLSurface _owner_read = EGL_NO_SURFACE;
+  GlContext _owner;
 };
 
-bool egl_context_is_current()
+bool context_is_current()
 {
-  return eglGetCurrentContext() != EGL_NO_CONTEXT;
+  return GlContext::get_current().exists();
 }
 
 } // namespace
@@ -1155,14 +1023,14 @@ bool egl_context_is_current()
 // NOLINTBEGIN(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)
 NB_MODULE(_viewer, m)
 {
-  m.doc() = "Viewer of composeui-cad, which requires EGL";
-  nb::exception<EglContextRestoreError>(m, "EglContextRestoreError", PyExc_RuntimeError);
+  m.doc() = "Viewer of composeui-cad, which draws in the current OpenGL context";
+  nb::exception<ContextRestoreError>(m, "ContextRestoreError", PyExc_RuntimeError);
   nb::exception<ViewerInvalidError>(m, "ViewerInvalidError", PyExc_RuntimeError);
 
   nb::class_<Viewer>(m, "Viewer")
       .def(nb::init<int, int>())
       .def_prop_ro("is_valid", &Viewer::is_valid)
-      .def("_egl_owner_context_is_current", &Viewer::egl_owner_context_is_current)
+      .def("_owner_context_is_current", &Viewer::owner_context_is_current)
       .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
@@ -1182,6 +1050,6 @@ NB_MODULE(_viewer, m)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 
-  m.def("_egl_context_is_current", &egl_context_is_current);
+  m.def("_context_is_current", &context_is_current);
 }
 // NOLINTEND(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)

@@ -8,8 +8,8 @@ app rarely needs it directly. This page explains what it does when an operation 
 When replacing a model, the native viewer prepares the new shape before removing the current
 shape. If preparation fails and candidate cleanup succeeds, the current shape remains in the
 viewer. Cleanup, removal, fitting, and other native operation failures invalidate the viewer and
-raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. EGL restoration failures also
-invalidate the viewer, but retain their `EglContextRestoreError` type.
+raise `composeui_cad.viewer.ViewerInvalidError`, a `RuntimeError`. Context restoration failures also
+invalidate the viewer, but retain their `ContextRestoreError` type.
 
 The native viewer and its errors are also in the module `composeui_cad.viewer`. Importing it, or
 using `cad.Viewer` or one of these errors, loads EGL and OpenGL.
@@ -23,7 +23,7 @@ the viewer's owning native context to be current.
 
 Viewer operations restore the previous native context and surfaces, including an initially
 unbound context. If restoration fails, the operation raises
-`composeui_cad.viewer.EglContextRestoreError`, a `RuntimeError`. If the operation also failed,
+`composeui_cad.viewer.ContextRestoreError`, a `RuntimeError`. If the operation also failed,
 the message reports both failures. The operation might already have changed the viewer; the
 exception does not guarantee rollback.
 

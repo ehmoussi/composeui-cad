@@ -34,12 +34,12 @@ from composeui_cad._qt_platform import select_egl
 from composeui_cad._up_axis import turn_up
 from composeui_cad.viewer import (
     Camera,
-    EglContextRestoreError,
+    ContextRestoreError,
     FaceGroup,
     FacePick,
     Viewer,
     ViewerInvalidError,
-    _egl_context_is_current,
+    _context_is_current,
 )
 
 if TYPE_CHECKING:
@@ -442,7 +442,7 @@ class QtCadWidget(QOpenGLWidget):
             if self._axes.isVisible():
                 self._axes.show_camera(Camera(*viewer.camera()))
         except Exception as error:  # noqa: BLE001  # Do not raise across a Qt callback.
-            if isinstance(error, (ViewerInvalidError, EglContextRestoreError)):
+            if isinstance(error, (ViewerInvalidError, ContextRestoreError)):
                 self._invalidate_viewer(error)
             else:
                 self._report_rendering_error(error)
@@ -719,7 +719,7 @@ class QtCadWidget(QOpenGLWidget):
     def _create_viewer(self) -> None:
         assert not self._pending_viewers
         # Check the native state: Qt can ignore the requested integration.
-        if not _egl_context_is_current():
+        if not _context_is_current():
             raise RuntimeError(self._context_error_message("did not provide one"))
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
@@ -818,7 +818,7 @@ class QtCadWidget(QOpenGLWidget):
         try:
             with self._acquire_context():
                 yield
-        except (ViewerInvalidError, EglContextRestoreError) as error:
+        except (ViewerInvalidError, ContextRestoreError) as error:
             self._invalidate_viewer(error)
             raise
 
@@ -849,7 +849,7 @@ class QtCadWidget(QOpenGLWidget):
                 and not previous.makeCurrent(previous_surface)
             ):
                 msg = "Could not restore the previous OpenGL context"
-                raise EglContextRestoreError(msg)
+                raise ContextRestoreError(msg)
             if previous is None and QOpenGLContext.currentContext() == context:
                 self.doneCurrent()
             msg = "Could not make the widget's OpenGL context current"
@@ -864,10 +864,10 @@ class QtCadWidget(QOpenGLWidget):
                 and not previous.makeCurrent(previous_surface)
             ):
                 msg = "Could not restore the previous OpenGL context"
-                raise EglContextRestoreError(msg)
+                raise ContextRestoreError(msg)
 
     def _has_owning_context(self) -> bool:
         viewer = self._viewer
         if viewer is None and self._pending_viewers:
             viewer = self._pending_viewers[0]
-        return viewer is None or viewer._egl_owner_context_is_current()  # noqa: SLF001
+        return viewer is None or viewer._owner_context_is_current()  # noqa: SLF001

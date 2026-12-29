@@ -26,5 +26,5 @@ An app rarely needs these: see [the native viewer](../technical-guide/viewer.md)
 ```{eval-rst}
 .. autoclass:: composeui_cad.Viewer
 .. autoexception:: composeui_cad.ViewerInvalidError
-.. autoexception:: composeui_cad.EglContextRestoreError
+.. autoexception:: composeui_cad.ContextRestoreError
 ```

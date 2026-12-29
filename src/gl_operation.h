@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-class EglContextRestoreError : public std::runtime_error
+class ContextRestoreError : public std::runtime_error
 {
 public:
   using std::runtime_error::runtime_error;
@@ -30,7 +30,7 @@ inline std::string exception_message(const std::exception_ptr &error)
 }
 
 template <typename Restore>
-void egl_finish_operation(const std::exception_ptr &operation_error, Restore &&restore)
+void gl_finish_operation(const std::exception_ptr &operation_error, Restore &&restore)
 {
   try
   {
@@ -43,9 +43,8 @@ void egl_finish_operation(const std::exception_ptr &operation_error, Restore &&r
       throw;
     }
     const auto restore_error = std::current_exception();
-    throw EglContextRestoreError(
-        "EGL operation failed: " + exception_message(operation_error) +
-        "; context restoration failed: " + exception_message(restore_error));
+    throw ContextRestoreError("OpenGL operation failed: " + exception_message(operation_error) +
+                              "; context restoration failed: " + exception_message(restore_error));
   }
   if (operation_error)
   {
@@ -54,7 +53,7 @@ void egl_finish_operation(const std::exception_ptr &operation_error, Restore &&r
 }
 
 template <typename Operation, typename Restore>
-auto egl_run_operation(Operation &&operation, Restore &&restore) -> decltype(operation())
+auto gl_run_operation(Operation &&operation, Restore &&restore) -> decltype(operation())
 {
   using Result = decltype(operation());
   std::exception_ptr operation_error;
@@ -68,7 +67,7 @@ auto egl_run_operation(Operation &&operation, Restore &&restore) -> decltype(ope
     {
       operation_error = std::current_exception();
     }
-    egl_finish_operation(operation_error, std::forward<Restore>(restore));
+    gl_finish_operation(operation_error, std::forward<Restore>(restore));
   }
   else
   {
@@ -81,7 +80,7 @@ auto egl_run_operation(Operation &&operation, Restore &&restore) -> decltype(ope
     {
       operation_error = std::current_exception();
     }
-    egl_finish_operation(operation_error, std::forward<Restore>(restore));
+    gl_finish_operation(operation_error, std::forward<Restore>(restore));
     return std::move(*result);
   }
 }
