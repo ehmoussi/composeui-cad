@@ -13,16 +13,10 @@ import pytest
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 CALLS = 20
-# The smallest block of malloc has 32 bytes.
-ALLOWED_PER_CALL = 16
-
-
-@pytest.mark.skipif(
-    sys.platform != "linux" or not hasattr(ctypes.CDLL(None), "mallinfo2"),
-    reason="Requires the memory count of glibc 2.33",
-)
-def test_repeated_operations_keep_no_memory(tmp_path: Path) -> None:
-    script = """
+# The count of a drawing varies: Qt, the shader compiler, and malloc keep some bytes too.
+ALLOWED_PER_DRAWING = 128
+# Each script starts with this code. Its first argument is the file of the result.
+MEASURE = """
 import contextlib
 import ctypes
 import gc
@@ -49,14 +43,68 @@ def count_used_bytes():
     info = mallinfo()
     return info.uordblks + info.hblkhd
 
+def measure_round(operation, calls):
+    before = count_used_bytes()
+    for _ in range(calls):
+        operation()
+    return (count_used_bytes() - before) / calls
+
+def write_kept_bytes(operations, calls):
+    kept = {}
+    for name, operation in operations.items():
+        for _ in range(5):  # The first calls fill caches that stay.
+            operation()
+        # A leak is in each round. The threads of OCCT can fill a cache in one.
+        kept[name] = min(measure_round(operation, calls) for _ in range(3))
+    # OCCT also prints, so the result has its own file.
+    Path(sys.argv[1]).write_text(json.dumps(kept))
+"""
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux" or not hasattr(ctypes.CDLL(None), "mallinfo2"),
+    reason="Requires the memory count of glibc 2.33",
+)
+
+
+def _measure_kept_bytes(script: str, directory: Path, *arguments: str) -> dict[str, float]:
+    """Run a script in a new process, and return the bytes that a call of each operation keeps."""
+    result_file = directory / "kept.json"
+    # malloc counts the freed blocks in its own caches as used.
+    environment = {
+        **os.environ,
+        "GLIBC_TUNABLES": "glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0",
+    }
+    result = subprocess.run(  # noqa: S603  # Fixed script and interpreter; paths are arguments.
+        [sys.executable, "-c", MEASURE + script, str(result_file), *arguments],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=environment,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    kept: dict[str, float] = json.loads(result_file.read_text(encoding="utf-8"))
+    return kept
+
+
+def test_repeated_operations_keep_no_memory(tmp_path: Path) -> None:
+    script = """
+from concurrent.futures import ThreadPoolExecutor
+
 def fail(operation, *arguments):
     with contextlib.suppress(ValueError, IndexError):
         operation(*arguments)
         raise AssertionError(f"{operation} did not fail")
 
-step_file, damaged_file, directory, calls = sys.argv[1:]
+step_file, damaged_file, directory, calls = sys.argv[2:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
 split = cad.split_parts(model)
+pool = ThreadPoolExecutor(4)
+
+def use_model(model):
+    fused = cad.fuse_parts(model, {"all": model.parts[:3]})
+    return cad.measure_volume(fused.parts[0]), [face.list_loops() for face in model.faces]
+
 operations = {
     "read": lambda: cad.read_step(step_file),
     "read a damaged file": lambda: fail(cad.read_step, damaged_file),
@@ -97,45 +145,108 @@ operations = {
     "keep a face of a model": lambda: {cad.read_step(step_file).parts[1].faces[0]: None},
     "write STEP": lambda: cad.write_step(model, directory + "/model.step"),
     "write BREP": lambda: cad.write_brep(model, directory + "/model.brep"),
+    "use one model in several threads": lambda: list(pool.map(use_model, [model] * 4)),
+    "read in several threads": lambda: list(pool.map(cad.read_step, [step_file] * 4)),
 }
-kept = {}
-for name, operation in operations.items():
-    for _ in range(5):  # The first calls fill caches that stay.
-        operation()
-    rounds = []
-    for _ in range(3):
-        before = count_used_bytes()
-        for _ in range(int(calls)):
-            operation()
-        rounds.append((count_used_bytes() - before) / int(calls))
-    # A leak is in each round. The threads of OCCT can fill a cache in one.
-    kept[name] = min(rounds)
-# OCCT also prints, so the result has its own file.
-Path(directory, "kept.json").write_text(json.dumps(kept))
+write_kept_bytes(operations, int(calls))
 """
     damaged_file = tmp_path / "damaged.step"
     damaged_file.write_text("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((", encoding="utf-8")
-    # malloc counts the freed blocks in its own caches as used.
-    environment = {
-        **os.environ,
-        "GLIBC_TUNABLES": "glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0",
-    }
-    result = subprocess.run(  # noqa: S603  # Fixed script and interpreter; paths are arguments.
-        [
-            sys.executable,
-            "-c",
-            script,
-            str(STEP_FILES / "assembly.step"),
-            str(damaged_file),
-            str(tmp_path),
-            str(CALLS),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-        env=environment,
+    kept = _measure_kept_bytes(
+        script,
+        tmp_path,
+        str(STEP_FILES / "assembly.step"),
+        str(damaged_file),
+        str(tmp_path),
+        str(CALLS),
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    kept = json.loads((tmp_path / "kept.json").read_text(encoding="utf-8"))
-    assert {name: size for name, size in kept.items() if size > ALLOWED_PER_CALL} == {}
+    assert {name: size for name, size in kept.items() if size > 0} == {}
+
+
+def test_widget_keeps_no_memory(tmp_path: Path) -> None:
+    script = """
+import itertools
+
+from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
+from qtpy.QtTest import QTest
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtWidgets import QApplication
+
+step_file, calls = sys.argv[2:]
+app = QApplication([])
+model, other = cad.read_step(step_file), cad.read_step(step_file)
+
+def create_widget():
+    widget = cad.QtCadWidget()
+    widget.set_model(model)
+    return widget
+
+def show(widget):
+    widget.resize(400, 300)
+    widget.show()
+    assert QTest.qWaitForWindowExposed(widget, 5000)
+    widget.grabFramebuffer()
+
+def show_and_close(widget):
+    show(widget)
+    widget.close()
+    widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+widget = create_widget()
+show(widget)
+widget.set_pickable(edges=True, vertices=True)  # A click also looks for them, then for a face.
+picks = []
+widget.clicked.connect(picks.append)
+sizes = itertools.cycle([(440, 320), (400, 300)])
+models = itertools.cycle([other, model])
+colors = itertools.cycle(["#ff0000", "#00ff00"])
+
+def resize():
+    widget.resize(*next(sizes))
+    app.processEvents()
+    widget.grabFramebuffer()
+
+def change_model():
+    widget.set_model(next(models))
+    widget.grabFramebuffer()
+
+def color():
+    color = next(colors)
+    group = cad.FaceGroup(
+        faces=model.faces[:3], edges=model.list_edges()[:3], vertices=model.list_vertices()[:3],
+        color=color, dark_color=color,
+    )
+    before = widget.grabFramebuffer()
+    widget.set_groups([group])
+    assert widget.grabFramebuffer() != before
+
+def click():
+    picks.clear()
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=widget.rect().center())
+    assert len(picks) == 1
+
+def rotate():
+    start, end = QPoint(100, 100), QPoint(160, 130)
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
+    widget.fit_all()
+    widget.grabFramebuffer()
+
+operations = {
+    "show and close": lambda: show_and_close(create_widget()),
+    "show and close an empty widget of Qt": lambda: show_and_close(QOpenGLWidget()),
+    "resize": resize,
+    "color": color,  # Before another model, which would ignore the group
+    "change the model": change_model,
+    "click": click,
+    "rotate and fit": rotate,
+}
+write_kept_bytes(operations, int(calls))
+"""
+    kept = _measure_kept_bytes(script, tmp_path, str(STEP_FILES / "screw.step"), "10")
+    # On Wayland with software OpenGL, each OpenGL widget of Qt keeps the memory of one image.
+    kept["show and close"] -= kept.pop("show and close an empty widget of Qt")
+    assert {name: size for name, size in kept.items() if size > ALLOWED_PER_DRAWING} == {}

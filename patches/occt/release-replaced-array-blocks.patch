@@ -1,0 +1,29 @@
+--- a/src/FoundationClasses/TKernel/NCollection/NCollection_DynamicArray.hxx
++++ b/src/FoundationClasses/TKernel/NCollection/NCollection_DynamicArray.hxx
+@@ -11,6 +11,8 @@
+ // Alternatively, this file may be used under the terms of Open CASCADE
+ // commercial license or contractual agreement.
+ 
++// Changed by the composeui-cad project on 2026-12-30: Assign releases the blocks that it replaces.
++
+ #ifndef NCollection_DynamicArray_HeaderFile
+ #define NCollection_DynamicArray_HeaderFile
+ 
+@@ -427,15 +429,12 @@
+     {
+       return *this;
+     }
++    // The array of blocks is replaced below, so nothing else can release the old blocks.
++    Clear(true);
+     if (!theOwnAllocator)
+     {
+-      Clear(myAlloc != theOther.myAlloc);
+       myAlloc = theOther.myAlloc;
+     }
+-    else
+-    {
+-      Clear(false);
+-    }
+     myContainer    = theOther.myContainer;
+     myInternalSize = theOther.myInternalSize;
+     myBlockShift   = theOther.myBlockShift;

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 WAYLAND_TESTS = [
+    "tests/test_memory.py::test_widget_keeps_no_memory",
     "tests/test_qtcadwidget.py",
     "tests/test_model_preparation.py",
     "tests/test_model_lifetime.py",
