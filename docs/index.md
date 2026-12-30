@@ -15,7 +15,9 @@ display. The 3D view is a Qt widget, for any Qt app.
 ## What you can do today
 
 - [Read a STEP file](user-guide/read.md): its parts, with their names, assemblies, and colors.
-- [Measure](user-guide/measures.md) areas, volumes, and distances.
+- [Go through its faces, edges, and vertices](user-guide/faces-and-edges.md): find the holes, the
+  planes, or the radius of a cylinder.
+- [Measure](user-guide/measures.md) areas, lengths, volumes, and distances.
 - [Fuse, split, and check parts](user-guide/operations.md).
 - [Write a file](user-guide/write.md), in STEP or BREP.
 - [Show a model in a Qt window](user-guide/qt-widget.md), and know which face the user clicks.

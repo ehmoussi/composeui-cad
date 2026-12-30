@@ -3,7 +3,8 @@
 The geometry, for any Python program:
 
 - [Read a STEP file](user-guide/read.md): the parts, their names and colors, and what is missing.
-- [Measure](user-guide/measures.md): areas, volumes, and distances.
+- [Faces, edges, and vertices](user-guide/faces-and-edges.md): holes, surfaces, and curves.
+- [Measure](user-guide/measures.md): areas, lengths, volumes, and distances.
 - [Fuse, split, and check parts](user-guide/operations.md).
 - [Write a file](user-guide/write.md): STEP or BREP.
 
@@ -16,6 +17,7 @@ The 3D view:
 :hidden:
 
 user-guide/read
+user-guide/faces-and-edges
 user-guide/measures
 user-guide/operations
 user-guide/write

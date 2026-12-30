@@ -8,6 +8,7 @@
 #include "gl_context.h"
 #include "gl_operation.h"
 #include "model.h"
+#include "model_edges.h"
 #include "occt_handle.h"
 #include "part_faces.h"
 

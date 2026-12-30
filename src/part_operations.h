@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.h"
+#include "model_edges.h"
 #include "model_keys.h"
 #include "occt_threads.h"
 #include "part_faces.h"
@@ -80,6 +81,10 @@ public:
         _undefined_references(model.undefined_references()), _file(model.file())
   {
     const std::vector<std::vector<FaceOrigin>> origins = model.list_face_origins();
+    const std::vector<std::vector<BoundaryOrigin>> edge_origins =
+        model.boundaries().edges().list_origins();
+    const std::vector<std::vector<BoundaryOrigin>> vertex_origins =
+        model.boundaries().vertices().list_origins();
     const ShapeIndex &faces = model.faces();
     const std::vector<TopoDS_Shape> shapes = copy_shapes(model.parts(), faces.Extent());
     for (std::size_t index = 0; index < shapes.size(); ++index)
@@ -101,6 +106,10 @@ public:
         draft.colors.Bind(copied_faces(face), find_color(part, number));
         _origins.TryBind(copied_faces(face), origins.at(static_cast<std::size_t>(number)));
       }
+      read_origins(model.boundaries().edges().find_numbers(list_edges(part.shape)),
+                   list_edges(draft.part.shape), edge_origins, _edge_origins);
+      read_origins(model.boundaries().vertices().find_numbers(list_vertices(part.shape)),
+                   list_vertices(draft.part.shape), vertex_origins, _vertex_origins);
       _drafts.push_back(std::move(draft));
     }
   }
@@ -150,6 +159,10 @@ private:
   using ShapeColors =
       NCollection_DataMap<TopoDS_Shape, std::optional<FileColor>, TopTools_ShapeMapHasher>;
 
+  // For each shape, the places in the file that it comes from
+  template <typename Origin>
+  using OriginMap = NCollection_DataMap<TopoDS_Shape, std::vector<Origin>, TopTools_ShapeMapHasher>;
+
   using SolidOfFace = NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>;
 
   // A part of the next model, before its faces have their numbers. A face that is not in `colors`
@@ -162,17 +175,44 @@ private:
     ShapeColors colors;
   };
 
+  // Give the origins of these edges or vertices of the model to their copies, which have the same
+  // order.
+  static void read_origins(const std::vector<int> &originals, const ShapeIndex &copies,
+                           const std::vector<std::vector<BoundaryOrigin>> &origins,
+                           OriginMap<BoundaryOrigin> &result)
+  {
+    int place = 0;
+    for (const int number : originals)
+    {
+      ++place;
+      result.TryBind(copies(place), origins.at(static_cast<std::size_t>(number)));
+    }
+  }
+
   // The copies have their faces in the same order.
   static std::vector<TopoDS_Shape> copy_shapes(const std::vector<Part> &parts, int face_count)
   {
     std::vector<TopoDS_Shape> copies;
     copies.reserve(parts.size());
+    // Parts that share a face or an edge also share its vertices.
+    ShapeIndex vertices;
+    int part_vertices = 0;
+    for (const Part &part : parts)
+    {
+      const ShapeIndex own = list_vertices(part.shape);
+      part_vertices += own.Extent();
+      for (const TopoDS_Shape &vertex : own)
+      {
+        vertices.Add(vertex);
+      }
+    }
+    // A closed face can have no vertex.
     std::size_t part_faces = 0;
     for (const Part &part : parts)
     {
       part_faces += part.faces.size();
     }
-    if (part_faces == static_cast<std::size_t>(face_count))
+    if (part_vertices == vertices.Extent() && part_faces == static_cast<std::size_t>(face_count))
     {
       // Copy a part that the assembly repeats once, so that the next model still repeats it.
       NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> known;
@@ -187,7 +227,7 @@ private:
       }
       return copies;
     }
-    // Copy the parts together, so that they still share their faces.
+    // Copy the parts together, so that they still share their faces, edges, and vertices.
     std::vector<TopoDS_Shape> shapes;
     shapes.reserve(parts.size());
     for (const Part &part : parts)
@@ -283,7 +323,8 @@ private:
     return images;
   }
 
-  // The colors of the faces that the faces of this part became. Keep their origins too.
+  // The colors of the faces that the faces of this part became. Keep the origins of its faces,
+  // edges, and vertices too.
   void find_colors(BOPAlgo_Builder &builder, std::size_t number, ShapeColors &colors)
   {
     const Draft &draft = _drafts.at(number);
@@ -294,21 +335,43 @@ private:
         colors.TryBind(image, draft.colors.Find(face));
         if (!image.IsSame(face))
         {
-          add_origins(_origins.Find(face), image);
+          add_origins(_origins.Find(face), image, _origins);
+        }
+      }
+    }
+    follow(builder, list_edges(draft.part.shape), _edge_origins);
+    follow(builder, list_vertices(draft.part.shape), _vertex_origins);
+  }
+
+  // Give the origins of these edges or vertices to what they became.
+  static void follow(BOPAlgo_Builder &builder, const ShapeIndex &shapes,
+                     OriginMap<BoundaryOrigin> &origins)
+  {
+    for (const TopoDS_Shape &shape : shapes)
+    {
+      for (const TopoDS_Shape &image : builder.Modified(shape))
+      {
+        // An edge that an earlier operation created has no origin.
+        if (const std::vector<BoundaryOrigin> *own = origins.Seek(shape);
+            own != nullptr && !image.IsSame(shape))
+        {
+          add_origins(std::vector(*own), image, origins);
         }
       }
     }
   }
 
-  void add_origins(const std::vector<FaceOrigin> &added, const TopoDS_Shape &image)
+  template <typename Origin>
+  static void add_origins(const std::vector<Origin> &added, const TopoDS_Shape &image,
+                          OriginMap<Origin> &result)
   {
-    if (!_origins.IsBound(image))
+    if (!result.IsBound(image))
     {
-      _origins.Bind(image, added);
+      result.Bind(image, added);
       return;
     }
-    std::vector<FaceOrigin> &origins = _origins.ChangeFind(image);
-    for (const FaceOrigin &origin : added)
+    std::vector<Origin> &origins = result.ChangeFind(image);
+    for (const Origin &origin : added)
     {
       if (std::find(origins.begin(), origins.end(), origin) == origins.end())
       {
@@ -512,6 +575,27 @@ private:
     draft.part.key = sources.front();
   }
 
+  // The origins of these edges or vertices of the new model
+  static BoundaryOrigins collect_origins(const ShapeIndex &shapes,
+                                         const OriginMap<BoundaryOrigin> &origins)
+  {
+    BoundaryOrigins result;
+    result.reserve(static_cast<std::size_t>(shapes.Extent()));
+    int number = 0;
+    for (const TopoDS_Shape &shape : shapes)
+    {
+      if (const std::vector<BoundaryOrigin> *own = origins.Seek(shape); own != nullptr)
+      {
+        for (const BoundaryOrigin &origin : *own)
+        {
+          result.emplace_back(origin, number);
+        }
+      }
+      ++number;
+    }
+    return result;
+  }
+
   // The new model. A part stays at the place of its first source.
   CadModel build()
   {
@@ -565,9 +649,13 @@ private:
         origins.emplace_back(face - 1, origin);
       }
     }
+    ChangedOrigins changed{
+        collect_origins(list_edges(shape), _edge_origins),
+        collect_origins(list_vertices(shape), _vertex_origins),
+    };
     create_triangles(shape);
     return {shape,
-            {std::move(parts), std::move(_file), std::move(origins)},
+            {std::move(parts), std::move(_file), std::move(origins), std::move(changed)},
             std::move(_missing_shapes),
             _undefined_references};
   }
@@ -579,7 +667,10 @@ private:
   // For each part of the previous model, those of the file that it comes from
   std::vector<std::vector<int>> _sources;
   // For each face, those of the file that it comes from
-  NCollection_DataMap<TopoDS_Shape, std::vector<FaceOrigin>, TopTools_ShapeMapHasher> _origins;
+  OriginMap<FaceOrigin> _origins;
+  // The same for the edges and vertices
+  OriginMap<BoundaryOrigin> _edge_origins;
+  OriginMap<BoundaryOrigin> _vertex_origins;
   // For each part of the new model, those of the previous one that it comes from
   std::vector<std::vector<std::size_t>> _built_from;
   // The parts that a new one replaces, and the new ones at the place of their first source

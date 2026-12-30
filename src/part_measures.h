@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.h"
+#include "model_edges.h"
 #include "occt_threads.h"
 #include "part_faces.h"
 
@@ -9,18 +10,22 @@
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
 #include <Extrema_ExtFlag.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
 #include <Precision.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopAbs_State.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 
@@ -28,8 +33,8 @@ namespace composeui_cad
 {
 
 using Point = std::array<double, 3>;
-// The distance of two parts, and the point of each one where it is the smallest
-using PartDistance = std::pair<double, std::pair<Point, Point>>;
+// The distance of two shapes, and the point of each one where it is the smallest
+using Distance = std::pair<double, std::pair<Point, Point>>;
 
 // OCCT ignores a face that has no surface: the result would be wrong without an error.
 inline void check_surfaces(const TopoDS_Shape &shape)
@@ -52,6 +57,36 @@ inline double measure_area(const CadModel &model, const std::vector<int> &faces)
     area += properties.Mass();
   }
   return area;
+}
+
+// OCCT ignores an edge that has no curve, as a face without a surface.
+inline void check_curve(const TopoDS_Shape &edge)
+{
+  if (!BRep_Tool::IsGeometric(TopoDS::Edge(edge)))
+  {
+    throw std::runtime_error("OCCT cannot measure an edge that has no curve");
+  }
+  double first = 0.0;
+  double last = 0.0;
+  BRep_Tool::Range(TopoDS::Edge(edge), first, last);
+  if (Precision::IsInfinite(first) || Precision::IsInfinite(last))
+  {
+    throw std::runtime_error("OCCT cannot measure an edge that has no end");
+  }
+}
+
+inline double measure_length(const CadModel &model, const std::vector<int> &edges)
+{
+  double length = 0.0;
+  for (const int edge : edges)
+  {
+    const TopoDS_Shape &shape = model.boundaries().edges().get(edge);
+    check_curve(shape);
+    // `BRepGProp` has no tolerance here: its length of an ellipse can be wrong by 0.05 %.
+    const BRepAdaptor_Curve curve(TopoDS::Edge(shape));
+    length += GCPnts_AbscissaPoint::Length(curve, Precision::Confusion());
+  }
+  return length;
 }
 
 // The solid of a part, if it is closed. OCCT also gives a volume for a surface that is open: this
@@ -98,23 +133,56 @@ inline bool is_inside(const gp_Pnt &point, const TopoDS_Shape &shape)
          BRepClass3d_SolidClassifier(*solid, point, Precision::Confusion()).State() == TopAbs_IN;
 }
 
-// The distance is 0 if the parts touch, overlap, or if one is inside the other.
-inline PartDistance measure_distance(const CadModel &model, int first, int second)
+// "part", "face", "edge", or "vertex", and the number of the item in the model
+using Measured = std::pair<std::string, int>;
+
+inline const TopoDS_Shape &find_shape(const CadModel &model, const Measured &item)
 {
-  const TopoDS_Shape &shape = model.parts().at(static_cast<std::size_t>(first)).shape;
-  const TopoDS_Shape &other = model.parts().at(static_cast<std::size_t>(second)).shape;
+  const auto &[type, number] = item;
+  if (type == "face")
+  {
+    return model.faces()(number + 1);
+  }
+  if (type == "edge")
+  {
+    return model.boundaries().edges().get(number);
+  }
+  if (type == "vertex")
+  {
+    return model.boundaries().vertices().get(number);
+  }
+  return model.parts().at(static_cast<std::size_t>(number)).shape;
+}
+
+// The distance is 0 if the shapes touch, overlap, or if one is inside a part.
+inline Distance measure_distance(const CadModel &model, const Measured &first,
+                                 const Measured &second)
+{
+  const TopoDS_Shape &shape = find_shape(model, first);
+  const TopoDS_Shape &other = find_shape(model, second);
   check_surfaces(shape);
   check_surfaces(other);
-  // Compare the faces: for solids, OCCT would search each vertex of one inside the other, which
-  // takes most of the time.
+  // An edge of a face does not need its curve: the face has its surface.
+  for (const Measured &item : {first, second})
+  {
+    if (item.first == "edge")
+    {
+      check_curve(find_shape(model, item));
+    }
+  }
+  // For a part, compare the faces: for solids, OCCT would search each vertex of one inside the
+  // other, which takes most of the time.
+  const auto find_boundary = [](const Measured &item, const TopoDS_Shape &whole) {
+    return item.first == "part" ? find_faces(whole) : whole;
+  };
   BRepExtrema_DistShapeShape search;
   search.SetFlag(Extrema_ExtFlag_MIN);
   search.SetMultiThread(can_use_threads());
-  search.LoadS1(find_faces(shape));
-  search.LoadS2(find_faces(other));
+  search.LoadS1(find_boundary(first, shape));
+  search.LoadS2(find_boundary(second, other));
   if (!search.Perform() || search.NbSolution() == 0)
   {
-    throw std::runtime_error("OCCT cannot find the distance between these parts");
+    throw std::runtime_error("OCCT cannot find the distance between these shapes");
   }
   gp_Pnt start = search.PointOnShape1(1);
   gp_Pnt end = search.PointOnShape2(1);
@@ -123,6 +191,7 @@ inline PartDistance measure_distance(const CadModel &model, int first, int secon
   {
     distance = 0.0;
   }
+  // Only a part has a solid that can contain the other shape.
   // When the faces do not touch, a part is inside the other as a whole or not at all. A part that
   // is several separate surfaces can break this rule: only the nearest one counts.
   else if (is_inside(end, shape))

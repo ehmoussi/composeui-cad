@@ -16,16 +16,36 @@ from composeui_cad._core import (
     Assembly,
     AssemblySequence,
     CadModel,
+    Edge,
+    EdgeSequence,
     Face,
     FaceSequence,
+    Loop,
     Part,
     PartSequence,
+    Vertex,
+    VertexSequence,
 )
 from composeui_cad._core import read_step as _read_step
+from composeui_cad._geometry import (
+    Circle,
+    Cone,
+    Curve,
+    Cylinder,
+    Ellipse,
+    Line,
+    OtherCurve,
+    OtherSurface,
+    Plane,
+    Sphere,
+    Surface,
+    Torus,
+)
 from composeui_cad._measures import (
-    PartDistance,
+    Distance,
     measure_area,
     measure_distance,
+    measure_length,
     measure_volume,
 )
 from composeui_cad._operations import (
@@ -59,6 +79,8 @@ StrPath: TypeAlias = Union[str, Path]
 _SEQUENCE = cast("ABCMeta", Sequence)
 _SEQUENCE.register(PartSequence)
 _SEQUENCE.register(FaceSequence)
+_SEQUENCE.register(EdgeSequence)
+_SEQUENCE.register(VertexSequence)
 _SEQUENCE.register(AssemblySequence)
 
 
@@ -100,22 +122,38 @@ __all__ = [
     "Assembly",
     "CadModel",
     "Camera",
+    "Circle",
+    "Cone",
     "ContextRestoreError",
+    "Curve",
+    "Cylinder",
+    "Distance",
+    "Edge",
+    "Ellipse",
     "Face",
     "FaceGroup",
     "GeometryPick",
     "GeometryView",
+    "Line",
+    "Loop",
+    "OtherCurve",
+    "OtherSurface",
     "Part",
-    "PartDistance",
     "Pick",
+    "Plane",
     "QtCadWidget",
+    "Sphere",
+    "Surface",
+    "Torus",
     "Vector",
+    "Vertex",
     "Viewer",
     "ViewerInvalidError",
     "find_invalid_parts",
     "fuse_parts",
     "measure_area",
     "measure_distance",
+    "measure_length",
     "measure_volume",
     "read_step",
     "split_parts",

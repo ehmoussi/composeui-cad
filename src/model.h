@@ -1,35 +1,26 @@
 #pragma once
 
+#include "model_edges.h"
 #include "model_keys.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <NCollection_IndexedMap.hxx>
 #include <TopAbs_ShapeEnum.hxx>
-#include <TopExp.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
 
 namespace composeui_cad
 {
-
-using ShapeIndex = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
-
-inline ShapeIndex list_shapes(const TopoDS_Shape &shape, TopAbs_ShapeEnum type)
-{
-  ShapeIndex shapes;
-  TopExp::MapShapes(shape, type, shapes);
-  return shapes;
-}
 
 // The number of missing shapes of each type. A type without a missing shape has no entry.
 using MissingShapes = std::map<std::string, int>;
@@ -66,6 +57,8 @@ struct PartList
   std::shared_ptr<const FileStructure> file;
   // For each face, by its number, those that it comes from
   std::vector<std::pair<int, FaceOrigin>> face_origins;
+  // Those of the edges and vertices, if an operation made the parts
+  std::optional<ChangedOrigins> changed_origins;
 };
 
 // `_core` creates a model and `_viewer` displays it: they share this type. nanobind finds a type by
@@ -82,7 +75,8 @@ public:
         _faces(std::make_shared<const ShapeIndex>(list_shapes(_shape, TopAbs_FACE))),
         _part_of_face(static_cast<std::size_t>(_faces->Extent()), NO_PART),
         _face_keys(_part_of_face.size(), FaceOrigin{0, 0, 0}),
-        _parts_of_assembly(_file->assemblies.size())
+        _parts_of_assembly(_file->assemblies.size()),
+        _boundaries(std::make_shared<LazyBoundaries>())
   {
     for (std::size_t index = 0; index < _parts.size(); ++index)
     {
@@ -103,6 +97,7 @@ public:
     std::sort(_other_parts.begin(), _other_parts.end());
     std::sort(_parts_by_key.begin(), _parts_by_key.end());
     set_face_origins(list.face_origins);
+    _boundaries->changed_origins = std::move(list.changed_origins);
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
@@ -197,6 +192,45 @@ public:
     }
     return origins;
   }
+  // The edges and vertices. The first call lists them: many programs never use them. Several
+  // threads can call it.
+  [[nodiscard]] const Boundaries &boundaries() const
+  {
+    LazyBoundaries &lazy = *_boundaries;
+    std::call_once(lazy.is_ready, [&] {
+      lazy.value =
+          std::make_unique<const Boundaries>(_shape, *_faces, _face_keys, lazy.changed_origins);
+      lazy.changed_origins.reset();
+      lazy.is_done = true;
+    });
+    return *lazy.value;
+  }
+  // Whether `boundaries` only reads them
+  [[nodiscard]] bool has_boundaries() const
+  {
+    return _boundaries->is_done;
+  }
+  // The parts that have one of these faces, in increasing order
+  [[nodiscard]] std::vector<int> parts_of_faces(const std::vector<int> &faces) const
+  {
+    std::vector<int> parts;
+    for (const int face : faces)
+    {
+      const std::vector<int> found = parts_of_face(face);
+      parts.insert(parts.end(), found.begin(), found.end());
+    }
+    std::sort(parts.begin(), parts.end());
+    parts.erase(std::unique(parts.begin(), parts.end()), parts.end());
+    return parts;
+  }
+  [[nodiscard]] std::vector<int> parts_of_edge(int edge) const
+  {
+    return parts_of_faces(boundaries().faces_of_edge(edge));
+  }
+  [[nodiscard]] std::vector<int> parts_of_vertex(int vertex) const
+  {
+    return parts_of_faces(boundaries().faces_of_vertex(vertex));
+  }
   [[nodiscard]] const MissingShapes &missing_shapes() const
   {
     return _missing_shapes;
@@ -208,6 +242,14 @@ public:
 
 private:
   static constexpr int NO_PART = -1;
+
+  struct LazyBoundaries
+  {
+    std::once_flag is_ready;
+    std::atomic<bool> is_done = false;
+    std::optional<ChangedOrigins> changed_origins;
+    std::unique_ptr<const Boundaries> value;
+  };
 
   void add_place(int number)
   {
@@ -259,6 +301,8 @@ private:
   // Sorted, for the searches by key: a part or a face can have several origins
   std::vector<std::pair<int, int>> _parts_by_key;
   std::vector<std::pair<FaceOrigin, int>> _faces_by_origin;
+  // A `once_flag` cannot move, and a model can.
+  std::shared_ptr<LazyBoundaries> _boundaries;
 };
 
 } // namespace composeui_cad

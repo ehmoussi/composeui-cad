@@ -1,8 +1,10 @@
 #pragma once
 
 #include "model.h"
+#include "model_edges.h"
 #include "model_keys.h"
 #include "part_faces.h"
+#include "shape_geometry.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -11,6 +13,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <TopoDS_Shape.hxx>
 
 #include <nanobind/nanobind.h>
 
@@ -23,8 +27,9 @@ inline std::size_t hash_number(const CadModel &model, std::size_t number)
   return (std::hash<const CadModel *>()(&model) * factor) ^ number;
 }
 
-// A part, a face, or an assembly of a model, as Python sees it: the model and a number. Python
-// creates one when a program asks for it, and the model does not know it. It keeps its model alive.
+// A part, a face, an edge, or another item of a model, as Python sees it: the model and a number.
+// Python creates one when a program asks for it, and the model does not know it. It keeps its model
+// alive.
 class ModelItem
 {
 public:
@@ -75,12 +80,116 @@ class FaceItem : public ModelItem
 {
 public:
   using ModelItem::ModelItem;
+  [[nodiscard]] const TopoDS_Shape &shape() const
+  {
+    return model().faces()(index() + 1);
+  }
   // The color that the viewer shows: the one of the first part that has the face
   [[nodiscard]] std::optional<FileColor> color() const
   {
     const std::optional<int> part = model().part_of_face(index());
     return part ? find_color(model().parts().at(static_cast<std::size_t>(*part)), index())
                 : std::nullopt;
+  }
+};
+
+// One outline of a face
+class LoopItem
+{
+public:
+  LoopItem(FaceItem face, int rank, TopoDS_Shape wire, const FaceLimits &limits)
+      : _face(std::move(face)), _rank(rank), _wire(std::move(wire)), _limits(limits)
+  {
+  }
+  [[nodiscard]] const FaceItem &face() const
+  {
+    return _face;
+  }
+  // The Python object of the model
+  [[nodiscard]] const nanobind::object &owner() const
+  {
+    return _face.owner();
+  }
+  [[nodiscard]] const CadModel &model() const
+  {
+    return _face.model();
+  }
+  // Its place among the outlines of the face, from 0 for the outer one
+  [[nodiscard]] int rank() const
+  {
+    return _rank;
+  }
+  [[nodiscard]] const TopoDS_Shape &wire() const
+  {
+    return _wire;
+  }
+  [[nodiscard]] const FaceLimits &limits() const
+  {
+    return _limits;
+  }
+  [[nodiscard]] std::size_t hash() const
+  {
+    return _face.hash() + static_cast<std::size_t>(_rank);
+  }
+  [[nodiscard]] bool is_same(const LoopItem &other) const
+  {
+    return _face.is_same(other._face) && _rank == other._rank;
+  }
+
+private:
+  FaceItem _face;
+  int _rank;
+  TopoDS_Shape _wire;
+  FaceLimits _limits;
+};
+
+// Find the edges and vertices of a model without the GIL: a large model has many, and another
+// thread can already be finding them.
+inline const Boundaries &load_boundaries(const CadModel &model)
+{
+  if (!model.has_boundaries())
+  {
+    const nanobind::gil_scoped_release release;
+    return model.boundaries();
+  }
+  return model.boundaries();
+}
+
+class EdgeItem : public ModelItem
+{
+public:
+  using ModelItem::ModelItem;
+  static constexpr char MARK = EDGE_MARK;
+  static const BoundaryIndex &find_index(const CadModel &model)
+  {
+    return load_boundaries(model).edges();
+  }
+  [[nodiscard]] const TopoDS_Shape &shape() const
+  {
+    return find_index(model()).get(index());
+  }
+  [[nodiscard]] std::vector<int> list_parts() const
+  {
+    return model().parts_of_edge(index());
+  }
+};
+
+class VertexItem : public ModelItem
+{
+public:
+  using ModelItem::ModelItem;
+  static constexpr char MARK = VERTEX_MARK;
+  static const BoundaryIndex &find_index(const CadModel &model)
+  {
+    return load_boundaries(model).vertices();
+  }
+  [[nodiscard]] const TopoDS_Shape &shape() const
+  {
+    return find_index(model()).get(index());
+  }
+  [[nodiscard]] std::vector<int> list_parts() const
+  {
+    return model().parts_of_vertex(index());
   }
 };
 
@@ -98,7 +207,7 @@ public:
   }
 };
 
-// Parts, faces, or assemblies of a model. It creates each one only when a program reads it, so a
+// Several items of a model. It creates each one only when a program reads it, so a
 // model with many faces does not need as many Python objects.
 template <typename Item> class ItemSequence
 {

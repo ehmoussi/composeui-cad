@@ -35,8 +35,9 @@ cad.write_step(fused, "fused.step")
 
 - **Read** the parts of a STEP file, with their names, assemblies, and colors. If the file is
   damaged, you know which shapes are missing. ([Read a STEP file][read])
-- **Measure** areas, volumes, and the distance between two parts, on the exact surfaces.
-  ([Measure][measure])
+- **Look inside a part**: its faces, holes, edges, and vertices, and the radius of each cylinder.
+  ([Faces, edges, and vertices][faces])
+- **Measure** areas, lengths, volumes, and distances, on the exact surfaces. ([Measure][measure])
 - **Fuse** parts that touch, or **split** them where they meet, then **write** a new STEP file.
   ([Fuse and split][operations])
 - **Show** the model in a Qt window: turn it, zoom, click a face, and color groups of faces.
@@ -89,6 +90,7 @@ ComposeUI CAD is under the [MIT license][license], as ComposeUI is. It uses
 [start]: https://ehmoussi.github.io/composeui-cad/getting-started.html
 [guide]: https://ehmoussi.github.io/composeui-cad/user-guide.html
 [read]: https://ehmoussi.github.io/composeui-cad/user-guide/read.html
+[faces]: https://ehmoussi.github.io/composeui-cad/user-guide/faces-and-edges.html
 [measure]: https://ehmoussi.github.io/composeui-cad/user-guide/measures.html
 [operations]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html
 [widget]: https://ehmoussi.github.io/composeui-cad/user-guide/qt-widget.html
