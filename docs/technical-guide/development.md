@@ -104,6 +104,32 @@ check only one language, run `make check-python` or `make check-cpp`. `make form
 `make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
 examples, the scripts, `docs/screenshots.py`, and the tests.
 
+## Compare the performance
+
+```bash
+make measure
+```
+
+`make measure` builds the current sources and the commit of `main` where the branch starts. It runs
+the main operations of both, such as reading a file or clicking an edge, and compares the number of
+instructions. This number varies by about 1%, much less than a time. Run `git fetch origin` first.
+The report is also in `build/measure/report.md`.
+
+- A mark `<--` shows a change of more than 3%. Correct it, or explain it in the pull request.
+- The last line compares the work to list the edges of a model and of one with twice the parts. A
+  mark there shows that this work grows much faster than the model.
+- "fails before" shows an operation that the older version cannot run. The output gives the reason.
+- `MEASURE_ARGS="--base <commit>"` compares with an older commit of the branch.
+
+The command needs OCCT, `xvfb-run`, and Xauth, as `make test` does. It also needs the counter of
+instructions of the processor, which many virtual machines do not have. Without this counter,
+install Valgrind 3.22 or newer, which Ubuntu 24.04 has, with `sudo apt install valgrind`. Then use
+`MEASURE_ARGS="--cachegrind"`. This is slower, and runs only the operations that need no display.
+The CI of a pull request does this, and writes the report in the summary of its run.
+
+Both versions use the installed OCCT. The report does not show the effect of another build of OCCT,
+of parallel work, or of a graphics card.
+
 ## Build the documentation
 
 ```bash

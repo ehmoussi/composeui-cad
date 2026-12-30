@@ -56,18 +56,21 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     subprocess.run(command, cwd=ROOT, env=env, check=True)  # noqa: S603
 
 
-def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
-    """Build the native extensions against OCCT, and give their files."""
+def build_extensions(prefix: Path, root: Path = ROOT) -> list[Path]:
+    """Build the native extensions of a source tree against OCCT, and give their files."""
     config = prefix.resolve() / "lib/cmake/opencascade"
     if not (config / "OpenCASCADEConfig.cmake").is_file():
         msg = f"OCCT CMake package not found in {config}"
         raise FileNotFoundError(msg)
-    build = ROOT / "build/test-egl"
+    nanobind_dir = subprocess.check_output(
+        [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
+    ).strip()
+    build = root / "build/test-egl"
     run(
         [
             "cmake",
             "-S",
-            str(ROOT),
+            str(root),
             "-B",
             str(build),
             "-DSKBUILD_PROJECT_NAME=composeui_cad",
@@ -88,11 +91,11 @@ def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
     return extensions
 
 
-def stage_package(directory: Path, extensions: list[Path]) -> None:
-    """Make a package from links to the sources and the extensions, for the tests."""
+def stage_package(directory: Path, extensions: list[Path], root: Path = ROOT) -> None:
+    """Make a package from links to the sources of a tree and to its extensions."""
     package = directory / "composeui_cad"
     package.mkdir(parents=True)
-    sources = ROOT / "src/composeui_cad"
+    sources = root / "src/composeui_cad"
     for source in sources.rglob("*.py"):
         target = package / source.relative_to(sources)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -191,10 +194,7 @@ def main() -> None:
     # Python skips cleanup on SIGTERM by default, which would leave Weston running.
     signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
 
-    nanobind_dir = subprocess.check_output(
-        [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
-    ).strip()
-    extensions = build_extensions(args.occt, nanobind_dir)
+    extensions = build_extensions(args.occt)
     with tempfile.TemporaryDirectory(prefix="composeui-cad-tests-") as temporary:
         temp = Path(temporary)
         package_root = temp / "package"

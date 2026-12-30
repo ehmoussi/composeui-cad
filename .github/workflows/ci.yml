@@ -81,6 +81,28 @@ jobs:
         with:
           path: docs/_build/html
 
+  # what the pull request changes in the instructions of the main operations, in the summary of the
+  # run. `required` does not wait for it: a slower operation can be right. Most of these machines
+  # have no counter of instructions, so Cachegrind counts them
+  measure:
+    if: github.event_name == 'pull_request'
+    needs: occt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: sudo apt-get install -y --no-install-recommends valgrind
+      - run: make measure MEASURE_ARGS="--cachegrind"
+      - run: cat build/measure/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Warn about the marks of the report
+        run: |
+          if grep -qF '<--' build/measure/report.md; then
+            echo "::warning::The performance report has marks: read the summary of this run"
+          fi
+
   # the check of this workflow that main's ruleset requires, with `commits` of pull-request.yml: a
   # matrix gives its jobs names that change with it. It runs even when a job failed, and then fails
   required:

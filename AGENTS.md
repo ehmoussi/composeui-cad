@@ -28,6 +28,7 @@ make check                # check formatting, lint, and types without modifying 
 make check-python         # the same, for Python only
 make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
 make typecheck            # mypy, Pyright, and Pyrefly
+make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
 make docs                 # build the documentation site in docs/_build/html
 make screenshots          # make the images of the documentation again
@@ -79,15 +80,25 @@ their combined Python coverage against the 100% threshold. It requires the OCCT 
 test TEST_RUNNER=`. To run a test on one process, for example to debug it, use `PYTEST_ARGS="-n 0"`.
 These tests do not verify hardware acceleration or real pointer input.
 
+`make measure` builds the current sources and the commit of `main` where the branch starts, and
+compares the instructions of the main operations. It marks a change of more than 3%, and a list of
+the edges whose work grows much faster than the model. Run it after a change that the `performance`
+skill covers. Correct each mark, or explain it in the pull request. It needs what `make test` needs
+on X11, and the counter of instructions of the processor. Without this counter,
+`make measure MEASURE_ARGS="--cachegrind"` uses Valgrind 3.22 or newer, for the operations without a
+display. Both versions use the installed OCCT, so it does not see a change of its patches or of its
+version. It does not see lost parallelism or the work of a graphics card either.
+
 `make hooks` sets Git to use `.githooks/`: they refuse a commit on `main` and a commit message or a
 branch name that does not follow "Commits".
 
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
 `make typecheck`, `make test` on each Python from 3.9 to 3.14, the wheels of two Pythons, and the
-build of the documentation site. A push to `main` also publishes the site on GitHub Pages. The job
-`occt` builds OCCT once, without its Draw module, and puts it in the cache. The key of this cache
-follows only `occt.mk` and `patches/occt/`, so keep there what changes the build of OCCT, and
-nothing else.
+build of the documentation site. On a pull request, the job `measure` also runs `make measure` with
+Cachegrind, and writes its report in the summary of the run. It informs, and blocks nothing. A push
+to `main` also publishes the site on GitHub Pages. The job `occt` builds OCCT once, without its Draw
+module, and puts it in the cache. The key of this cache follows only `occt.mk` and `patches/occt/`,
+so keep there what changes the build of OCCT, and nothing else.
 `.github/workflows/pull-request.yml` checks the branch name and the commits.
 
 `.github/workflows/wheels.yml` builds the wheels, with a build of OCCT of their own, without
@@ -145,6 +156,10 @@ scripts/download_step_examples.py    # downloads and verifies the sample STEP fi
 scripts/check_wheel.py               # uses an installed wheel, without a display
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 scripts/test_windows_wheel.py        # tests the installed package on Windows
+scripts/measure.py                   # compares the work of two versions (`make measure`)
+scripts/measured_operations.py       # counts the instructions of operations
+scripts/measured_geometry.py         # the operations that need no display
+scripts/measured_widget.py           # the operations of the widget
 tests/                               # pytest suite, C and C++ test shims, STEP fixtures
 CMakeLists.txt                       # builds and installs _core and _viewer
 .clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it

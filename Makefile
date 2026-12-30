@@ -65,6 +65,14 @@ test:
 	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
 		uv run python scripts/test_backends.py --occt "$(OCCT_INSTALL_PREFIX)" $(PYTEST_ARGS)
 
+# compares the instructions of the main operations with those of the commit where the branch starts
+MEASURE_ARGS ?=
+
+.PHONY: measure
+measure:
+	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+		uv run python -m scripts.measure --occt "$(OCCT_INSTALL_PREFIX)" $(MEASURE_ARGS)
+
 # the documentation site; its API reference reads the installed extensions
 .PHONY: docs
 docs:
