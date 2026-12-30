@@ -196,10 +196,11 @@ a feature.
   `run_operation` for an operation: the other order can block every thread.
 - **Treat each memory leak as a bug, and check with a test that there is none.** ComposeUI will use
   the package in a web server, whose process runs for a long time. Add each new operation on a model
-  to `tests/test_memory.py`, which repeats it and counts the memory that it keeps. For the display,
-  test that a closed widget releases its model, as `tests/test_model_lifetime.py` does. A nanobind
-  `leaked` message at exit, or memory that grows when the same work is repeated, needs its cause, a
-  fix, and a test that fails without the fix. Never call one harmless without this measure.
+  to `tests/test_memory.py`, which repeats it and counts the memory that it keeps. Do the same there
+  for each new operation of the widget. Also test that a closed widget releases its model, as
+  `tests/test_model_lifetime.py` does. A nanobind `leaked` message at exit, or memory that grows
+  when the same work is repeated, needs its cause, a fix, and a test that fails without the fix.
+  Never call one harmless without this measure.
 - **OCCT uses its own threads only through `can_use_threads`.** OCCT waits forever for a thread that
   does not exist, in a process created with `fork` or when the system limits them. Give its result
   to each parallel setting of OCCT.
