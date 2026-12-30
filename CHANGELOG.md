@@ -11,6 +11,9 @@ until version 1.0.
   missing from a damaged file. It works without OpenGL.
 - **Windows** works too, with the geometry and the 3D view. The view needs the graphics driver.
 - **`Part` and `Face` objects**, which know their model. A face gives its color and its parts.
+- **`Assembly` objects**, which give the tree of the assemblies and their parts.
+- **Keys to save**: `key` identifies a part, a face, or an assembly in its file. `find_parts`,
+  `find_faces`, and `find_assemblies` find it again, also after a fusion or a split.
 - **Fuse, split, and check parts** with `fuse_parts`, `split_parts`, and `find_invalid_parts`.
 - **Measure** with `measure_area`, `measure_volume`, and `measure_distance`.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.

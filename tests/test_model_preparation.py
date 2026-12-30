@@ -41,7 +41,8 @@ def _run_with_shim(tmp_path: Path, script: str, *arguments: str, crashes: bool =
     dependencies = subprocess.run(  # noqa: S603  # Inspect the loaded extension.
         [ldd, _core.__file__], capture_output=True, text=True, check=True, timeout=30
     ).stdout
-    match = re.search(r"libTKV3d\.so\S*\s+=>\s+(.+?)\s+\(0x", dependencies)
+    # This library needs all the others that the shim replaces functions of.
+    match = re.search(r"libTKXCAF\.so\S*\s+=>\s+(.+?)\s+\(0x", dependencies)
     assert match is not None, dependencies
     subprocess.run(  # noqa: S603  # Compile the fixed test shim.
         [
@@ -439,3 +440,32 @@ wrong = cad.find_invalid_parts(split)
 assert wrong and split.parts[-1] not in wrong, wrong
 """
     _run_with_shim(tmp_path, script, str(DATA / "blocks.step"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux LD_PRELOAD and ldd")
+def test_crash_between_two_parts_gives_one_part_with_all_the_faces(tmp_path: Path) -> None:
+    script = """
+from composeui_cad import read_step
+
+shim = ctypes.CDLL(None)
+complete = read_step(sys.argv[2])
+assert len(complete.parts) == 4
+shim.inject_occt_parts_crash()
+model = read_step(sys.argv[2])
+(part,) = model.parts
+assert (part.name, part.path, part.assembly) == (None, (), None)
+assert (list(part.faces), len(model.faces)) == (list(model.faces), len(complete.faces))
+# Nothing stays of the parts that OCCT read before the crash.
+assert list(model.assemblies) == []
+assert model.find_parts(complete.parts[0].key) == ()
+assert part.key == "~"
+assert model.find_parts("~") == (part,)
+# The two bolts have the same faces in the file.
+assert [part.faces[number].key for number in (6, 12)] == ["~/#419", "~/#419~2"]
+for face in model.faces:
+    assert model.find_faces(face.key) == (face,)
+assert [part.key for part in read_step(sys.argv[2]).parts] == [
+    part.key for part in complete.parts
+]
+"""
+    _run_with_shim(tmp_path, script, str(DATA / "assembly.step"))

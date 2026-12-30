@@ -146,6 +146,206 @@ def test_parts_have_the_names_colors_and_faces_of_the_file() -> None:
     )
 
 
+def test_assemblies_give_their_parts() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    frame, left, right, other = model.parts
+    (machine,) = model.assemblies
+    (bolts,) = machine.assemblies
+    assert (machine.name, machine.parent, list(machine.parts)) == ("machine", None, [frame, other])
+    assert (bolts.name, bolts.parent, list(bolts.parts)) == ("bolts", machine, [left, right])
+    assert [part.assembly for part in model.parts] == [machine, bolts, bolts, machine]
+    assert machine.list_all_parts() == tuple(model.parts)
+    assert bolts.list_all_parts() == (left, right)
+    assert bolts.model is model
+    assert isinstance(model.assemblies, Sequence)
+    assert repr(machine) == "Assembly(name='machine', 1 assemblies, 2 parts)"
+    # An assembly and a part can have the same number.
+    assert len({machine, left.assembly, bolts, frame}) == 3  # noqa: PLR2004
+
+
+def test_file_without_an_assembly_has_none() -> None:
+    model = read_step(STEP_FILE)
+    assert list(model.assemblies) == []
+    assert model.parts[0].assembly is None
+
+
+def test_keys_are_the_numbers_of_the_file() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    # The uses of the parts in the file. The two bolts are the same product, #411.
+    assert [part.key for part in model.parts] == [
+        "#5/#380",
+        "#5/#407/#756",
+        "#5/#407/#762",
+        "#5/#1110",
+    ]
+    assert model.assemblies[0].key == "#5"
+    assert model.assemblies[0].assemblies[0].key == "#5/#407"
+    assert {part.sources for part in model.parts} == {()}  # No operation made them.
+    left, right = (part.faces[0].key for part in model.parts[1:3])
+    assert left == "#5/#407/#756/#419"
+    assert right == "#5/#407/#762/#419"
+
+
+# These files place their parts with assembly usages, with a relation of shapes, and alone.
+@pytest.mark.parametrize("name", ["assembly.step", "nist_ctc_04_asme1_rd.stp", "screw.step"])
+def test_keys_find_the_same_objects_after_another_read(name: str) -> None:
+    first, second = read_step(STEP_FILES / name), read_step(STEP_FILES / name)
+    assert (len(first.parts), len(first.faces)) == (len(second.parts), len(second.faces))
+    for part, other in zip(first.parts, second.parts):
+        assert second.find_parts(part.key) == (other,)
+    for face, same in zip(first.faces, second.faces):
+        assert second.find_faces(face.key) == (same,)
+        assert re.search(r"/#[0-9]+$", face.key)  # The number of the face in the file
+    for part, other in zip(first.parts, second.parts):
+        if part.assembly is not None:
+            assert second.find_assemblies(part.assembly.key) == (other.assembly,)
+
+
+def test_component_without_a_number_has_the_one_of_its_product() -> None:
+    # The file relates the shapes without a usage. The key adds the place in the assembly.
+    model = read_step(STEP_FILES / "nist_ctc_04_asme1_rd.stp")
+    assert [part.key for part in model.parts] == ["#13/#14149~1", "#13/#14185~2"]
+
+
+def test_mapped_items_give_the_keys_of_their_parts(tmp_path: Path) -> None:
+    items = """
+#9000 = REPRESENTATION_MAP(#9010,#11);
+#9010 = AXIS2_PLACEMENT_3D('',#9011,$,$);
+#9011 = CARTESIAN_POINT('',(0.,0.,0.));
+#9012 = CARTESIAN_POINT('',(100.,0.,0.));
+#9013 = AXIS2_PLACEMENT_3D('',#9012,$,$);
+#9020 = MAPPED_ITEM('',#9000,#9010);
+#9021 = MAPPED_ITEM('',#9000,#9013);
+#9030 = SHAPE_REPRESENTATION('',(#9020,#9021),#1236);"""
+    changes = {
+        PART: PART + items,
+        "SHAPE_DEFINITION_REPRESENTATION(#7,#11)": "SHAPE_DEFINITION_REPRESENTATION(#7,#9030)",
+    }
+    model = read_step(_edited_screw(tmp_path / "mapped.step", changes))
+    assert [part.key for part in model.parts] == ["#8/#9020", "#8/#9021"]
+    assert [part.faces[0].key for part in model.parts] == ["#8/#9020/#14", "#8/#9021/#14"]
+    assert [assembly.key for assembly in model.assemblies] == ["#8"]
+
+
+def test_each_use_of_an_assembly_is_an_assembly(tmp_path: Path) -> None:
+    content = (STEP_FILES / "assembly.step").read_text(encoding="utf-8")
+    start, end = content.index("#403 ="), content.index("#408 =")
+    # Use the pair of bolts again, with other numbers for the entities of the use.
+    copied = re.sub(r"#40([3-7])\b", r"#940\1", content[start:end])
+    path = tmp_path / "twice.step"
+    path.write_text(content[:end] + copied + content[end:], encoding="utf-8")
+    model = read_step(path)
+    (machine,) = model.assemblies
+    assert [assembly.key for assembly in machine.assemblies] == ["#5/#407", "#5/#9407"]
+    for assembly in machine.assemblies:
+        assert model.find_assemblies(assembly.key) == (assembly,)
+        assert [part.path for part in assembly.parts] == [("machine", "bolts")] * 2
+        assert [part.key for part in assembly.parts] == [
+            f"{assembly.key}/#756",
+            f"{assembly.key}/#762",
+        ]
+
+
+def test_unknown_key_finds_nothing() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    face = model.parts[1].faces[0].key
+    for key in ("", "/", "#5", "#5/", "bolt", face + "0", face + " ", face + "~2", "/" + face):
+        assert model.find_faces(key) == ()
+    for key in ("", "#5", "#5/#380/", face):
+        assert model.find_parts(key) == ()
+    assert model.find_assemblies("#5/#380") == ()
+
+
+def test_each_solid_of_a_part_has_its_key(tmp_path: Path) -> None:
+    second = SECOND_SOLID[PART].replace("CLOSED_SHELL('',(#709))", SAME_SHELL)
+    surface = "\n#9003 = SHELL_BASED_SURFACE_MODEL('',(#9004));\n#9004 = OPEN_SHELL('',(#709));"
+    changes = {PART: second.replace("#9001),", "#9001,#9003),") + surface}
+    model = read_step(_edited_screw(tmp_path / "two_solids.step", changes))
+    # The last part has the faces of no solid.
+    assert [part.key for part in model.parts] == ["#8/#12", "#8/#9001", "#8"]
+    assert model.find_parts("#8") == (model.parts[2],)
+    # Both solids have the same shell. OCCT forgets which entities gave the faces of one of them.
+    assert len({face.key for face in model.faces}) == len(model.faces)
+    for face in model.faces:
+        assert model.find_faces(face.key) == (face,)
+
+
+def _write_square(first: int, x: int) -> str:
+    """Write the entities of a square outline from this number. The outline is the last one."""
+    corners = ((x, 0), (x + 10, 0), (x + 10, 10), (x, 10))
+    directions = ("1.,0.,0.", "0.,1.,0.", "-1.,0.,0.", "0.,-1.,0.")
+    lines: list[str] = []
+    for side, ((left, bottom), direction) in enumerate(zip(corners, directions)):
+        start, end = first + 10 * side, first + 10 * ((side + 1) % 4)
+        lines += [
+            f"#{start} = CARTESIAN_POINT('',({left}.,{bottom}.,0.));",
+            f"#{start + 1} = VERTEX_POINT('',#{start});",
+            f"#{start + 2} = DIRECTION('',({direction}));",
+            f"#{start + 3} = VECTOR('',#{start + 2},1.);",
+            f"#{start + 4} = LINE('',#{start},#{start + 3});",
+            f"#{start + 5} = EDGE_CURVE('',#{start + 1},#{end + 1},#{start + 4},.T.);",
+            f"#{start + 6} = ORIENTED_EDGE('',*,*,#{start + 5},.T.);",
+        ]
+    edges = ",".join(f"#{first + 10 * side + 6}" for side in range(4))
+    lines += [
+        f"#{first + 40} = EDGE_LOOP('',({edges}));",
+        f"#{first + 41} = FACE_BOUND('',#{first + 40},.T.);",
+    ]
+    return "\n".join(lines)
+
+
+def test_face_that_occt_cuts_gives_a_key_to_each_piece(tmp_path: Path) -> None:
+    # One face of the file has two outlines that are apart. OCCT makes two faces of it.
+    entities = f"""
+#9000 = SHELL_BASED_SURFACE_MODEL('',(#9001));
+#9001 = OPEN_SHELL('',(#9002));
+#9002 = ADVANCED_FACE('',(#9141,#9241),#9003,.T.);
+#9003 = PLANE('',#9004);
+#9004 = AXIS2_PLACEMENT_3D('',#9005,$,$);
+#9005 = CARTESIAN_POINT('',(0.,0.,0.));
+{_write_square(9100, 0)}
+{_write_square(9200, 50)}"""
+    changes = {PART: PART.replace("(#12)", "(#12,#9000)") + entities}
+    model = read_step(_edited_screw(tmp_path / "cut_face.step", changes))
+    first, second = model.faces[-2:]
+    assert (first.key, second.key) == ("#8/#9002", "#8/#9002~2")
+    assert model.find_faces(first.key) == (first,)
+    assert model.find_faces(second.key) == (second,)
+
+
+def test_solid_that_occt_cuts_gives_a_key_to_each_piece(tmp_path: Path) -> None:
+    content = (STEP_FILES / "blocks.step").read_text(encoding="utf-8")
+    # The first solid has the faces of the three cubes. OCCT makes three solids of it.
+    shell = "#357,#364)"
+    others = "#392,#512,#612,#659,#706,#713,#741,#861,#961,#1008,#1055,#1062"
+    assert content.count(shell) == 1
+    path = tmp_path / "cut_solid.step"
+    path.write_text(content.replace(shell, f"#357,#364,{others})"), encoding="utf-8")
+    model = read_step(path)
+    first, second, third = model.parts[:3]
+    solid = "#5/#380/#41"
+    assert [part.key for part in (first, second, third)] == [solid, f"{solid}~2", f"{solid}~3"]
+    assert model.find_parts(first.key) == (first,)
+    assert model.find_parts(third.key) == (third,)
+    for face in model.faces:
+        assert model.find_faces(face.key) == (face,)
+
+
+def test_uses_of_a_part_without_a_place_have_different_keys(tmp_path: Path) -> None:
+    content = (STEP_FILES / "assembly.step").read_text(encoding="utf-8")
+    path = tmp_path / "no_place.step"
+    # OCCT ignores a place without a target. It then gives the same shape to the two bolts.
+    for target in ("#390", "#394"):
+        place = f"ITEM_DEFINED_TRANSFORMATION('','',#11,{target});"
+        assert content.count(place) == 1
+        content = content.replace(place, place.replace(target, "$"))
+    path.write_text(content, encoding="utf-8")
+    model = read_step(path)
+    assert [part.key for part in model.parts[1:3]] == ["#5/#407/#756", "#5/#407/#762"]
+    for face in model.faces:
+        assert model.find_faces(face.key) == (face,)
+
+
 def test_part_stays_usable_without_its_model() -> None:
     part = read_step(STEP_FILES / "assembly.step").parts[0]
     gc.collect()
@@ -196,7 +396,9 @@ def test_faces_are_a_sequence() -> None:
         bolt.index(other.faces[8])
 
 
-@pytest.mark.parametrize("keep", ["part", "face", "faces", "faces of a part", "nothing"])
+@pytest.mark.parametrize(
+    "keep", ["part", "face", "faces", "faces of a part", "assembly", "nothing"]
+)
 def test_model_lives_as_long_as_what_comes_from_it(keep: str) -> None:
     model = read_step(STEP_FILES / "assembly.step")
     reference = weakref.ref(model)
@@ -205,6 +407,7 @@ def test_model_lives_as_long_as_what_comes_from_it(keep: str) -> None:
         "face": model.faces[6],
         "faces": model.faces,
         "faces of a part": model.parts[1].faces,
+        "assembly": model.parts[1].assembly,
         "nothing": None,
     }
     kept = items[keep]

@@ -52,18 +52,72 @@ for part in cad_model.parts:
 - `faces` gives its faces, which are `Face` objects. `cad_model.faces` gives all those of the model.
 - `color` is the color that the file gives to most of its faces, as `#rrggbb`, or `None`: many files
   have no color. `Face.color` gives the color of one face.
+- `assembly` is the assembly that contains the part, or `None`: see [Assemblies](#assemblies).
 - `index` is the place of the part in `cad_model.parts`, from 0. A face has its own `index`, in
-  `cad_model.faces`. The same file gives the same numbers with one version of `composeui-cad`.
+  `cad_model.faces`. An operation changes these numbers: save a [key](#keys-that-you-can-save)
+  instead.
 
 `face.list_parts()` gives the parts that have a face. Parts can share a face, for example after
 `cad.split_parts`. The view then uses the first one, for the color and the name.
 
-Two objects are equal if they are the same part or the same face of the same model, so a `set` or a
-`dict` can hold them. Compare them with `==`, not with `is`: each access can give a new object.
-Reading the same file again gives another model, whose parts and faces are different.
+Two objects are equal if they are the same part, face, or assembly of the same model, so a `set` or
+a `dict` can hold them. Compare them with `==`, not with `is`: each access can give a new object.
+Reading the same file again gives another model, whose parts, faces, and assemblies are different.
 
-`parts` and `faces` are sequences, not tuples: they create an object only when you read it. A part,
-a face, or one of these sequences keeps its model in memory. To release a model, forget them too.
+`parts`, `faces`, and `assemblies` are sequences, not tuples: they create an object only when you
+read it. A part, a face, an assembly, or one of these sequences keeps its model in memory. To
+release a model, forget them too.
+
+## Assemblies
+
+`cad_model.assemblies` gives the assemblies that no other one contains. This prints them with their
+parts:
+
+```python
+def print_tree(assembly, indent=""):
+    print(indent, assembly.name)
+    for part in assembly.parts:
+        print(indent, " ", part.name)
+    for inner in assembly.assemblies:
+        print_tree(inner, indent + "  ")
+
+
+for assembly in cad_model.assemblies:
+    print_tree(assembly)
+```
+
+- `parts` and `assemblies` give what is directly in the assembly. `list_all_parts()` gives all the
+  parts, also those of the inner assemblies.
+- `parent` is the assembly that contains it, or `None`.
+- A file can have no assembly, often when it has a single part. Then `cad_model.assemblies` is empty
+  and `part.assembly` is `None`.
+- A part that is in no assembly is not in this tree.
+- Two assemblies can have the same name. They stay two objects, even if the `path` of their parts is
+  the same. `cad.write_step` makes one assembly of those with the same path.
+
+## Keys that you can save
+
+A part, a face, and an assembly each have a `key`: a text to save, for example in a project file. It
+finds the object again when you read the same file later:
+
+```python
+saved = cad_model.parts[3].faces[0].key  # for example "#5/#1110/#773"
+faces = cad.read_step("assembly.step").find_faces(saved)
+```
+
+`find_parts`, `find_faces`, and `find_assemblies` return a tuple. It is empty if the model does not
+have the object. `find_parts` can give several parts after `cad.split_parts`. `find_faces` can give
+several faces after `cad.split_parts` or `cad.fuse_parts`, which both cut faces.
+
+A key comes from the numbers of the entities in the STEP file. Where they are not enough, it adds a
+place in the file. It never uses `index`. If a file uses a part several times, each use has its own
+key. The text is not a format to read: only compare it and search for it.
+
+A key is valid only for the file that gave it. A CAD program can change all the numbers when it
+exports the file again, and so does `cad.write_step`. An old key can then find nothing, or another
+object. Save something that identifies the file with the keys, such as its checksum.
+
+## Parts without a solid, or with several
 
 A part with several solids gives one for each of them, and one for its faces outside the solids. A
 part without a face, such as a wire, is not in `parts`. If a damaged file loses its names or its

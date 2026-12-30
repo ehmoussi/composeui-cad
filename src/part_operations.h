@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.h"
+#include "model_keys.h"
 #include "occt_threads.h"
 #include "part_faces.h"
 #include "triangles.h"
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -74,8 +76,10 @@ class PartOperation
 {
 public:
   explicit PartOperation(const CadModel &model)
-      : _missing_shapes(model.missing_shapes()), _undefined_references(model.undefined_references())
+      : _missing_shapes(model.missing_shapes()),
+        _undefined_references(model.undefined_references()), _file(model.file())
   {
+    const std::vector<std::vector<FaceOrigin>> origins = model.list_face_origins();
     const ShapeIndex &faces = model.faces();
     const std::vector<TopoDS_Shape> shapes = copy_shapes(model.parts(), faces.Extent());
     for (std::size_t index = 0; index < shapes.size(); ++index)
@@ -85,14 +89,17 @@ public:
       draft.part.name = part.name;
       draft.part.path = part.path;
       draft.part.color = part.color;
-      draft.part.sources = {static_cast<int>(index)};
+      draft.part.assembly = part.assembly;
+      draft.numbers = {index};
+      _sources.push_back(part.sources.empty() ? std::vector<int>{part.key} : part.sources);
       draft.part.shape = shapes.at(index);
       const ShapeIndex originals = list_shapes(part.shape, TopAbs_FACE);
       const ShapeIndex copied_faces = list_shapes(draft.part.shape, TopAbs_FACE);
       for (int face = 1; face <= originals.Extent(); ++face)
       {
-        draft.colors.Bind(copied_faces(face),
-                          find_color(part, faces.FindIndex(originals(face)) - 1));
+        const int number = faces.FindIndex(originals(face)) - 1;
+        draft.colors.Bind(copied_faces(face), find_color(part, number));
+        _origins.TryBind(copied_faces(face), origins.at(static_cast<std::size_t>(number)));
       }
       _drafts.push_back(std::move(draft));
     }
@@ -150,6 +157,8 @@ private:
   struct Draft
   {
     Part part;
+    // The parts of the previous model that it comes from
+    std::vector<std::size_t> numbers;
     ShapeColors colors;
   };
 
@@ -243,15 +252,16 @@ private:
 
   // A file can have parts that are not precise. OCCT adds the tolerances of two shapes that touch,
   // so refuse only a tolerance that this does not explain.
-  static void check_precision(const CadModel &fused, const std::vector<double> &tolerances)
+  void check_precision(const CadModel &fused, const std::vector<double> &tolerances) const
   {
     constexpr double largest_increase = 2.0;
-    for (const Part &part : fused.parts())
+    for (std::size_t index = 0; index < fused.parts().size(); ++index)
     {
-      const double before = tolerances.at(static_cast<std::size_t>(part.sources.front()));
+      const Part &part = fused.parts().at(index);
+      const std::vector<std::size_t> &numbers = _built_from.at(index);
+      const double before = tolerances.at(numbers.front());
       const double tolerance = find_tolerance(part.shape);
-      if (part.sources.size() > 1 && tolerance > largest_increase * before &&
-          is_imprecise(part.shape))
+      if (numbers.size() > 1 && tolerance > largest_increase * before && is_imprecise(part.shape))
       {
         std::ostringstream message;
         message << "OCCT cannot fuse the group '" << part.name.value_or("")
@@ -273,8 +283,8 @@ private:
     return images;
   }
 
-  // The colors of the faces that the faces of this part became
-  void find_colors(BOPAlgo_Builder &builder, std::size_t number, ShapeColors &colors) const
+  // The colors of the faces that the faces of this part became. Keep their origins too.
+  void find_colors(BOPAlgo_Builder &builder, std::size_t number, ShapeColors &colors)
   {
     const Draft &draft = _drafts.at(number);
     for (const TopoDS_Shape &face : list_shapes(draft.part.shape, TopAbs_FACE))
@@ -282,6 +292,27 @@ private:
       for (const TopoDS_Shape &image : find_images(builder, face))
       {
         colors.TryBind(image, draft.colors.Find(face));
+        if (!image.IsSame(face))
+        {
+          add_origins(_origins.Find(face), image);
+        }
+      }
+    }
+  }
+
+  void add_origins(const std::vector<FaceOrigin> &added, const TopoDS_Shape &image)
+  {
+    if (!_origins.IsBound(image))
+    {
+      _origins.Bind(image, added);
+      return;
+    }
+    std::vector<FaceOrigin> &origins = _origins.ChangeFind(image);
+    for (const FaceOrigin &origin : added)
+    {
+      if (std::find(origins.begin(), origins.end(), origin) == origins.end())
+      {
+        origins.push_back(origin);
       }
     }
   }
@@ -390,9 +421,9 @@ private:
     for (const std::size_t number : numbers)
     {
       find_colors(fusion, number, merged.colors);
-      merged.part.sources.push_back(static_cast<int>(number));
+      merged.numbers.push_back(number);
     }
-    std::sort(merged.part.sources.begin(), merged.part.sources.end());
+    std::sort(merged.numbers.begin(), merged.numbers.end());
     ShapeIndex solids;
     for (const auto &[face, color] : merged.colors.Items())
     {
@@ -408,11 +439,11 @@ private:
                                std::to_string(solids.Extent()) + " solids for parts that touch");
     }
     merged.part.shape = solids(1);
-    const auto first = static_cast<std::size_t>(merged.part.sources.front());
+    const std::size_t first = merged.numbers.front();
     merged.part.color = _drafts.at(first).part.color;
-    for (const int number : merged.part.sources)
+    for (const std::size_t number : merged.numbers)
     {
-      _is_replaced.insert(static_cast<std::size_t>(number));
+      _is_replaced.insert(number);
     }
     _results[first].push_back(std::move(merged));
   }
@@ -444,12 +475,13 @@ private:
         if (places.IsBound(shape))
         {
           const auto &[owner, index] = places.Find(shape);
-          _results.at(owner).at(index).part.sources.push_back(static_cast<int>(number));
+          _results.at(owner).at(index).numbers.push_back(number);
           continue;
         }
         places.Bind(shape, {number, pieces.size()});
         Draft piece;
         piece.part = draft.part;
+        piece.numbers = draft.numbers;
         piece.part.shape = shape;
         for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
         {
@@ -461,6 +493,23 @@ private:
         pieces.push_back(std::move(piece));
       }
     }
+  }
+
+  // The parts of the file that a new part comes from. The first one gives its key.
+  void set_sources(Draft &draft) const
+  {
+    std::vector<int> &sources = draft.part.sources;
+    for (const std::size_t number : draft.numbers)
+    {
+      for (const int source : _sources.at(number))
+      {
+        if (std::find(sources.begin(), sources.end(), source) == sources.end())
+        {
+          sources.push_back(source);
+        }
+      }
+    }
+    draft.part.key = sources.front();
   }
 
   // The new model. A part stays at the place of its first source.
@@ -503,15 +552,36 @@ private:
       }
       std::sort(draft.part.faces.begin(), draft.part.faces.end());
       set_colors(draft.part, colors);
+      set_sources(draft);
+      _built_from.push_back(std::move(draft.numbers));
       parts.push_back(std::move(draft.part));
     }
+    std::vector<std::pair<int, FaceOrigin>> origins;
+    origins.reserve(static_cast<std::size_t>(faces.Extent()));
+    for (int face = 1; face <= faces.Extent(); ++face)
+    {
+      for (const FaceOrigin &origin : _origins.Find(faces(face)))
+      {
+        origins.emplace_back(face - 1, origin);
+      }
+    }
     create_triangles(shape);
-    return {shape, std::move(parts), std::move(_missing_shapes), _undefined_references};
+    return {shape,
+            {std::move(parts), std::move(_file), std::move(origins)},
+            std::move(_missing_shapes),
+            _undefined_references};
   }
 
   MissingShapes _missing_shapes;
   int _undefined_references;
+  std::shared_ptr<const FileStructure> _file;
   std::vector<Draft> _drafts;
+  // For each part of the previous model, those of the file that it comes from
+  std::vector<std::vector<int>> _sources;
+  // For each face, those of the file that it comes from
+  NCollection_DataMap<TopoDS_Shape, std::vector<FaceOrigin>, TopTools_ShapeMapHasher> _origins;
+  // For each part of the new model, those of the previous one that it comes from
+  std::vector<std::vector<std::size_t>> _built_from;
   // The parts that a new one replaces, and the new ones at the place of their first source
   std::set<std::size_t> _is_replaced;
   std::map<std::size_t, std::vector<Draft>> _results;

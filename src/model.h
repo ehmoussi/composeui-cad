@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model_keys.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -46,10 +48,24 @@ struct Part
   std::optional<FileColor> color;
   // Of the faces that have another color than the part, or none while the part has one
   std::map<int, std::optional<FileColor>> face_colors;
-  // The parts of the previous model that an operation made it from
+  // The place of the part in the file, or of the first of its sources: a number of
+  // `FileStructure::part_keys`
+  int key = 0;
+  // The parts of the file that an operation made it from, in the same way
   std::vector<int> sources;
+  // The assembly that contains it
+  std::optional<int> assembly;
   // At its place in the model
   TopoDS_Shape shape;
+};
+
+// The parts of a model, with their places in the file
+struct PartList
+{
+  std::vector<Part> parts;
+  std::shared_ptr<const FileStructure> file;
+  // For each face, by its number, those that it comes from
+  std::vector<std::pair<int, FaceOrigin>> face_origins;
 };
 
 // `_core` creates a model and `_viewer` displays it: they share this type. nanobind finds a type by
@@ -59,15 +75,18 @@ class CadModel
 {
 public:
   // Each face belongs to a part, or to several that share it.
-  CadModel(TopoDS_Shape shape, std::vector<Part> parts, MissingShapes missing_shapes,
+  CadModel(TopoDS_Shape shape, PartList list, MissingShapes missing_shapes,
            int undefined_references)
-      : _shape(std::move(shape)), _parts(std::move(parts)),
+      : _shape(std::move(shape)), _parts(std::move(list.parts)), _file(std::move(list.file)),
         _missing_shapes(std::move(missing_shapes)), _undefined_references(undefined_references),
         _faces(std::make_shared<const ShapeIndex>(list_shapes(_shape, TopAbs_FACE))),
-        _part_of_face(static_cast<std::size_t>(_faces->Extent()), NO_PART)
+        _part_of_face(static_cast<std::size_t>(_faces->Extent()), NO_PART),
+        _face_keys(_part_of_face.size(), FaceOrigin{0, 0, 0}),
+        _parts_of_assembly(_file->assemblies.size())
   {
     for (std::size_t index = 0; index < _parts.size(); ++index)
     {
+      add_place(static_cast<int>(index));
       for (const int face : _parts.at(index).faces)
       {
         int &part = _part_of_face.at(static_cast<std::size_t>(face));
@@ -82,6 +101,8 @@ public:
       }
     }
     std::sort(_other_parts.begin(), _other_parts.end());
+    std::sort(_parts_by_key.begin(), _parts_by_key.end());
+    set_face_origins(list.face_origins);
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
@@ -119,13 +140,62 @@ public:
     {
       parts.push_back(*first);
     }
-    for (auto other =
-             std::lower_bound(_other_parts.begin(), _other_parts.end(), std::pair(face, 0));
-         other != _other_parts.end() && other->first == face; ++other)
-    {
-      parts.push_back(other->second);
-    }
+    const std::vector<int> others = find_values(_other_parts, face);
+    parts.insert(parts.end(), others.begin(), others.end());
     return parts;
+  }
+  [[nodiscard]] const std::shared_ptr<const FileStructure> &file() const
+  {
+    return _file;
+  }
+  // The parts directly in an assembly, in increasing order
+  [[nodiscard]] const std::vector<int> &parts_of_assembly(int assembly) const
+  {
+    return _parts_of_assembly.at(static_cast<std::size_t>(assembly));
+  }
+  // All the parts in an assembly, in increasing order
+  [[nodiscard]] std::vector<int> all_parts_of_assembly(int assembly) const
+  {
+    std::vector<int> parts;
+    std::vector<int> next = {assembly};
+    while (!next.empty())
+    {
+      const int current = next.back();
+      next.pop_back();
+      const std::vector<int> &own = parts_of_assembly(current);
+      parts.insert(parts.end(), own.begin(), own.end());
+      const std::vector<int> &inner =
+          _file->assemblies.at(static_cast<std::size_t>(current)).assemblies;
+      next.insert(next.end(), inner.begin(), inner.end());
+    }
+    std::sort(parts.begin(), parts.end());
+    return parts;
+  }
+  [[nodiscard]] std::string face_key(int face) const
+  {
+    return make_face_key(*_file, _face_keys.at(static_cast<std::size_t>(face)));
+  }
+  // The parts that this one of the file became, in increasing order
+  [[nodiscard]] std::vector<int> find_parts(const std::string &key) const
+  {
+    const std::optional<int> number = _file->part_keys.find(key);
+    return number ? find_values(_parts_by_key, *number) : std::vector<int>();
+  }
+  // The same for a face
+  [[nodiscard]] std::vector<int> find_faces(const std::string &key) const
+  {
+    const std::optional<FaceOrigin> origin = parse_face_key(*_file, key);
+    return origin ? find_values(_faces_by_origin, *origin) : std::vector<int>();
+  }
+  // The origins of each face, by its number, which give the next model its keys
+  [[nodiscard]] std::vector<std::vector<FaceOrigin>> list_face_origins() const
+  {
+    std::vector<std::vector<FaceOrigin>> origins(_face_keys.size());
+    for (const auto &[origin, face] : _faces_by_origin)
+    {
+      origins.at(static_cast<std::size_t>(face)).push_back(origin);
+    }
+    return origins;
   }
   [[nodiscard]] const MissingShapes &missing_shapes() const
   {
@@ -139,8 +209,42 @@ public:
 private:
   static constexpr int NO_PART = -1;
 
+  void add_place(int number)
+  {
+    const Part &part = _parts.at(static_cast<std::size_t>(number));
+    if (part.assembly)
+    {
+      _parts_of_assembly.at(static_cast<std::size_t>(*part.assembly)).push_back(number);
+    }
+    if (part.sources.empty())
+    {
+      _parts_by_key.emplace_back(part.key, number);
+    }
+    for (const int source : part.sources)
+    {
+      _parts_by_key.emplace_back(source, number);
+    }
+  }
+
+  // The smallest origin gives the key: a face that comes from several has the key of the one
+  // whose part is first in the file.
+  void set_face_origins(const std::vector<std::pair<int, FaceOrigin>> &origins)
+  {
+    _faces_by_origin.reserve(origins.size());
+    for (const auto &[face, origin] : origins)
+    {
+      _faces_by_origin.emplace_back(origin, face);
+    }
+    std::sort(_faces_by_origin.begin(), _faces_by_origin.end());
+    for (auto pair = _faces_by_origin.rbegin(); pair != _faces_by_origin.rend(); ++pair)
+    {
+      _face_keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
+    }
+  }
+
   TopoDS_Shape _shape;
   std::vector<Part> _parts;
+  std::shared_ptr<const FileStructure> _file;
   MissingShapes _missing_shapes;
   int _undefined_references;
   std::shared_ptr<const ShapeIndex> _faces;
@@ -148,6 +252,13 @@ private:
   std::vector<int> _part_of_face;
   // The faces that several parts share, which are few, each with a part after the first one
   std::vector<std::pair<int, int>> _other_parts;
+  // What gives the key of each face
+  std::vector<FaceOrigin> _face_keys;
+  // The parts of each assembly, by its number
+  std::vector<std::vector<int>> _parts_of_assembly;
+  // Sorted, for the searches by key: a part or a face can have several origins
+  std::vector<std::pair<int, int>> _parts_by_key;
+  std::vector<std::pair<FaceOrigin, int>> _faces_by_origin;
 };
 
 } // namespace composeui_cad

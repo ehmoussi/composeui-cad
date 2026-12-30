@@ -20,6 +20,7 @@ std::atomic<bool> lose_precision = false;
 std::atomic<bool> crash_worker = false;
 std::atomic<int> worker_crashes = 0;
 std::thread::id reading_thread;
+bool crash_parts = false;
 
 template <typename Function> Function load_occt_function(const char *name)
 {
@@ -85,6 +86,24 @@ extern "C" int count_occt_worker_crashes()
 extern "C" void inject_occt_precision_loss()
 {
   lose_precision = true;
+}
+
+extern "C" void inject_occt_parts_crash()
+{
+  crash_parts = true;
+}
+
+// The reader calls this after each part of the file.
+extern "C" void _ZN24XCAFPrs_DocumentExplorer4NextEv(void *explorer)
+{
+  using Next = void (*)(void *);
+  static const auto next = load_occt_function<Next>("_ZN24XCAFPrs_DocumentExplorer4NextEv");
+  if (crash_parts)
+  {
+    crash_parts = false;
+    crash();
+  }
+  next(explorer);
 }
 
 // OCCT can give this tolerance to a very short edge: the square root of the largest number.

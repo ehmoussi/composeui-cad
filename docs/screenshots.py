@@ -29,7 +29,7 @@ SIZE = (1200, 720)
 WAIT_MS = 10
 MAX_WAITS = 3000
 #: The assembly that the app shows as chosen
-CHOSEN = ("shaft support", "left bearing")
+CHOSEN = "left bearing"
 
 
 def wait_until(condition: Callable[[], bool]) -> None:
@@ -40,6 +40,12 @@ def wait_until(condition: Callable[[], bool]) -> None:
         QTest.qWait(WAIT_MS)
     msg = "The app did not reach the state of the image"
     raise TimeoutError(msg)
+
+
+def find_name(view: composeui_app.AppView, node: cui.TreePath) -> str | None:
+    """Give the name of the assembly of a node."""
+    model = view.geometry.cad_model
+    return None if model is None else model.find_assemblies(node[-1])[0].name
 
 
 def take_app(view: composeui_app.AppView) -> dict[str, QPixmap]:
@@ -56,8 +62,9 @@ def take_app(view: composeui_app.AppView) -> dict[str, QPixmap]:
     wait_until(lambda: view.geometry.cad_model is not None and not view.loader.is_running)
     QTest.qWait(500)
     images = {"composeui-app.png": window.grab()}
-    view.parts.selected = CHOSEN
-    view.show_parts(CHOSEN)
+    node = next(node for node in view.parts.expanded if find_name(view, node) == CHOSEN)
+    view.parts.selected = node
+    view.show_parts(node)
     wait_until(lambda: "Volume" in view.status.text)
     QTest.qWait(500)
     images["composeui-app-measure.png"] = window.grab()

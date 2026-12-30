@@ -1,12 +1,14 @@
 #pragma once
 
 #include "model.h"
+#include "model_keys.h"
 #include "part_faces.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -21,8 +23,8 @@ inline std::size_t hash_number(const CadModel &model, std::size_t number)
   return (std::hash<const CadModel *>()(&model) * factor) ^ number;
 }
 
-// A part or a face of a model, as Python sees it: the model and a number. Python creates one when a
-// program asks for it, and the model does not know it. It keeps its model alive.
+// A part, a face, or an assembly of a model, as Python sees it: the model and a number. Python
+// creates one when a program asks for it, and the model does not know it. It keeps its model alive.
 class ModelItem
 {
 public:
@@ -82,8 +84,22 @@ public:
   }
 };
 
-// Parts or faces of a model. It creates each one only when a program reads it, so a model with many
-// faces does not need as many Python objects.
+class AssemblyItem : public ModelItem
+{
+public:
+  using ModelItem::ModelItem;
+  [[nodiscard]] const Assembly &assembly() const
+  {
+    return model().file()->assemblies.at(static_cast<std::size_t>(index()));
+  }
+  [[nodiscard]] const std::string &key() const
+  {
+    return model().file()->assembly_keys.get(index());
+  }
+};
+
+// Parts, faces, or assemblies of a model. It creates each one only when a program reads it, so a
+// model with many faces does not need as many Python objects.
 template <typename Item> class ItemSequence
 {
 public:
