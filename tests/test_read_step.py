@@ -397,7 +397,19 @@ def test_faces_are_a_sequence() -> None:
 
 
 @pytest.mark.parametrize(
-    "keep", ["part", "face", "faces", "faces of a part", "assembly", "nothing"]
+    "keep",
+    [
+        "part",
+        "face",
+        "faces",
+        "faces of a part",
+        "assembly",
+        "loop",
+        "edge",
+        "edges",
+        "vertex",
+        "nothing",
+    ],
 )
 def test_model_lives_as_long_as_what_comes_from_it(keep: str) -> None:
     model = read_step(STEP_FILES / "assembly.step")
@@ -408,6 +420,10 @@ def test_model_lives_as_long_as_what_comes_from_it(keep: str) -> None:
         "faces": model.faces,
         "faces of a part": model.parts[1].faces,
         "assembly": model.parts[1].assembly,
+        "loop": model.faces[6].list_loops()[0],
+        "edge": model.list_edges()[1],
+        "edges": model.list_edges(),
+        "vertex": model.list_vertices()[1],
         "nothing": None,
     }
     kept = items[keep]

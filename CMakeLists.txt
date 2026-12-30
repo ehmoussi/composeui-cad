@@ -23,6 +23,8 @@ nanobind_add_module(_core src/core.cpp)
 target_link_libraries(_core PRIVATE
     TKernel
     TKBRep
+    # length of a curve
+    TKGeomBase
     # fuse and split
     TKBO
     TKTopAlgo

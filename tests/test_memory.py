@@ -68,6 +68,21 @@ operations = {
     "volume": lambda: cad.measure_volume(model.parts[0]),
     "distance": lambda: cad.measure_distance(*model.parts[:2]),
     "list": lambda: [(face, face.color, face.list_parts()) for face in model.faces],
+    "edges and vertices": lambda: [
+        (edge.key, edge.get_curve(), edge.list_faces(), edge.list_vertices(), edge.list_parts())
+        for edge in cad.read_step(step_file).list_edges()
+    ],
+    "surfaces and outlines": lambda: [
+        (face.get_surface(), [loop.list_edges() for loop in face.list_loops()])
+        for face in model.faces
+    ],
+    "find edges and vertices by key": lambda: [
+        (split.find_edges(edge.key), split.find_vertices(edge.list_vertices()[0].key))
+        for edge in model.list_edges()
+    ],
+    "keep an edge of a model": lambda: {cad.read_step(step_file).list_edges()[0]: None},
+    "length": lambda: cad.measure_length(model.list_edges()),
+    "distance of an edge": lambda: cad.measure_distance(model.parts[3], model.list_edges()[0]),
     "find": lambda: (model.faces[3] in model.parts[0].faces, None in model.faces),
     "find by key": lambda: [
         (split.find_faces(face.key), split.find_parts(face.list_parts()[0].key))

@@ -60,13 +60,15 @@ for part in cad_model.parts:
 `face.list_parts()` gives the parts that have a face. Parts can share a face, for example after
 `cad.split_parts`. The view then uses the first one, for the color and the name.
 
-Two objects are equal if they are the same part, face, or assembly of the same model, so a `set` or
-a `dict` can hold them. Compare them with `==`, not with `is`: each access can give a new object.
-Reading the same file again gives another model, whose parts, faces, and assemblies are different.
+Two objects are equal if they are the same item of the same model, such as a part or a face, so a
+`set` or a `dict` can hold them. Compare them with `==`, not with `is`: each access can give a new
+object. Reading the same file again gives another model, whose items are all different.
 
 `parts`, `faces`, and `assemblies` are sequences, not tuples: they create an object only when you
-read it. A part, a face, an assembly, or one of these sequences keeps its model in memory. To
-release a model, forget them too.
+read it. Each item of a model, and each of these sequences, keeps the model in memory. To release a
+model, forget them too.
+
+[Faces, edges, and vertices](faces-and-edges.md) explains what a face gives.
 
 ## Assemblies
 
@@ -97,7 +99,8 @@ for assembly in cad_model.assemblies:
 
 ## Keys that you can save
 
-A part, a face, and an assembly each have a `key`: a text to save, for example in a project file. It
+A part, a face, and an assembly each have a `key`: a text to save, for example in a project file.
+Edges and vertices have one too: see [Find an edge again](faces-and-edges.md#find-an-edge-again). It
 finds the object again when you read the same file later:
 
 ```python

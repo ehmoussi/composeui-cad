@@ -42,8 +42,8 @@ def fuse_parts(model: CadModel, groups: Mapping[str, Iterable[Part]]) -> CadMode
 
     ``groups`` gives the parts of ``model`` by the name of the group. The new part has this name,
     and is in no assembly. A group gives several new parts if it has several sets of parts that
-    touch. Their faces keep their colors and their keys, and ``Part.sources`` gives the keys of the
-    parts that they replace.
+    touch. Their faces keep their colors and their keys, their edges and vertices keep their keys,
+    and ``Part.sources`` gives the keys of the parts that they replace.
 
     Two parts touch if they share a surface or overlap. A common edge or point is not enough, nor is
     a gap larger than the tolerance of the shapes. A part that touches no other one of its group

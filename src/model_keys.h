@@ -36,6 +36,26 @@ struct FaceOrigin
   }
 };
 
+// The place of an edge or a vertex in the file: a face that has it, and its rank in this face, from
+// 1. OCCT gives no entity to many of them.
+struct BoundaryOrigin
+{
+  FaceOrigin face;
+  int rank;
+
+  friend bool operator<(const BoundaryOrigin &first, const BoundaryOrigin &second)
+  {
+    return std::tie(first.face, first.rank) < std::tie(second.face, second.rank);
+  }
+  friend bool operator==(const BoundaryOrigin &first, const BoundaryOrigin &second)
+  {
+    return std::tie(first.face, first.rank) == std::tie(second.face, second.rank);
+  }
+};
+
+// The face of an edge or a vertex that is in none, such as those of a wire
+constexpr FaceOrigin NO_FACE{-1, 0, 0};
+
 // One step of a key: `#12`, or `~3` without an entity. In `#12~2`, the entity is not enough: 2 is
 // the rank among the items of this entity, or the place of a component in its assembly.
 inline std::string make_key_step(int entity, int rank)
@@ -138,6 +158,42 @@ inline std::optional<FaceOrigin> parse_face_key(const FileStructure &file, const
   origin.rank = read_number('~');
   // The text can have something else around the numbers.
   return make_face_key(file, origin) == key ? std::optional(origin) : std::nullopt;
+}
+
+// What a key has before the rank of an edge or a vertex. They differ, so that the key of one never
+// finds the other.
+constexpr char EDGE_MARK = 'e';
+constexpr char VERTEX_MARK = 'v';
+
+inline std::string make_boundary_key(const FileStructure &file, const BoundaryOrigin &origin,
+                                     char mark)
+{
+  const std::string step = mark + std::to_string(origin.rank);
+  return origin.face == NO_FACE ? step : make_face_key(file, origin.face) + "/" + step;
+}
+
+// Read a key that `make_boundary_key` made. Another text gives nothing.
+inline std::optional<BoundaryOrigin> parse_boundary_key(const FileStructure &file,
+                                                        const std::string &key, char mark)
+{
+  const std::size_t end = key.rfind('/');
+  const std::size_t start = end == std::string::npos ? 0 : end + 1;
+  if (start >= key.size() || key.at(start) != mark)
+  {
+    return std::nullopt;
+  }
+  const std::optional<FaceOrigin> face =
+      end == std::string::npos ? NO_FACE : parse_face_key(file, key.substr(0, end));
+  if (!face)
+  {
+    return std::nullopt;
+  }
+  constexpr int decimal = 10;
+  const BoundaryOrigin origin{
+      *face,
+      static_cast<int>(std::strtol(key.substr(start + 1).c_str(), nullptr, decimal)),
+  };
+  return make_boundary_key(file, origin, mark) == key ? std::optional(origin) : std::nullopt;
 }
 
 // The values of the pairs that have this first member, in a sorted list

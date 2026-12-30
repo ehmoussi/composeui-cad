@@ -1,31 +1,48 @@
-"""Measure the faces and the parts of a model."""
+"""Measure the parts, the faces, and the edges of a model."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar, Union
 
 from composeui_cad import _core
-from composeui_cad._core import Face
+from composeui_cad._core import Edge, Face, Part, Vertex
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from composeui_cad._core import Part
+    from typing_extensions import TypeAlias
+
+    from composeui_cad._core import CadModel
+
+_Measurable: TypeAlias = Union[Part, Face, Edge, Vertex]
+_Item = TypeVar("_Item", Face, Edge)
 
 
-class PartDistance(NamedTuple):
-    """The smallest distance between two parts, which ``measure_distance`` gives."""
+class Distance(NamedTuple):
+    """The smallest distance between two shapes, which ``measure_distance`` gives."""
 
-    #: in millimeters. It is 0 if the parts touch, overlap, or if one is inside the other
+    #: in millimeters. It is 0 if the shapes touch, overlap, or if one is inside a part
     value: float
-    #: a point of each part, at this distance: x, y, and z, in millimeters. The two are the same
-    #: point of the inner part if one is inside the other
+    #: a point of each shape, at this distance: x, y, and z, in millimeters. The two are the same
+    #: point of the inner shape if it is inside the other
     points: tuple[tuple[float, float, float], tuple[float, float, float]]
 
 
 def _to_point(coordinates: list[float]) -> tuple[float, float, float]:
     x, y, z = coordinates
     return x, y, z
+
+
+def _number(items: Iterable[_Item], name: str) -> tuple[CadModel, list[int]] | None:
+    """Give the model of these items and the number of each one, once, or nothing without items."""
+    different = set(items)
+    if not different:
+        return None
+    model = next(iter(different)).model
+    if any(item.model is not model for item in different):
+        msg = f"The {name} are in different models"
+        raise ValueError(msg)
+    return model, sorted(item.index for item in different)
 
 
 def measure_area(faces: Face | Iterable[Face]) -> float:
@@ -37,14 +54,20 @@ def measure_area(faces: Face | Iterable[Face]) -> float:
     Raise ``ValueError`` if the faces are not all in the same model, and ``RuntimeError`` if OCCT
     cannot measure one. See ``measure_volume`` for the precision and the threads.
     """
-    different = {faces} if isinstance(faces, Face) else set(faces)
-    if not different:
-        return 0.0
-    model = next(iter(different)).model
-    if any(face.model is not model for face in different):
-        msg = "The faces are in different models"
-        raise ValueError(msg)
-    return _core.measure_area(model, sorted(face.index for face in different))
+    numbers = _number([faces] if isinstance(faces, Face) else faces, "faces")
+    return 0.0 if numbers is None else _core.measure_area(*numbers)
+
+
+def measure_length(edges: Edge | Iterable[Edge]) -> float:
+    """Return the length of an edge, or of several edges together, in millimeters.
+
+    ``edges`` is for example ``Loop.list_edges()``. An edge that comes twice counts once.
+
+    Raise ``ValueError`` if the edges are not all in the same model, and ``RuntimeError`` if OCCT
+    cannot measure one. See ``measure_volume`` for the precision and the threads.
+    """
+    numbers = _number([edges] if isinstance(edges, Edge) else edges, "edges")
+    return 0.0 if numbers is None else _core.measure_length(*numbers)
 
 
 def measure_volume(part: Part) -> float | None:
@@ -52,8 +75,8 @@ def measure_volume(part: Part) -> float | None:
 
     Return ``None`` if the part is not a closed solid, such as a surface.
 
-    OCCT integrates the surfaces, not the triangles of the display. The result is approximate for
-    free-form surfaces, and it is wrong for a part whose shape is wrong: see
+    OCCT integrates the surfaces and the curves, not the triangles of the display. The result is
+    approximate for free-form shapes, and it is wrong for a part whose shape is wrong: see
     ``find_invalid_parts``.
 
     Raise ``RuntimeError`` if OCCT cannot measure it. For example, a file can give a face as
@@ -65,19 +88,33 @@ def measure_volume(part: Part) -> float | None:
     return _core.measure_volume(part.model, part.index)
 
 
-def measure_distance(first: Part, second: Part) -> PartDistance:
-    """Return the smallest distance between two parts, and a point of each one there.
+def _describe(item: _Measurable) -> tuple[Literal["part", "face", "edge", "vertex"], int]:
+    if isinstance(item, Part):
+        return "part", item.index
+    if isinstance(item, Face):
+        return "face", item.index
+    if isinstance(item, Edge):
+        return "edge", item.index
+    return "vertex", item.index
 
-    The distance is 0 if the parts touch, overlap, or if one is inside the other. A bolt in its hole
-    is not inside the part that has the hole. Several pairs of points can have the same distance:
-    the function gives one of them. If a part is several separate surfaces, only the nearest one
-    tells whether it is inside the other part.
 
-    Raise ``ValueError`` if the parts are in different models. See ``measure_volume`` for the other
+def measure_distance(
+    first: Part | Face | Edge | Vertex, second: Part | Face | Edge | Vertex
+) -> Distance:
+    """Return the smallest distance between two shapes, and a point of each one there.
+
+    Each one is a part, a face, an edge, or a vertex. The distance is 0 if they touch, overlap, or
+    if one is inside a part. A bolt in its hole is not inside the part that has the hole. Several
+    pairs of points can have the same distance: the function gives one of them. If a part is several
+    separate surfaces, only the nearest one tells whether it is inside the other part.
+
+    It is the distance of the shapes themselves, not of the whole planes or lines that they are on.
+
+    Raise ``ValueError`` if they are in different models. See ``measure_volume`` for the other
     errors and the threads. The function can take about a second for complex parts.
     """
     if first.model is not second.model:
-        msg = "The parts are in different models"
+        msg = "The shapes are in different models"
         raise ValueError(msg)
-    value, (start, end) = _core.measure_distance(first.model, first.index, second.index)
-    return PartDistance(value, (_to_point(start), _to_point(end)))
+    value, (start, end) = _core.measure_distance(first.model, _describe(first), _describe(second))
+    return Distance(value, (_to_point(start), _to_point(end)))

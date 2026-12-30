@@ -7,6 +7,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "model.h"
+#include "model_edges.h"
 #include "model_items.h"
 #include "model_keys.h"
 #include "part_measures.h"
@@ -14,6 +15,7 @@
 #include "part_reader.h"
 #include "part_writer.h"
 #include "segfault_guard.h"
+#include "shape_geometry.h"
 #include "triangles.h"
 
 #include <cstddef>
@@ -31,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include <BRep_Tool.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Interface_Check.hxx>
 #include <Interface_EntityIterator.hxx>
@@ -58,6 +61,8 @@
 #include <StepShape_SolidModel.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TransferBRep.hxx>
 #include <Transfer_TransientProcess.hxx>
@@ -66,17 +71,24 @@
 
 namespace nb = nanobind;
 using composeui_cad::AssemblyItem;
+using composeui_cad::BoundaryOrigin;
 using composeui_cad::CadModel;
+using composeui_cad::Distance;
+using composeui_cad::EdgeItem;
 using composeui_cad::FaceItem;
+using composeui_cad::FaceLimits;
 using composeui_cad::FileColor;
 using composeui_cad::ItemSequence;
+using composeui_cad::LoopItem;
+using composeui_cad::Measured;
 using composeui_cad::MissingShapes;
-using composeui_cad::PartDistance;
 using composeui_cad::PartGroup;
 using composeui_cad::PartItem;
 using composeui_cad::PartOperation;
 using composeui_cad::PartReader;
 using composeui_cad::PartWriter;
+using composeui_cad::ShapeIndex;
+using composeui_cad::VertexItem;
 
 namespace
 {
@@ -328,7 +340,12 @@ std::optional<double> measure_volume(const CadModel &model, int part)
   return run_operation([&] { return composeui_cad::measure_volume(model, part); });
 }
 
-PartDistance measure_distance(const CadModel &model, int first, int second)
+double measure_length(const CadModel &model, const std::vector<int> &edges)
+{
+  return run_operation([&] { return composeui_cad::measure_length(model, edges); });
+}
+
+Distance measure_distance(const CadModel &model, const Measured &first, const Measured &second)
 {
   return run_operation([&] { return composeui_cad::measure_distance(model, first, second); });
 }
@@ -409,6 +426,51 @@ nb::tuple make_items(const nb::object &owner, const CadModel &model,
     items.append(Item(owner, model, number));
   }
   return nb::tuple(items);
+}
+
+// The items for these edges or vertices of the model
+template <typename Item, typename Source>
+nb::tuple make_boundary_items(const Source &source, const ShapeIndex &shapes)
+{
+  return make_items<Item>(source.owner(), source.model(),
+                          Item::find_index(source.model()).find_numbers(shapes));
+}
+
+template <typename Item> ItemSequence<Item> list_all(const nb::object &owner)
+{
+  const auto &model = nb::cast<const CadModel &>(owner);
+  return {owner, model, static_cast<std::size_t>(Item::find_index(model).size())};
+}
+
+template <typename Item> nb::tuple find_by_key(const nb::object &owner, const std::string &key)
+{
+  const auto &model = nb::cast<const CadModel &>(owner);
+  const std::optional<BoundaryOrigin> origin =
+      composeui_cad::parse_boundary_key(*model.file(), key, Item::MARK);
+  return make_items<Item>(owner, model,
+                          origin ? Item::find_index(model).find(*origin) : std::vector<int>());
+}
+
+template <typename Item> std::optional<std::string> find_key(const Item &item)
+{
+  const std::optional<BoundaryOrigin> &origin = Item::find_index(item.model()).key(item.index());
+  return origin ? std::optional(
+                      composeui_cad::make_boundary_key(*item.model().file(), *origin, Item::MARK))
+                : std::nullopt;
+}
+
+nb::tuple list_loops(const FaceItem &face)
+{
+  const TopoDS_Face &shape = TopoDS::Face(face.shape());
+  const FaceLimits limits = composeui_cad::find_limits(shape);
+  nb::list loops;
+  int rank = 0;
+  for (const TopoDS_Shape &wire : composeui_cad::list_wires(shape))
+  {
+    loops.append(LoopItem(face, rank, wire, limits));
+    ++rank;
+  }
+  return nb::tuple(loops);
 }
 
 // What the items of a model have in common. Two objects are equal if they are the same item of the
@@ -494,6 +556,8 @@ NB_MODULE(_core, m)
 
   bind_sequence<PartItem>(m, "PartSequence");
   bind_sequence<FaceItem>(m, "FaceSequence");
+  bind_sequence<EdgeItem>(m, "EdgeSequence");
+  bind_sequence<VertexItem>(m, "VertexSequence");
   bind_sequence<AssemblyItem>(m, "AssemblySequence");
 
   bind_item<PartItem>(m, "Part", R"pbdoc(
@@ -568,6 +632,24 @@ NB_MODULE(_core, m)
           "color", [](const PartItem &item) { return to_text(item.part().color); }, R"pbdoc(
       The color of most of its faces in the file, as ``#rrggbb``, or ``None``. ``Face.color`` gives
       the one of each face.
+  )pbdoc")
+      .def(
+          "list_edges",
+          [](const PartItem &item) {
+            return make_boundary_items<EdgeItem>(item,
+                                                 composeui_cad::list_edges(item.part().shape));
+          },
+          R"pbdoc(
+      List its edges. An edge that several of its faces have comes once.
+  )pbdoc")
+      .def(
+          "list_vertices",
+          [](const PartItem &item) {
+            return make_boundary_items<VertexItem>(item,
+                                                   composeui_cad::list_vertices(item.part().shape));
+          },
+          R"pbdoc(
+      List its vertices, each once.
   )pbdoc");
 
   bind_item<FaceItem>(m, "Face", R"pbdoc(
@@ -602,6 +684,166 @@ NB_MODULE(_core, m)
           R"pbdoc(
       List the parts that have the face. It is one part, or several that share the face after
       ``split_parts``.
+  )pbdoc")
+      .def("list_loops", &list_loops, R"pbdoc(
+      List the outlines of the face. The first one is the outer one. Each other one goes around a
+      hole, or is the other end of a face that goes all around, such as the side of a tube. A face
+      that has no outline gives an empty tuple.
+  )pbdoc")
+      .def(
+          "list_edges",
+          [](const FaceItem &item) {
+            return make_boundary_items<EdgeItem>(item, composeui_cad::list_edges(item.shape()));
+          },
+          R"pbdoc(
+      List its edges, each once. ``Loop.list_edges`` gives those of one outline, in order.
+  )pbdoc")
+      .def(
+          "list_vertices",
+          [](const FaceItem &item) {
+            return make_boundary_items<VertexItem>(item,
+                                                   composeui_cad::list_vertices(item.shape()));
+          },
+          R"pbdoc(
+      List its vertices, each once.
+  )pbdoc")
+      .def(
+          "get_surface",
+          [](const FaceItem &item) {
+            return composeui_cad::read_surface(TopoDS::Face(item.shape()));
+          },
+          R"pbdoc(
+      Return the surface that the face is on: a ``Plane``, ``Cylinder``, ``Cone``, ``Sphere``,
+      ``Torus``, or ``OtherSurface``. It is at the place of the face in the model, in millimeters.
+      Some programs write a simple surface as a free-form one, which gives an ``OtherSurface``.
+  )pbdoc");
+
+  bind_item<LoopItem>(m, "Loop", R"pbdoc(
+      An outline of a face: the outer one, or the one of a hole. Two objects are equal if they are
+      the same outline of the same face. It has no key: find its face, or its edges.
+  )pbdoc")
+      .def("__repr__",
+           [](const nb::object &self) {
+             return nb::str("Loop(face={!r}, is_outer={!r})")
+                 .format(self.attr("face"), self.attr("is_outer"));
+           })
+      .def_prop_ro(
+          "face", [](const LoopItem &item) { return item.face(); },
+          R"pbdoc(
+      The face that has it.
+  )pbdoc")
+      .def_prop_ro(
+          "is_outer", [](const LoopItem &item) { return item.rank() == 0; }, R"pbdoc(
+      ``False`` for the outline of a hole. A face that goes all around, such as the side of a tube,
+      can have an outline at each end: one of them is then the outer one.
+  )pbdoc")
+      .def(
+          "list_edges",
+          [](const LoopItem &item) {
+            const auto &face = TopoDS::Face(item.face().shape());
+            return make_boundary_items<EdgeItem>(
+                item, composeui_cad::list_wire_edges(face, item.wire(), item.limits()));
+          },
+          R"pbdoc(
+      List its edges, in the order of the outline. An edge comes once, also the one that closes the
+      side of a cylinder, which the outline follows twice.
+  )pbdoc");
+
+  bind_item<EdgeItem>(m, "Edge", R"pbdoc(
+      An edge of a model: the curve where faces meet, or where a surface ends. Two objects are equal
+      if they are the same edge of the same model.
+  )pbdoc")
+      .def("__repr__",
+           [](const EdgeItem &item) { return nb::str("Edge(index={})").format(item.index()); })
+      .def_prop_ro(
+          "index", [](const EdgeItem &item) { return item.index(); }, R"pbdoc(
+      Its place in ``CadModel.list_edges()``, from 0. An operation gives other numbers to the edges
+      of the new model.
+  )pbdoc")
+      .def_prop_ro("key", &find_key<EdgeItem>, R"pbdoc(
+      A text that identifies the edge in its file, to save. ``CadModel.find_edges`` finds the edge
+      again in a model that comes from the same file, also after an operation, as for ``Face.key``.
+      ``None`` for an edge that is not in the file: ``fuse_parts`` or ``split_parts`` created it
+      where two faces cross.
+  )pbdoc")
+      .def(
+          "list_faces",
+          [](const EdgeItem &item) {
+            return make_items<FaceItem>(item.owner(), item.model(),
+                                        item.model().boundaries().faces_of_edge(item.index()));
+          },
+          R"pbdoc(
+      List the faces that have the edge: two in most solids, one at the end of a surface or where
+      the side of a cylinder closes, and none for a wire. It can be more after ``split_parts``,
+      where parts share a face.
+  )pbdoc")
+      .def(
+          "list_parts",
+          [](const EdgeItem &item) {
+            return make_items<PartItem>(item.owner(), item.model(), item.list_parts());
+          },
+          R"pbdoc(
+      List the parts whose faces have the edge.
+  )pbdoc")
+      .def(
+          "list_vertices",
+          [](const EdgeItem &item) {
+            return make_boundary_items<VertexItem>(
+                item, composeui_cad::list_ends(TopoDS::Edge(item.shape())));
+          },
+          R"pbdoc(
+      List its ends: two vertices, or one if the edge is closed, such as a circle.
+  )pbdoc")
+      .def(
+          "get_curve",
+          [](const EdgeItem &item) {
+            return composeui_cad::read_curve(TopoDS::Edge(item.shape()));
+          },
+          R"pbdoc(
+      Return the curve that the edge is on: a ``Line``, ``Circle``, ``Ellipse``, or ``OtherCurve``.
+      It is at the place of the edge in the model, in millimeters. The edge can be only a part of
+      it: ``list_vertices`` gives its ends, and ``measure_length`` its length.
+  )pbdoc");
+
+  bind_item<VertexItem>(m, "Vertex", R"pbdoc(
+      A vertex of a model: a point where edges end. Two objects are equal if they are the same
+      vertex of the same model.
+  )pbdoc")
+      .def("__repr__",
+           [](const VertexItem &item) { return nb::str("Vertex(index={})").format(item.index()); })
+      .def_prop_ro(
+          "index", [](const VertexItem &item) { return item.index(); }, R"pbdoc(
+      Its place in ``CadModel.list_vertices()``, from 0. An operation gives other numbers to the
+      vertices of the new model.
+  )pbdoc")
+      .def_prop_ro("key", &find_key<VertexItem>, R"pbdoc(
+      A text that identifies the vertex in its file, to save, or ``None``. It works as ``Edge.key``,
+      with ``CadModel.find_vertices``.
+  )pbdoc")
+      .def(
+          "list_edges",
+          [](const VertexItem &item) {
+            return make_items<EdgeItem>(item.owner(), item.model(),
+                                        item.model().boundaries().edges_of_vertex(item.index()));
+          },
+          R"pbdoc(
+      List the edges that end at the vertex.
+  )pbdoc")
+      .def(
+          "list_parts",
+          [](const VertexItem &item) {
+            return make_items<PartItem>(item.owner(), item.model(), item.list_parts());
+          },
+          R"pbdoc(
+      List the parts whose faces have the vertex.
+  )pbdoc")
+      .def(
+          "get_point",
+          [](const VertexItem &item) {
+            return composeui_cad::to_tuple(BRep_Tool::Pnt(TopoDS::Vertex(item.shape())).XYZ());
+          },
+          R"pbdoc(
+      Return its place in the model: x, y, and z, in millimeters.
   )pbdoc");
 
   bind_item<AssemblyItem>(m, "Assembly", R"pbdoc(
@@ -733,6 +975,20 @@ NB_MODULE(_core, m)
       Find an assembly of the file from its ``Assembly.key``. The result has one assembly, or none
       if the key is unknown. The key must come from the same file, as in ``find_parts``.
   )pbdoc")
+      .def("list_edges", &list_all<EdgeItem>, R"pbdoc(
+      List the edges of the model, each once. The result is a sequence that creates each ``Edge``
+      when it is read. The first call for an edge or a vertex of a model takes a little longer: it
+      finds them all.
+  )pbdoc")
+      .def("list_vertices", &list_all<VertexItem>, R"pbdoc(
+      List the vertices of the model, each once, as ``list_edges`` does.
+  )pbdoc")
+      .def("find_edges", &find_by_key<EdgeItem>, nb::arg("key"), R"pbdoc(
+      Find what an edge of the file became, from its ``Edge.key``. It works as ``find_faces``.
+  )pbdoc")
+      .def("find_vertices", &find_by_key<VertexItem>, nb::arg("key"), R"pbdoc(
+      Find what a vertex of the file became, from its ``Vertex.key``. It works as ``find_faces``.
+  )pbdoc")
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
@@ -745,6 +1001,7 @@ NB_MODULE(_core, m)
   m.def("split_parts", &split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &find_invalid_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_area", &measure_area, nb::call_guard<nb::gil_scoped_release>());
+  m.def("measure_length", &measure_length, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_volume", &measure_volume, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_distance", &measure_distance, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_step", &write_step, nb::call_guard<nb::gil_scoped_release>());
