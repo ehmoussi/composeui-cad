@@ -659,7 +659,7 @@ step_file, mesh_page = sys.argv[2:]
 
 @cui.define_view
 class MeshTab(cui.TabPage):
-    title = "Mesh"
+    title: str = "Mesh"
     if mesh_page == "none":
         label: cui.LabelView = cui.child(cui.LabelView, text="No mesh")
     else:
@@ -669,7 +669,7 @@ class MeshTab(cui.TabPage):
 
 @cui.define_view
 class CadTab(cui.TabPage):
-    title = "CAD"
+    title: str = "CAD"
     if mesh_page != "same page":
         geometry: GeometryView = cui.child(GeometryView)
 
