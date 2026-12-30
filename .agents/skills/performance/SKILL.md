@@ -63,6 +63,19 @@ For each piece of code, ask how many times it runs and on how much data.
 - A faster result that differs: check the geometry, the bounds, and the selection.
 - A cheap native operation removed on principle. Time it first.
 
+## Compare with main
+
+Run `make measure` after each change that this skill covers. It compares the instructions of the
+main operations with those of the commit where the branch starts. Their number varies by about 1%,
+much less than a time. Correct each change of more than 3%, or explain it in the pull request. Less work can
+also be work that the change forgets.
+
+- Add an operation to `scripts/measured_geometry.py` or `scripts/measured_widget.py` when the change
+  adds one that users wait for. `scripts/measured_widget.py` needs a display, so the CI does not run
+  it.
+- Instructions do not show lost parallelism, waits, or the work of a graphics card. For these, use
+  the times below.
+
 ## Measure
 
 1. Build in Release mode. Do not compare a Debug build with a Release build.
