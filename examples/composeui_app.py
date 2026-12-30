@@ -86,26 +86,49 @@ def make_step_file(cad_model: cad.CadModel) -> bytes:
         return path.read_bytes()
 
 
-def make_part_nodes(parts: Sequence[cad.Part], depth: int = 0) -> list[cui.TreeNode]:
-    """Return the tree of these parts, with their numbers, below `depth` assemblies."""
-    nodes: dict[str, cui.TreeNode | None] = {}
-    assemblies: defaultdict[str, list[cad.Part]] = defaultdict(list)
-    for part in parts:
-        if len(part.path) > depth:
-            nodes.setdefault(part.path[depth])  # The assembly keeps the place of its first part.
-            assemblies[part.path[depth]].append(part)
-        else:
-            label = f"{part.index}: {part.name or 'Part without a name'}"
-            nodes[f"#{part.index}"] = cui.TreeNode(label, key=f"#{part.index}")
-    return [
-        node or cui.TreeNode(key, make_part_nodes(assemblies[key], depth + 1))
-        for key, node in nodes.items()
+def make_nodes(assemblies: Sequence[cad.Assembly], parts: Sequence[cad.Part]) -> list[cui.TreeNode]:
+    """Return the tree of these assemblies and parts. The key of a node finds its object again."""
+    nodes: list[cui.TreeNode] = []
+    for assembly in assemblies:
+        children = make_nodes(assembly.assemblies, assembly.parts)
+        if children:  # A fusion can leave an assembly empty.
+            name = assembly.name or "Assembly without a name"
+            nodes.append(cui.TreeNode(name, children, key=assembly.key))
+    # Several parts can have the same key after a change, so a part gives its number.
+    nodes += [
+        cui.TreeNode(f"{part.index}: {part.name or 'Part without a name'}", key=str(part.index))
+        for part in parts
     ]
+    return nodes
 
 
-def find_parts(parts: Sequence[cad.Part], node: cui.TreePath) -> list[cad.Part]:
+def list_assembly_paths(
+    nodes: Sequence[cui.TreeNode], above: cui.TreePath = ()
+) -> list[cui.TreePath]:
+    """Return the places in the tree of the nodes that contain others."""
+    paths: list[cui.TreePath] = []
+    for node in nodes:
+        if node.children:
+            path = (*above, node.key)
+            paths += [path, *list_assembly_paths(node.children, path)]
+    return paths
+
+
+def find_node(part: cad.Part) -> cui.TreePath:
+    """Return the place of a part in the tree."""
+    path = [str(part.index)]
+    assembly = part.assembly
+    while assembly is not None:
+        path.insert(0, assembly.key)
+        assembly = assembly.parent
+    return tuple(path)
+
+
+def find_parts(model: cad.CadModel, node: cui.TreePath) -> Sequence[cad.Part]:
     """Return the parts of a node: one part, or all those of an assembly."""
-    return [part for part in parts if (*part.path, f"#{part.index}")[: len(node)] == tuple(node)]
+    for assembly in model.find_assemblies(node[-1]):
+        return assembly.list_all_parts()
+    return [model.parts[int(node[-1])]]
 
 
 @cui.define_view
@@ -284,11 +307,11 @@ class AppView(cui.MainView):
         elif cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
-        self.parts.nodes = make_part_nodes(cad_model.parts)
-        self.parts.selected = None
-        self.parts.expanded = sorted(
-            {part.path[: i + 1] for part in cad_model.parts for i in range(len(part.path))}
+        self.parts.nodes = make_nodes(
+            cad_model.assemblies, [part for part in cad_model.parts if part.assembly is None]
         )
+        self.parts.selected = None
+        self.parts.expanded = list_assembly_paths(self.parts.nodes)
         self.geometry.shown_groups = []
         self.geometry.groups = {}  # Their faces would keep the last model in memory.
         if is_new_file:
@@ -330,7 +353,7 @@ class AppView(cui.MainView):
         cad_model = self.geometry.cad_model
         if cad_model is None:
             return
-        parts = find_parts(cad_model.parts, node)
+        parts = find_parts(cad_model, node)
         faces = [face for part in parts for face in part.faces]
         self.geometry.groups = {"parts": faces}
         self.geometry.shown_groups = ["parts"]
@@ -351,7 +374,7 @@ class AppView(cui.MainView):
         """Color the face that the user clicked, and choose its part in the tree."""
         message = f"Face {pick.item.index}"
         if pick.part is not None:
-            self.parts.selected = (*pick.part.path, f"#{pick.part.index}")
+            self.parts.selected = find_node(pick.part)
             message += f" of part {pick.part.index}"
         self.geometry.groups = {"clicked": [pick.item]}
         self.geometry.shown_groups = ["clicked"]

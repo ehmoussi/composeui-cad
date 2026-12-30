@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import composeui_cad as cad
+from tests.approx import approx
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -49,6 +50,12 @@ def _count_colors(part: cad.Part) -> dict[str | None, int]:
     return dict(Counter(face.color for face in part.faces))
 
 
+def _find_sources(model: cad.CadModel, changed: cad.CadModel) -> list[tuple[int, ...]]:
+    """Give the numbers of the parts of the file that each part comes from."""
+    number_of = {part.key: part.index for part in model.parts}
+    return [tuple(number_of[key] for key in part.sources) for part in changed.parts]
+
+
 def _number(parts: Iterable[cad.Part]) -> list[int]:
     return [part.index for part in parts]
 
@@ -56,7 +63,7 @@ def _number(parts: Iterable[cad.Part]) -> list[int]:
 def test_fuse_makes_one_part_of_those_that_touch(blocks: cad.CadModel) -> None:
     fused = cad.fuse_parts(blocks, {"beam": blocks.parts})
     beam, corner = fused.parts
-    assert (beam.name, beam.path, beam.sources) == ("beam", (), (0, 1))
+    assert (beam.name, beam.path, beam.assembly) == ("beam", (), None)
     # The overlap cuts each of the four long sides in three. The two ends stay whole.
     assert len(beam.faces) == 4 * 3 + 2
     # The arm gives its color to its end, and to its side of each long face.
@@ -64,7 +71,7 @@ def test_fuse_makes_one_part_of_those_that_touch(blocks: cad.CadModel) -> None:
     assert _count_colors(beam) == {RED: 9, BLUE: 5}
     # A common edge is not enough.
     assert (corner.name, corner.path, corner.color) == ("corner", ("machine",), GREEN)
-    assert corner.sources == (2,)
+    assert _find_sources(blocks, fused) == [(0, 1), (2,)]
     assert sorted(face.index for part in fused.parts for face in part.faces) == list(range(20))
 
 
@@ -84,10 +91,8 @@ def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Pa
 def test_fuse_connects_parts_through_others(assembly: cad.CadModel) -> None:
     # The two bolts touch the frame, not each other. The part 3 touches nothing.
     fused = cad.fuse_parts(assembly, {"all": [assembly.parts[number] for number in (2, 3, 1, 0)]})
-    assert [(part.name, part.sources) for part in fused.parts] == [
-        ("all", (0, 1, 2)),
-        ("pièce", (3,)),
-    ]
+    assert [part.name for part in fused.parts] == ["all", "pièce"]
+    assert _find_sources(assembly, fused) == [(0, 1, 2), (3,)]
 
 
 def test_fuse_keeps_parts_of_different_groups_apart(assembly: cad.CadModel) -> None:
@@ -95,13 +100,14 @@ def test_fuse_keeps_parts_of_different_groups_apart(assembly: cad.CadModel) -> N
     fused = cad.fuse_parts(assembly, {"bolts": bolts, "alone": [other], "left": [frame]})
     names = [part.name for part in fused.parts]
     assert names == ["frame", "bolt", "bolt", "pièce"]
-    assert [part.sources for part in fused.parts] == [(0,), (1,), (2,), (3,)]
+    assert _find_sources(assembly, fused) == [(0,), (1,), (2,), (3,)]
 
 
 def test_each_set_of_parts_that_touch_gives_a_part(pairs: cad.CadModel) -> None:
     # A part can come twice in a group.
     fused = cad.fuse_parts(pairs, {"all": [pairs.parts[number] for number in (3, 1, 0, 2, 1)]})
-    assert [(part.name, part.sources) for part in fused.parts] == [("all", (0, 1)), ("all", (2, 3))]
+    assert [part.name for part in fused.parts] == ["all", "all"]
+    assert _find_sources(pairs, fused) == [(0, 1), (2, 3)]
     for part in fused.parts:
         assert part.color == RED
         assert _count_colors(part) == {RED: len(part.faces) - 5, BLUE: 4, YELLOW: 1}
@@ -128,13 +134,70 @@ def test_split_shares_the_faces_between_parts(assembly: cad.CadModel) -> None:
 
 def test_split_makes_a_part_of_an_overlap(blocks: cad.CadModel) -> None:
     split = cad.split_parts(blocks)
-    assert [(part.name, part.color, part.sources) for part in split.parts] == [
-        ("base", RED, (0,)),
-        ("base", RED, (0, 1)),
-        ("arm", BLUE, (1,)),
-        ("corner", GREEN, (2,)),
+    assert [(part.name, part.color) for part in split.parts] == [
+        ("base", RED),
+        ("base", RED),
+        ("arm", BLUE),
+        ("corner", GREEN),
     ]
+    assert _find_sources(blocks, split) == [(0,), (0, 1), (1,), (2,)]
     assert [len(part.faces) for part in split.parts] == [6] * 4
+
+
+def test_keys_follow_the_parts_that_an_operation_cuts(blocks: cad.CadModel) -> None:
+    base, arm, corner = blocks.parts
+    split = cad.split_parts(blocks)
+    left, common, right, other = split.parts
+    assert split.find_parts(base.key) == (left, common)
+    assert split.find_parts(arm.key) == (common, right)
+    assert split.find_parts(corner.key) == (other,)
+    assert [part.key for part in split.parts] == [base.key, base.key, arm.key, corner.key]
+    # A split part stays in its assembly.
+    (machine,) = split.assemblies
+    assert machine.list_all_parts() == (left, common, right, other)
+    assert blocks.find_assemblies(machine.key) == tuple(blocks.assemblies)
+    # Another operation keeps the first keys: the overlap brings the one of the arm.
+    fused = cad.fuse_parts(split, {"beam": [left, common]})
+    beam, rest, last = fused.parts
+    assert beam.sources == (base.key, arm.key)
+    assert fused.find_parts(base.key) == (beam,)
+    assert fused.find_parts(arm.key) == (beam, rest)
+    assert beam.assembly is None
+    assert list(fused.assemblies[0].parts) == [rest, last]
+
+
+def test_assembly_stays_when_its_parts_are_fused(assembly: cad.CadModel) -> None:
+    bolts = assembly.assemblies[0].assemblies[0]
+    fused = cad.fuse_parts(assembly, {"all": assembly.parts})
+    (empty,) = fused.find_assemblies(bolts.key)
+    assert (empty.name, list(empty.parts), empty.list_all_parts()) == ("bolts", [], ())
+
+
+def _measure_found(model: cad.CadModel, key: str) -> float:
+    return sum(map(cad.measure_area, model.find_faces(key)))
+
+
+def test_keys_follow_the_faces_that_an_operation_cuts(assembly: cad.CadModel) -> None:
+    frame, left, _right, _other = assembly.parts
+    split = cad.split_parts(assembly)
+    # The two bolts cut the yellow top in three. The keys find all its pieces.
+    top = frame.faces[5]
+    assert len(split.find_faces(top.key)) == 3  # noqa: PLR2004
+    for face in assembly.faces:
+        assert _measure_found(split, face.key) == approx(cad.measure_area(face))
+    # The top of the frame and the bottom of the bolt share a face, which both keys find.
+    (shared,) = set(split.parts[0].faces) & set(split.parts[1].faces)
+    assert shared.key == top.key
+    (bottom,) = [face for face in left.faces if shared in split.find_faces(face.key)]
+    assert split.find_faces(bottom.key) == (shared,)
+    # The fusion removes this face. The rest of the top stays.
+    for model in (split, assembly):
+        fused = cad.fuse_parts(model, {"all": model.parts})
+        assert fused.find_faces(bottom.key) == ()
+        assert {face.key for face in fused.find_faces(top.key)} == {top.key}
+        assert _measure_found(fused, top.key) == approx(
+            cad.measure_area(top) - 2 * cad.measure_area(bottom)
+        )
 
 
 def test_surface_stays_beside_solids_that_change(tmp_path: Path) -> None:
@@ -217,7 +280,7 @@ def test_part_that_is_not_precise_is_invalid(
     assert _number(cad.find_invalid_parts(model)) == invalid
     # The fusion accepts a tolerance that comes from the file.
     fused = cad.fuse_parts(model, {"all": model.parts})
-    assert [part.sources for part in fused.parts] == [(0, 1), (2,)]
+    assert _find_sources(model, fused) == [(0, 1), (2,)]
     assert _number(cad.find_invalid_parts(fused)) == invalid_after
 
 
@@ -270,6 +333,7 @@ def test_step_file_keeps_parts_without_a_name(tmp_path: Path) -> None:
     source.write_text(content, encoding="utf-8")
     model = cad.read_step(source)
     assert model.parts[0].name is None
+    assert model.assemblies[0].name is None
     path = tmp_path / "written.step"
     cad.write_step(model, path)
     assert _describe(cad.read_step(path)) == _describe(model)

@@ -1,0 +1,158 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace composeui_cad
+{
+
+// The place of a face in the file, which does not change after an operation. Two faces of one part
+// can come from the same entity: `rank` then counts from 2. A face without an entity has 0 as its
+// entity, and its rank among those of its part, from 1.
+struct FaceOrigin
+{
+  // A number of `FileStructure::part_keys`
+  int part;
+  // The number that the STEP file writes after `#`
+  int entity;
+  int rank;
+
+  friend bool operator<(const FaceOrigin &first, const FaceOrigin &second)
+  {
+    return std::tie(first.part, first.entity, first.rank) <
+           std::tie(second.part, second.entity, second.rank);
+  }
+  friend bool operator==(const FaceOrigin &first, const FaceOrigin &second)
+  {
+    return std::tie(first.part, first.entity, first.rank) ==
+           std::tie(second.part, second.entity, second.rank);
+  }
+};
+
+// One step of a key: `#12`, or `~3` without an entity. In `#12~2`, the entity is not enough: 2 is
+// the rank among the items of this entity, or the place of a component in its assembly.
+inline std::string make_key_step(int entity, int rank)
+{
+  std::string step = entity == 0 ? std::string() : "#" + std::to_string(entity);
+  if (rank != 0)
+  {
+    step += "~" + std::to_string(rank);
+  }
+  return step;
+}
+
+// Texts without repetition, each with a number from 0
+class KeyTable
+{
+public:
+  // Add a key, or the same with a rank if it is already here. Return its number.
+  int add(const std::string &key)
+  {
+    std::string text = key;
+    while (_numbers.count(text) != 0)
+    {
+      // A file can repeat a key many times: do not try the same ranks again.
+      int &rank = _last_ranks.try_emplace(key, 1).first->second;
+      ++rank;
+      text = key + make_key_step(0, rank);
+    }
+    const int number = static_cast<int>(_keys.size());
+    _numbers.emplace(text, number);
+    _keys.push_back(std::move(text));
+    return number;
+  }
+  [[nodiscard]] const std::string &get(int number) const
+  {
+    return _keys.at(static_cast<std::size_t>(number));
+  }
+  [[nodiscard]] std::optional<int> find(const std::string &key) const
+  {
+    const auto found = _numbers.find(key);
+    return found == _numbers.end() ? std::nullopt : std::optional(found->second);
+  }
+
+private:
+  std::vector<std::string> _keys;
+  std::unordered_map<std::string, int> _numbers;
+  // The last rank of each key that is repeated
+  std::unordered_map<std::string, int> _last_ranks;
+};
+
+// An assembly of the file. Its number is its place in `FileStructure::assemblies`.
+struct Assembly
+{
+  std::optional<std::string> name;
+  std::optional<int> parent;
+  // Those directly in it, in increasing order
+  std::vector<int> assemblies;
+};
+
+// What the file says about the places of its parts. An operation does not change it, so all the
+// models that come from one file share it.
+struct FileStructure
+{
+  // The parts of the file, by their number in it
+  KeyTable part_keys;
+  // An assembly comes before those that it contains.
+  std::vector<Assembly> assemblies;
+  // The key of each assembly, with the same numbers
+  KeyTable assembly_keys;
+  // The assemblies that no other one contains
+  std::vector<int> top_assemblies;
+};
+
+inline std::string make_face_key(const FileStructure &file, const FaceOrigin &origin)
+{
+  return file.part_keys.get(origin.part) + "/" + make_key_step(origin.entity, origin.rank);
+}
+
+// Read a key that `make_face_key` made. Another text gives nothing.
+inline std::optional<FaceOrigin> parse_face_key(const FileStructure &file, const std::string &key)
+{
+  const std::size_t end = key.rfind('/');
+  if (end == std::string::npos)
+  {
+    return std::nullopt;
+  }
+  const std::optional<int> part = file.part_keys.find(key.substr(0, end));
+  if (!part)
+  {
+    return std::nullopt;
+  }
+  FaceOrigin origin{*part, 0, 0};
+  constexpr int decimal = 10;
+  const auto read_number = [&](char mark) {
+    const std::size_t start = key.find(mark, end);
+    return start == std::string::npos
+               ? 0
+               : static_cast<int>(std::strtol(key.substr(start + 1).c_str(), nullptr, decimal));
+  };
+  origin.entity = read_number('#');
+  origin.rank = read_number('~');
+  // The text can have something else around the numbers.
+  return make_face_key(file, origin) == key ? std::optional(origin) : std::nullopt;
+}
+
+// The values of the pairs that have this first member, in a sorted list
+template <typename Key>
+std::vector<int> find_values(const std::vector<std::pair<Key, int>> &pairs, const Key &key)
+{
+  std::vector<int> values;
+  for (auto pair = std::lower_bound(
+           pairs.begin(), pairs.end(), key,
+           [](const std::pair<Key, int> &other, const Key &value) { return other.first < value; });
+       pair != pairs.end() && pair->first == key; ++pair)
+  {
+    values.push_back(pair->second);
+  }
+  return values;
+}
+
+} // namespace composeui_cad

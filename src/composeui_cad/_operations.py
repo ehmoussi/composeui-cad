@@ -42,8 +42,8 @@ def fuse_parts(model: CadModel, groups: Mapping[str, Iterable[Part]]) -> CadMode
 
     ``groups`` gives the parts of ``model`` by the name of the group. The new part has this name,
     and is in no assembly. A group gives several new parts if it has several sets of parts that
-    touch. Their faces keep their colors, and ``Part.sources`` gives the numbers of the parts that
-    they replace.
+    touch. Their faces keep their colors and their keys, and ``Part.sources`` gives the keys of the
+    parts that they replace.
 
     Two parts touch if they share a surface or overlap. A common edge or point is not enough, nor is
     a gap larger than the tolerance of the shapes. A part that touches no other one of its group
@@ -65,8 +65,8 @@ def split_parts(model: CadModel) -> CadModel:
 
     Two parts that touch each other then share the same face: it is in the ``faces`` of both, and
     ``Face.list_parts`` gives both. Where parts overlap, their common volume becomes a part. It
-    takes the name and the color of the first one, and ``Part.sources`` gives all the parts that it
-    comes from.
+    takes the name, the color, and the assembly of the first one, and ``Part.sources`` gives the
+    keys of all the parts that it comes from.
 
     A part that is not one solid, such as a surface, does not change. What belongs to no part, such
     as a wire, is not in the new model.
@@ -115,7 +115,8 @@ def write_step(
     name, instead of their own ones. What belongs to no part, such as a wire, is not in the file.
 
     The lengths are in millimeters. Parts that share a face, after ``split_parts``, have their own
-    copy of it in the file: use ``write_brep`` to keep it shared.
+    copy of it in the file: use ``write_brep`` to keep it shared. The new file has its own keys:
+    those of ``model`` do not work with it.
 
     Raise ``ValueError`` for wrong groups, as ``fuse_parts``, ``OSError`` if the directory cannot
     receive the file, and ``RuntimeError`` if OCCT cannot write it. An existing file is replaced

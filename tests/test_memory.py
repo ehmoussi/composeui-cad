@@ -56,6 +56,7 @@ def fail(operation, *arguments):
 
 step_file, damaged_file, directory, calls = sys.argv[1:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
+split = cad.split_parts(model)
 operations = {
     "read": lambda: cad.read_step(step_file),
     "read a damaged file": lambda: fail(cad.read_step, damaged_file),
@@ -68,6 +69,16 @@ operations = {
     "distance": lambda: cad.measure_distance(*model.parts[:2]),
     "list": lambda: [(face, face.color, face.list_parts()) for face in model.faces],
     "find": lambda: (model.faces[3] in model.parts[0].faces, None in model.faces),
+    "find by key": lambda: [
+        (split.find_faces(face.key), split.find_parts(face.list_parts()[0].key))
+        for face in model.faces
+    ],
+    "assemblies": lambda: [
+        (part.sources, part.assembly.parent, split.find_assemblies(part.assembly.key),
+         part.assembly.list_all_parts(), list(part.assembly.assemblies))
+        for part in split.parts
+    ],
+    "keep an assembly of a model": lambda: {cad.read_step(step_file).parts[1].assembly: None},
     "keep a face of a model": lambda: {cad.read_step(step_file).parts[1].faces[0]: None},
     "write STEP": lambda: cad.write_step(model, directory + "/model.step"),
     "write BREP": lambda: cad.write_brep(model, directory + "/model.brep"),

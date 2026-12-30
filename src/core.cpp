@@ -8,6 +8,7 @@
 
 #include "model.h"
 #include "model_items.h"
+#include "model_keys.h"
 #include "part_measures.h"
 #include "part_operations.h"
 #include "part_reader.h"
@@ -64,6 +65,7 @@
 #include <XSControl_WorkSession.hxx>
 
 namespace nb = nanobind;
+using composeui_cad::AssemblyItem;
 using composeui_cad::CadModel;
 using composeui_cad::FaceItem;
 using composeui_cad::FileColor;
@@ -397,8 +399,20 @@ std::optional<std::string> to_text(const std::optional<FileColor> &color)
   return text.str();
 }
 
-// What a part and a face have in common. Two objects are equal if they are the same part or the
-// same face of the same model. Python cannot change them, so a copy can be the same object.
+template <typename Item>
+nb::tuple make_items(const nb::object &owner, const CadModel &model,
+                     const std::vector<int> &numbers)
+{
+  nb::list items;
+  for (const int number : numbers)
+  {
+    items.append(Item(owner, model, number));
+  }
+  return nb::tuple(items);
+}
+
+// What the items of a model have in common. Two objects are equal if they are the same item of the
+// same model. Python cannot change them, so a copy can be the same object.
 template <typename Item>
 nb::class_<Item> bind_item(nb::module_ &m, const char *name, const char *doc)
 {
@@ -432,7 +446,7 @@ template <typename Item> void bind_sequence(nb::module_ &m, const char *name)
              const auto size = static_cast<std::ptrdiff_t>(items.size());
              if (place < -size || place >= size)
              {
-               throw nb::index_error("The model has no such part or face here");
+               throw nb::index_error("There is no item at this index");
              }
              return items.get(static_cast<std::size_t>(place < 0 ? place + size : place));
            })
@@ -458,7 +472,7 @@ template <typename Item> void bind_sequence(nb::module_ &m, const char *name)
         const std::optional<std::size_t> place = items.find(item);
         if (!place)
         {
-          throw nb::value_error("The part or the face is not here");
+          throw nb::value_error("The item is not here");
         }
         return *place;
       });
@@ -480,6 +494,7 @@ NB_MODULE(_core, m)
 
   bind_sequence<PartItem>(m, "PartSequence");
   bind_sequence<FaceItem>(m, "FaceSequence");
+  bind_sequence<AssemblyItem>(m, "AssemblySequence");
 
   bind_item<PartItem>(m, "Part", R"pbdoc(
       A part of a model. Two objects are equal if they are the same part of the same model.
@@ -496,6 +511,15 @@ NB_MODULE(_core, m)
       of ``composeui-cad``. An operation gives other numbers to the parts of the new model.
   )pbdoc")
       .def_prop_ro(
+          "key",
+          [](const PartItem &item) { return item.model().file()->part_keys.get(item.part().key); },
+          R"pbdoc(
+      A text that identifies the part in its file, to save. ``CadModel.find_parts`` finds the part
+      again in a model that comes from the same file. Two parts of a file have different keys. After
+      an operation, a part has the key of the first of its ``sources``, so several can have the same
+      one.
+  )pbdoc")
+      .def_prop_ro(
           "name", [](const PartItem &item) { return item.part().name; }, R"pbdoc(
       The name of the part in the file. Several parts can have the same name. A part without a name
       takes the one of the assembly above it. ``None`` if none of them has a name. A part that
@@ -508,6 +532,17 @@ NB_MODULE(_core, m)
       made.
   )pbdoc")
       .def_prop_ro(
+          "assembly",
+          [](const PartItem &item) -> std::optional<AssemblyItem> {
+            const std::optional<int> number = item.part().assembly;
+            return number ? std::optional(AssemblyItem(item.owner(), item.model(), *number))
+                          : std::nullopt;
+          },
+          R"pbdoc(
+      The assembly that contains the part, or ``None``. A part that ``fuse_parts`` made is in no
+      assembly.
+  )pbdoc")
+      .def_prop_ro(
           "faces",
           [](const PartItem &item) {
             return ItemSequence<FaceItem>(item.owner(), item.model(), item.part().faces);
@@ -516,9 +551,18 @@ NB_MODULE(_core, m)
       Its faces, in the order of ``CadModel.faces``.
   )pbdoc")
       .def_prop_ro(
-          "sources", [](const PartItem &item) { return to_tuple(item.part().sources); }, R"pbdoc(
-      The numbers of the parts of the previous model that ``fuse_parts`` or ``split_parts`` made
-      this one from: their ``index``. It is empty for a part that ``read_step`` gave.
+          "sources",
+          [](const PartItem &item) {
+            nb::list keys;
+            for (const int source : item.part().sources)
+            {
+              keys.append(item.model().file()->part_keys.get(source));
+            }
+            return nb::tuple(keys);
+          },
+          R"pbdoc(
+      The keys of the parts of the file that ``fuse_parts`` or ``split_parts`` made this one from,
+      also after several operations. It is empty for a part that ``read_step`` gave.
   )pbdoc")
       .def_prop_ro(
           "color", [](const PartItem &item) { return to_text(item.part().color); }, R"pbdoc(
@@ -537,6 +581,14 @@ NB_MODULE(_core, m)
       of ``composeui-cad``. An operation gives other numbers to the faces of the new model.
   )pbdoc")
       .def_prop_ro(
+          "key", [](const FaceItem &item) { return item.model().face_key(item.index()); }, R"pbdoc(
+      A text that identifies the face in its file, to save. ``CadModel.find_faces`` finds the face
+      again in a model that comes from the same file. Two faces of a file have different keys. After
+      an operation, each piece of a face has its key. A piece that comes from several faces, such as
+      one that two parts share, has the key of the one whose part is first in the file.
+      ``find_faces`` finds it with the key of each of them.
+  )pbdoc")
+      .def_prop_ro(
           "color", [](const FaceItem &item) { return to_text(item.color()); }, R"pbdoc(
       The color of the face in the file, as ``#rrggbb``, or ``None``. A face that several parts
       share has the color that it has in the first one.
@@ -544,16 +596,70 @@ NB_MODULE(_core, m)
       .def(
           "list_parts",
           [](const FaceItem &item) {
-            nb::list parts;
-            for (const int number : item.model().parts_of_face(item.index()))
-            {
-              parts.append(PartItem(item.owner(), item.model(), number));
-            }
-            return nb::tuple(parts);
+            return make_items<PartItem>(item.owner(), item.model(),
+                                        item.model().parts_of_face(item.index()));
           },
           R"pbdoc(
       List the parts that have the face. It is one part, or several that share the face after
       ``split_parts``.
+  )pbdoc");
+
+  bind_item<AssemblyItem>(m, "Assembly", R"pbdoc(
+      An assembly of a model: a group of parts and of other assemblies, which the file defines. Two
+      objects are equal if they are the same assembly of the same model.
+  )pbdoc")
+      .def("__repr__",
+           [](const nb::object &self) {
+             return nb::str("Assembly(name={!r}, {} assemblies, {} parts)")
+                 .format(self.attr("name"), nb::len(nb::object(self.attr("assemblies"))),
+                         nb::len(nb::object(self.attr("parts"))));
+           })
+      .def_prop_ro("key", &AssemblyItem::key, R"pbdoc(
+      A text that identifies the assembly in its file, to save. ``CadModel.find_assemblies`` finds
+      the assembly again in a model that comes from the same file. An operation does not change it.
+  )pbdoc")
+      .def_prop_ro(
+          "name", [](const AssemblyItem &item) { return item.assembly().name; }, R"pbdoc(
+      The name of the assembly in the file, or ``None``. Several assemblies can have the same name.
+  )pbdoc")
+      .def_prop_ro(
+          "parent",
+          [](const AssemblyItem &item) -> std::optional<AssemblyItem> {
+            const std::optional<int> number = item.assembly().parent;
+            return number ? std::optional(AssemblyItem(item.owner(), item.model(), *number))
+                          : std::nullopt;
+          },
+          R"pbdoc(
+      The assembly that contains this one, or ``None`` for one of ``CadModel.assemblies``.
+  )pbdoc")
+      .def_prop_ro(
+          "assemblies",
+          [](const AssemblyItem &item) {
+            return ItemSequence<AssemblyItem>(item.owner(), item.model(),
+                                              item.assembly().assemblies);
+          },
+          R"pbdoc(
+      The assemblies directly in this one, in the order of the file.
+  )pbdoc")
+      .def_prop_ro(
+          "parts",
+          [](const AssemblyItem &item) {
+            return ItemSequence<PartItem>(item.owner(), item.model(),
+                                          item.model().parts_of_assembly(item.index()));
+          },
+          R"pbdoc(
+      The parts directly in this assembly, in the order of ``CadModel.parts``. It can be
+      empty, for example if the assembly contains only other assemblies, or after ``fuse_parts``.
+  )pbdoc")
+      .def(
+          "list_all_parts",
+          [](const AssemblyItem &item) {
+            return make_items<PartItem>(item.owner(), item.model(),
+                                        item.model().all_parts_of_assembly(item.index()));
+          },
+          R"pbdoc(
+      List the parts in this assembly and in those that it contains, in the order of
+      ``CadModel.parts``.
   )pbdoc");
 
   nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable())
@@ -581,6 +687,51 @@ NB_MODULE(_core, m)
           },
           R"pbdoc(
       The faces of the model. A face that several parts share comes once.
+  )pbdoc")
+      .def_prop_ro(
+          "assemblies",
+          [](const nb::object &self) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            return ItemSequence<AssemblyItem>(self, model, model.file()->top_assemblies);
+          },
+          R"pbdoc(
+      The assemblies that no other one contains, in the order of the file. Many files have one.
+      It is empty if the file has no assembly, which is common for a single part.
+  )pbdoc")
+      .def(
+          "find_parts",
+          [](const nb::object &self, const std::string &key) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            return make_items<PartItem>(self, model, model.find_parts(key));
+          },
+          nb::arg("key"), R"pbdoc(
+      Find what a part of the file became, from its ``Part.key``. It gives one part, or several if
+      ``split_parts`` cut it. A part that ``fuse_parts`` made is found with the key of each of its
+      ``sources``. The result is empty if the key is unknown. The key must come from the same file:
+      one from another file can give a wrong part.
+  )pbdoc")
+      .def(
+          "find_faces",
+          [](const nb::object &self, const std::string &key) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            return make_items<FaceItem>(self, model, model.find_faces(key));
+          },
+          nb::arg("key"), R"pbdoc(
+      Find what a face of the file became, from its ``Face.key``. It gives one face, or several if
+      an operation cut it. The result is empty if the face is gone or if the key is unknown. The key
+      must come from the same file, as in ``find_parts``.
+  )pbdoc")
+      .def(
+          "find_assemblies",
+          [](const nb::object &self, const std::string &key) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            const std::optional<int> number = model.file()->assembly_keys.find(key);
+            return make_items<AssemblyItem>(
+                self, model, number ? std::vector<int>{*number} : std::vector<int>());
+          },
+          nb::arg("key"), R"pbdoc(
+      Find an assembly of the file from its ``Assembly.key``. The result has one assembly, or none
+      if the key is unknown. The key must come from the same file, as in ``find_parts``.
   )pbdoc")
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or

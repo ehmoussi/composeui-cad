@@ -12,7 +12,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Union, cast
 
-from composeui_cad._core import CadModel, Face, FaceSequence, Part, PartSequence
+from composeui_cad._core import (
+    Assembly,
+    AssemblySequence,
+    CadModel,
+    Face,
+    FaceSequence,
+    Part,
+    PartSequence,
+)
 from composeui_cad._core import read_step as _read_step
 from composeui_cad._measures import (
     PartDistance,
@@ -51,6 +59,7 @@ StrPath: TypeAlias = Union[str, Path]
 _SEQUENCE = cast("ABCMeta", Sequence)
 _SEQUENCE.register(PartSequence)
 _SEQUENCE.register(FaceSequence)
+_SEQUENCE.register(AssemblySequence)
 
 
 def read_step(path: StrPath) -> CadModel:
@@ -88,6 +97,7 @@ def read_step(path: StrPath) -> CadModel:
 
 
 __all__ = [
+    "Assembly",
     "CadModel",
     "Camera",
     "ContextRestoreError",
