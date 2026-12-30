@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <exception>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
@@ -45,7 +46,6 @@
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_NameOfMaterial.hxx>
-#include <NCollection_IndexedMap.hxx>
 #include <Poly_Triangle.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Prs3d_Drawer.hxx>
@@ -58,7 +58,6 @@
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
@@ -122,7 +121,7 @@ gp_Vec to_vec(const Vector &vector)
 }
 
 // The faces of a model by their numbers, from 1
-using FaceMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+using FaceMap = composeui_cad::ShapeIndex;
 
 // The numbers of the faces of a group, from 0, and their color.
 using FaceGroup = std::pair<std::vector<int>, Color>;
@@ -550,13 +549,14 @@ public:
     });
   }
 
-  void display(const CadModel &model)
+  // The numbers of the faces in the groups of the style are those of one model. A new model can
+  // come with its own groups: the previous ones would color other faces.
+  void display(const CadModel &model, std::optional<std::vector<FaceGroup>> groups)
   {
     run_operation(
         [&] {
           Handle(AIS_ColoredShape) candidate = make_handle<AIS_ColoredShape>(model.shape());
-          FaceMap faces;
-          TopExp::MapShapes(model.shape(), TopAbs_FACE, faces);
+          std::shared_ptr<const FaceMap> faces = model.shared_faces();
           // `_core` created the triangles. OCCT would check them again, and try again to create
           // those that it could not.
           candidate->Attributes()->SetAutoTriangulation(false);
@@ -564,7 +564,12 @@ public:
           // a relative one, before the first pick.
           candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
           std::vector<FaceGroup> file_colors = find_file_colors(model);
-          apply_style(candidate, faces, file_colors, _style);
+          Style style = _style;
+          if (groups)
+          {
+            style.groups = std::move(*groups);
+          }
+          apply_style(candidate, *faces, file_colors, style);
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -593,6 +598,7 @@ public:
               _context->Remove(_shape, false);
             }
             _shape = std::move(candidate);
+            _style = std::move(style);
             _faces = std::move(faces);
             _file_colors = std::move(file_colors);
             _has_loose_parts = has_loose_parts(model.shape());
@@ -617,7 +623,7 @@ public:
       {
         _context->Remove(_shape, false);
         _shape.Nullify();
-        _faces.Clear();
+        _faces = std::make_shared<const FaceMap>();
         _file_colors.clear();
         _gravity_center.reset();
       }
@@ -645,7 +651,7 @@ public:
       _style = style;
       if (_shape)
       {
-        apply_style(_shape, _faces, _file_colors, _style);
+        apply_style(_shape, *_faces, _file_colors, _style);
         _context->RecomputePrsOnly(_shape, false);
         if (changes_hidden_faces)
         {
@@ -814,7 +820,7 @@ private:
   // place, but can leave more space on one side.
   void fit_shown()
   {
-    const std::vector<Mesh> meshes = find_shown_meshes(_faces, _style);
+    const std::vector<Mesh> meshes = find_shown_meshes(*_faces, _style);
     const auto center = find_center(meshes);
     if (!center)
     {
@@ -873,7 +879,7 @@ private:
 
   gp_Pnt find_pivot(int x, int y)
   {
-    const std::vector<Mesh> meshes = find_shown_meshes(_faces, _style);
+    const std::vector<Mesh> meshes = find_shown_meshes(*_faces, _style);
     if (!is_whole(meshes, _view->Camera()))
     {
       if (const auto picked = find_pick(x, y))
@@ -908,7 +914,7 @@ private:
     }
     const Handle(StdSelect_BRepOwner) owner =
         Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
-    const int face = owner.IsNull() ? 0 : _faces.FindIndex(owner->Shape());
+    const int face = owner.IsNull() ? 0 : _faces->FindIndex(owner->Shape());
     if (face == 0)
     {
       return std::nullopt;
@@ -987,7 +993,7 @@ private:
   bool _valid = true;
   Style _style;
   // The faces of the shape by their numbers, from 1
-  FaceMap _faces;
+  std::shared_ptr<const FaceMap> _faces = std::make_shared<const FaceMap>();
   std::vector<FaceGroup> _file_colors;
   bool _has_loose_parts = false;
   bool _is_pickable = false;
@@ -1034,7 +1040,7 @@ NB_MODULE(_viewer, m)
       .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
-      .def("display", &Viewer::display)
+      .def("display", &Viewer::display, nb::arg("model"), nb::arg("groups") = nb::none())
       .def("clear", &Viewer::clear)
       .def("set_background", &Viewer::set_background)
       .def("set_style", &Viewer::set_style)

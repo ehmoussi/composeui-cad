@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional, Union
 
 import attrs
@@ -20,7 +21,7 @@ from composeui import (
 )
 from composeui.core.signal import SignalNoArgs
 
-from composeui_cad import CadModel
+from composeui_cad import CadModel, Face, Part
 from composeui_cad._up_axis import UpAxis
 
 if TYPE_CHECKING:
@@ -35,11 +36,13 @@ HOVER_TEXTS: Mapping[str, str] = {
 
 @attrs.frozen
 class GeometryPick:
-    """What of a model the user clicked, which ``GeometryView.clicked`` emits."""
+    """What of a model the user clicked, which ``GeometryView.clicked`` emits.
 
-    #: the number of the face, from 0. The same file gives the same numbers with one version of
-    #: ``composeui-cad``
-    face: int
+    It keeps the model in memory.
+    """
+
+    #: what the user clicked
+    item: Face
     #: the point of the model there: x, y, and z, in millimeters. ``read_step`` converts
     #: the lengths of the file
     point: tuple[float, float, float]
@@ -47,15 +50,20 @@ class GeometryPick:
     group: Optional[str] = None
     #: all the groups that have the face, in the order of ``GeometryView.groups``
     groups: tuple[str, ...] = ()
-    #: the number of the part that has the face: its index in ``CadModel.parts``
-    part: Optional[int] = None
+    #: the part that has it, or the first one if several parts share it. ``None`` if no part has it
+    part: Optional[Part] = None
 
 
-def write_hover_text(texts: Mapping[str, str], pick: GeometryPick, part_name: str | None) -> str:
+def write_hover_text(
+    texts: Mapping[str, str],
+    face_number: int,
+    point: tuple[float, float, float],
+    part_name: str | None,
+) -> str:
     """Return the text of the place where the mouse rests. A part without a name has no line."""
-    x, y, z = (f"{coordinate:.6g}" for coordinate in pick.point)
+    x, y, z = (f"{coordinate:.6g}" for coordinate in point)
     values: dict[str, dict[str, object]] = {
-        "face": {"number": pick.face},
+        "face": {"number": face_number},
         "point": {"x": x, "y": y, "z": z},
     }
     if part_name is not None:
@@ -75,7 +83,7 @@ def _check_hover_texts(
         msg = f"A geometry view has no text {sorted(unknown)} at the mouse"
         raise ValueError(msg)
     try:
-        write_hover_text(texts, GeometryPick(0, (0.0, 0.0, 0.0)), "")
+        write_hover_text(texts, 0, (0.0, 0.0, 0.0), "")
     except (ValueError, LookupError, AttributeError) as error:
         msg = f"Cannot write a text at the mouse: see {dict(HOVER_TEXTS)}"
         raise ValueError(msg) from error
@@ -101,9 +109,10 @@ class GeometryView(EnlargeMixin, View):
     description: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the model shown; ``None`` leaves the view empty
     cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
-    #: the numbers of the faces of each group, by its name; see ``GeometryPick.face``. A number that
-    #: the model does not have is ignored
-    groups: dict[str, list[int]] = attrs.field(factory=dict, metadata={OMIT: True})
+    #: the faces of each group, by its name, for example ``Part.faces``. Those of another model than
+    #: ``cad_model`` are ignored, but keep their model in memory: set the groups again with a new
+    #: model
+    groups: dict[str, Collection[Face]] = attrs.field(factory=dict, metadata={OMIT: True})
     #: the names of the groups shown, each in its color; empty: the whole model, in the colors
     #: that ``file_colors`` gives. A name that ``groups`` does not have shows nothing. A face of
     #: several has the last one's color

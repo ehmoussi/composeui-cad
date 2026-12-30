@@ -19,7 +19,7 @@ from qtpy.QtWidgets import (
 from composeui_cad.qtcadwidget import QtCadWidget
 
 if TYPE_CHECKING:
-    from composeui_cad.viewer import FacePick
+    from composeui_cad.viewer import Pick
 
 _MINIMUM_WIDTH = 200
 _IMAGE_SCALE = 2
@@ -76,7 +76,7 @@ class QGeometry(QWidget):
         ):
             getattr(self.canvas, name).connect(getattr(self, name))
 
-    def _forget_hover(self, pick: FacePick | None) -> None:
+    def _forget_hover(self, pick: Pick | None) -> None:
         # A call: the signals of this widget are blocked while code changes the view.
         if pick is None:
             self._hover_label.hide()

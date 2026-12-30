@@ -14,7 +14,7 @@
 .. autoclass:: composeui_cad.QtCadWidget
    :no-inherited-members:
 .. autoclass:: composeui_cad.FaceGroup
-.. autoclass:: composeui_cad.FacePick
+.. autoclass:: composeui_cad.Pick
 .. autoclass:: composeui_cad.Camera
 .. autodata:: composeui_cad.Vector
 ```

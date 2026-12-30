@@ -313,7 +313,9 @@ def test_view_shows_the_parts_and_colors_of_the_file(qtbot: QtBot) -> None:
     view.clicked.connect(picks.append)
     center = widget.rect().center()
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=center)
-    assert [(pick.face, pick.part) for pick in picks] == [(17, 2)]
+    assert [(pick.item, pick.part) for pick in picks] == [
+        (view.cad_model.faces[17], view.cad_model.parts[2])
+    ]
     view.hover_texts = {"part": "{name}"}
     rest_mouse(qtbot, widget, center)
     assert _hover_text(window) == "bolt"
@@ -359,7 +361,7 @@ def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) ->
 
     rest_mouse(qtbot, widget, place)
     x, y, z = (f"{value:.6g}" for value in pick.point)
-    lines = ("Part: the product name", f"Face: {pick.face}", f"Point: {x}, {y}, {z}")
+    lines = ("Part: the product name", f"Face: {pick.item.index}", f"Point: {x}, {y}, {z}")
     assert _hover_text(window) == "\n".join(lines)
     label = next(label for label in widget.findChildren(QLabel) if label.isVisible())
     assert widget.rect().contains(label.geometry())
@@ -372,7 +374,7 @@ def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) ->
     view.hover_texts = {"face": "Side {number}"}
     view.cad_model = read_step(SCREW_STEP_FILE)
     rest_mouse(qtbot, widget, place)
-    assert _hover_text(window) == f"Side {pick.face}"
+    assert _hover_text(window) == f"Side {pick.item.index}"
     view.hover_texts = {}
     assert _hover_text(window) is None
     assert len(picks) == 1
@@ -393,11 +395,11 @@ def test_view_shows_its_groups_and_names_them_in_a_click(qtbot: QtBot, tmp_path:
         qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
         return picks[-1]
 
-    face = picks[-1].face
-    view.groups = {"head": [face], "all": list(range(1000)), "none": []}
+    face = picks[-1].item
+    view.groups = {"head": [face], "all": view.cad_model.faces, "none": []}
     assert widget.grabFramebuffer() == plain
     pick = click()
-    assert (pick.face, pick.group, pick.groups) == (face, None, ("head", "all"))
+    assert (pick.item, pick.group, pick.groups) == (face, None, ("head", "all"))
 
     images = [plain]
     for names in (["head"], ["all", "head"], ["none", "all"], ["missing"]):

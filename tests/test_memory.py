@@ -55,17 +55,20 @@ def fail(operation, *arguments):
         raise AssertionError(f"{operation} did not fail")
 
 step_file, damaged_file, directory, calls = sys.argv[1:]
-model = cad.read_step(step_file)
+model, other = cad.read_step(step_file), cad.read_step(step_file)
 operations = {
     "read": lambda: cad.read_step(step_file),
     "read a damaged file": lambda: fail(cad.read_step, damaged_file),
-    "fuse": lambda: cad.fuse_parts(model, {"all": [0, 1, 2]}),
-    "fuse an unknown part": lambda: fail(cad.fuse_parts, model, {"all": [0, 99]}),
+    "fuse": lambda: cad.fuse_parts(model, {"all": model.parts[:3]}),
+    "fuse a part of another model": lambda: fail(cad.fuse_parts, model, {"all": other.parts}),
     "split": lambda: cad.split_parts(model),
     "check": lambda: cad.find_invalid_parts(model),
-    "area": lambda: cad.measure_area(model, [0, 1]),
-    "volume": lambda: cad.measure_volume(model, 0),
-    "distance": lambda: cad.measure_distance(model, 0, 1),
+    "area": lambda: cad.measure_area(model.faces[:2]),
+    "volume": lambda: cad.measure_volume(model.parts[0]),
+    "distance": lambda: cad.measure_distance(*model.parts[:2]),
+    "list": lambda: [(face, face.color, face.list_parts()) for face in model.faces],
+    "find": lambda: (model.faces[3] in model.parts[0].faces, None in model.faces),
+    "keep a face of a model": lambda: {cad.read_step(step_file).parts[1].faces[0]: None},
     "write STEP": lambda: cad.write_step(model, directory + "/model.step"),
     "write BREP": lambda: cad.write_brep(model, directory + "/model.brep"),
 }

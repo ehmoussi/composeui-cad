@@ -26,7 +26,7 @@ from typing_extensions import override
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
-from composeui_cad.viewer import FaceGroup, FacePick, ViewerInvalidError
+from composeui_cad.viewer import FaceGroup, Pick, ViewerInvalidError
 from tests.images import count_red, find_top_dot
 from tests.mouse import move_mouse, rest_mouse
 from tests.native_context import NATIVE_CONTEXT, get_native_context
@@ -52,7 +52,7 @@ LINUX_ONLY = pytest.mark.skipif(sys.platform != "linux", reason="Uses EGL or LD_
 
 def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
     """Click the widget until the click finds a face, and return the place."""
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     try:
         for x in range(40, widget.width(), 60):
@@ -437,12 +437,13 @@ def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> Non
     widget = QtCadWidget()
     qtbot.add_widget(widget)
     widget.resize(800, 600)
-    widget.set_model(read_step(SCREW_STEP_FILE))
+    model = read_step(SCREW_STEP_FILE)
+    widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
     widget.set_side((1, -1, 1), (0, 0, 1))
     _drag(widget, Qt.MouseButton.LeftButton, QPoint(300, 300), QPoint(340, 320))
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
     qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(400, 300))
@@ -457,7 +458,8 @@ def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> Non
                 assert picks == []
                 # The edge of a triangle can take the click a few pixels away.
                 assert _project(widget, pick.point) == pytest.approx((x, y), abs=4)
-                faces.add(pick.face)
+                faces.add(pick.item.index)
+                assert pick.part == model.parts[0]
     count = SCREW_STEP_FILE.read_text().count("ADVANCED_FACE(")
     assert len(faces) > 1
     assert faces <= set(range(count))
@@ -477,7 +479,7 @@ def test_click_finds_the_faces_of_the_model_on_the_screen(qtbot: QtBot) -> None:
     with qtbot.wait_exposed(widget):
         widget.show()
     empty = widget.grabFramebuffer()
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.set_model(read_step(SCREW_STEP_FILE))
     place = _click_model(qtbot, widget)
     widget.set_model(read_step(LINKRODS_STEP_FILE))
@@ -489,7 +491,7 @@ def test_click_finds_the_faces_of_the_model_on_the_screen(qtbot: QtBot) -> None:
     widget.set_model(read_step(SCREW_STEP_FILE))
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     assert len(picks) == 2  # noqa: PLR2004
-    assert picks[0].face == picks[1].face
+    assert picks[0].item.index == picks[1].item.index
 
     with patch.object(widget, "update", wraps=widget.update) as update:
         widget.clear_model()
@@ -535,8 +537,8 @@ def test_rest_of_the_mouse_gives_the_face_until_a_change(qtbot: QtBot, change: s
     with qtbot.wait_exposed(widget):
         widget.show()
     place = _click_model(qtbot, widget)
-    clicks: list[FacePick] = []
-    hovers: list[FacePick | None] = []
+    clicks: list[Pick] = []
+    hovers: list[Pick | None] = []
     widget.clicked.connect(clicks.append)
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     move_mouse(widget, QPoint(1, 1))
@@ -577,11 +579,11 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     with qtbot.wait_exposed(widget):
         widget.show()
     plain = widget.grabFramebuffer()
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     place = _click_model(qtbot, widget)
-    face = picks[-1].face
-    red = FaceGroup([face, 10_000, -1], "#ff0000", "#00ff00")
+    face = picks[-1].item
+    red = FaceGroup([face], "#ff0000", "#00ff00")
 
     widget.set_groups([red])
     opaque = _count_groups(widget)
@@ -609,7 +611,7 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     for x in range(20, 800, 40):
         for y in range(20, 600, 40):
             qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
-    assert {pick.face for pick in picks} == {face}
+    assert {pick.item for pick in picks} == {face}
 
     widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)
     assert _count_groups(widget) == {"red": 0, "green": 0, "other": 0}
@@ -624,7 +626,8 @@ def test_model_has_the_colors_of_its_file(qtbot: QtBot) -> None:
     widget.setPalette(_palette("#ffffff"))
     widget.set_edges(is_shown=False)
     widget.set_side((0, 0, 1), (0, 1, 0))
-    widget.set_model(read_step(ASSEMBLY_STEP_FILE))
+    assembly = read_step(ASSEMBLY_STEP_FILE)
+    widget.set_model(assembly)
     with qtbot.wait_exposed(widget):
         widget.show()
 
@@ -660,7 +663,7 @@ def test_model_has_the_colors_of_its_file(qtbot: QtBot) -> None:
     widget.set_file_colors(is_shown=False)
     assert color_at(*top).blue() > color_at(*top).red()
     widget.set_file_colors(is_shown=True)
-    widget.set_groups([FaceGroup([5], "#ff0000", "#ff0000")])
+    widget.set_groups([FaceGroup([assembly.faces[5]], "#ff0000", "#ff0000")])
     assert color_at(*top).green() == 0
     assert color_at(*bolt).red() == color_at(*bolt).blue()  # Gray, as without colors in the file
     widget.set_groups([])
@@ -702,7 +705,10 @@ def test_new_model_of_an_operation_is_displayed(qtbot: QtBot) -> None:
     widget.clear_model()
     assert widget.grabFramebuffer() != before
     # The parts have the same surfaces and colors from outside.
-    changed = (composeui_cad.split_parts(model), composeui_cad.fuse_parts(model, {"all": range(4)}))
+    changed = (
+        composeui_cad.split_parts(model),
+        composeui_cad.fuse_parts(model, {"all": model.parts}),
+    )
     for image in map(draw, changed):
         different = [
             (x, y)
@@ -721,13 +727,14 @@ def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
     widget.resize(400, 300)
     widget.setPalette(_palette("#ffffff"))
     widget.set_edges(is_shown=True, color="#ff0000")
-    widget.set_model(read_step(SCREW_STEP_FILE))
+    model = read_step(SCREW_STEP_FILE)
+    widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
     widget.set_groups([FaceGroup([], "#00ff00", "#00ff00")])
     grey = widget.grabFramebuffer()
     assert count_red(grey) == 0  # The other faces have no edges.
-    widget.set_groups([FaceGroup(range(1000), "#00ff00", "#00ff00")])
+    widget.set_groups([FaceGroup(model.faces, "#00ff00", "#00ff00")])
     assert count_red(widget.grabFramebuffer()) > 0  # Those of a group keep their color.
     widget.set_groups([FaceGroup([], "#00ff00", "#00ff00")], other_opacity=0.2)
     clear = widget.grabFramebuffer()
@@ -739,22 +746,46 @@ def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
             widget.set_groups([], other_opacity=opacity)
 
 
-def test_groups_stay_for_a_new_viewer_and_a_new_model(qtbot: QtBot) -> None:
+def test_click_on_a_shared_face_gives_its_first_part(qtbot: QtBot) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    split = composeui_cad.split_parts(read_step(ASSEMBLY_STEP_FILE))
+    frame, bolt = split.parts[:2]
+    (shared,) = set(frame.faces) & set(bolt.faces)
+    widget.set_side((0, 0, 1), (0, 1, 0))
+    widget.set_groups([FaceGroup([shared], "#ff0000", "#ff0000")], other_opacity=0)
+    widget.set_model(split)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    picks: list[Pick] = []
+    widget.clicked.connect(picks.append)
+    _click_model(qtbot, widget)
+    assert [(pick.item, pick.part) for pick in picks] == [(shared, frame)]
+
+
+def test_groups_color_only_the_faces_of_their_model(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
     widget.resize(400, 300)
     widget.set_edges(is_shown=False)
-    widget.set_groups([FaceGroup(range(1000), "#ff0000", "#ff0000")], other_opacity=0)
-    for step_file in (SCREW_STEP_FILE, LINKRODS_STEP_FILE):
-        widget.set_model(read_step(step_file))
+    screw, rods = read_step(SCREW_STEP_FILE), read_step(LINKRODS_STEP_FILE)
+    widget.set_groups([FaceGroup(screw.faces, "#ff0000", "#ff0000")])  # before its model
+    for _ in range(2):
+        widget.set_model(screw)
         with qtbot.wait_exposed(widget):
             widget.show()
         counts = _count_groups(widget)
         assert counts["red"] > 0
         assert counts["other"] == 0
-        widget.set_model(read_step(step_file))
+        # The numbers of these faces are also those of other faces of the next model.
+        widget.set_model(rods)
+        assert _count_groups(widget)["red"] == 0
+        widget.set_groups([FaceGroup(screw.faces, "#ff0000", "#ff0000")])
+        assert _count_groups(widget)["red"] == 0
+        widget.set_model(screw)
         assert _count_groups(widget) == counts
-        widget.close()
+        widget.close()  # A new viewer takes the same groups.
 
 
 def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None:
@@ -839,7 +870,7 @@ def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
     background = image.pixel(0, 0)
     scale = widget.devicePixelRatioF()
     picked = {True: 0, False: 0}
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     for x in range(20, 400, 20):
         for y in range(20, 600, 20):
@@ -1341,7 +1372,8 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
     widget = QtCadWidget()
     qtbot.addWidget(widget)
     widget.resize(800, 600)
-    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    model = read_step(ANTENNA_STEP_FILE)
+    widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
 
@@ -1358,7 +1390,7 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
 
     check_center(ANTENNA_GRAVITY_CENTER)
     # The faces of the antenna come after the six of the box, which is then outside the view.
-    widget.set_groups([FaceGroup(range(6, 12), "#ff0000", "#ff0000")], other_opacity=0)
+    widget.set_groups([FaceGroup(model.faces[6:12], "#ff0000", "#ff0000")], other_opacity=0)
     check_center((0, 0, 100))
     widget.set_side((0, -1, 0), (0, 0, 1))
     assert _get_reach(widget) == pytest.approx(0.9, abs=0.015)
@@ -1403,7 +1435,7 @@ def test_zoomed_model_turns_around_the_point_under_the_mouse(
         assert widget.camera != before
         assert _project(widget, point) == pytest.approx(place, abs=error)
 
-    picks: list[FacePick] = []
+    picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     place = _find_place(widget, on_model=True)
     qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
@@ -1857,13 +1889,17 @@ from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import QApplication, QWidget
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
+from composeui_cad.viewer import FaceGroup
 
 app = QApplication([])
 parent = QWidget() if sys.argv[3] == "parent" else None
 widget = QtCadWidget(parent)
 widget.resize(400, 300)
 model = read_step(sys.argv[2])
+model_ref = weakref.ref(model)
 widget.set_model(model)
+widget.set_groups([FaceGroup(model.faces, "#ff0000", "#ff0000")])
+del model
 if parent is not None:
     parent.resize(400, 300)
     parent.show()
@@ -1888,6 +1924,8 @@ else:
     assert widget._viewer is None
     assert not widget._pending_viewers
     assert widget._model is None
+gc.collect()
+assert model_ref() is None, "the destroyed widget kept its model"
 assert not native.is_valid, "destroyed widget left its native viewer valid"
 # Invalidation alone is insufficient: close without a context succeeds only after release.
 native.close()
@@ -2222,7 +2260,7 @@ def test_initialization_failure_reports_once_and_can_retry(
         def _owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: CadModel) -> None:
+        def display(self, _model: CadModel, _groups: object) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 
@@ -2276,7 +2314,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
         def _owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: CadModel) -> None:
+        def display(self, _model: CadModel, _groups: object) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 

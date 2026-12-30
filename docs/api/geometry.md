@@ -10,11 +10,12 @@ These names need no display.
 .. autofunction:: composeui_cad.write_brep
 ```
 
-## Models and parts
+## Models, parts, and faces
 
 ```{eval-rst}
 .. autoclass:: composeui_cad.CadModel
 .. autoclass:: composeui_cad.Part
+.. autoclass:: composeui_cad.Face
 ```
 
 ## Measure

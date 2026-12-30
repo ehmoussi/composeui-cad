@@ -17,16 +17,16 @@ from composeui_cad._up_axis import turn_up
 from composeui_cad.app.view import GeometryPick, write_hover_text
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
-    from composeui_cad import CadModel
+    from composeui_cad import CadModel, Face
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
     from composeui_cad.qtcadwidget import QtCadWidget
-    from composeui_cad.viewer import FacePick
+    from composeui_cad.viewer import Pick
 
 # The opacity of the faces in no shown group, as in ComposeUI's meshes
 _OTHER_OPACITIES = {OtherCells.HIDDEN: 0.0, OtherCells.TRANSPARENT: 0.2, OtherCells.SHOWN: 1.0}
@@ -155,7 +155,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._view.camera_changed.emit()
 
     def _refresh_groups(
-        self, view: GeometryView, widget: QGeometry, value: dict[str, list[int]]
+        self, view: GeometryView, widget: QGeometry, value: dict[str, Collection[Face]]
     ) -> None:
         self._show_groups(widget, value, view.shown_groups, view.other_faces)
 
@@ -175,7 +175,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
 
     @staticmethod
     def _show_groups(
-        widget: QGeometry, groups: dict[str, list[int]], names: list[str], others: OtherCells
+        widget: QGeometry, groups: dict[str, Collection[Face]], names: list[str], others: OtherCells
     ) -> None:
         from composeui_cad.viewer import FaceGroup  # noqa: PLC0415  # Loads OpenGL.
 
@@ -272,29 +272,26 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
             self._report_failure(message)
         self._reported_error = _get_error(widget.canvas)
 
-    def _click(self, pick: FacePick) -> None:
+    def _click(self, pick: Pick) -> None:
         view = self._view
-        groups = tuple(name for name, faces in view.groups.items() if pick.face in faces)
+        groups = tuple(name for name, faces in view.groups.items() if pick.item in faces)
         group = next((name for name in reversed(view.shown_groups) if name in groups), None)
-        part = None if view.cad_model is None else view.cad_model.part_of_face(pick.face)
-        view.clicked.emit(GeometryPick(pick.face, pick.point, group, groups, part))
+        view.clicked.emit(GeometryPick(pick.item, pick.point, group, groups, pick.part))
 
-    def _hover(self, pick: FacePick | None) -> None:
+    def _hover(self, pick: Pick | None) -> None:
         if pick is not None:  # else the widget hides the text
             assert self._rendered_object is not None
             self._refresh_hover_texts(self._view, self._rendered_object, self._view.hover_texts)
 
     @staticmethod
     def _refresh_hover_texts(
-        view: GeometryView, widget: QGeometry, value: Mapping[str, str]
+        _view: GeometryView, widget: QGeometry, value: Mapping[str, str]
     ) -> None:
-        pick, cad_model = widget.canvas.hovered_pick, view.cad_model
-        if pick is None:
-            return
-        part = None if cad_model is None else cad_model.part_of_face(pick.face)
-        name = None if cad_model is None or part is None else cad_model.parts[part].name
-        geometry_pick = GeometryPick(pick.face, pick.point, part=part)
-        widget.show_hover_text(write_hover_text(value, geometry_pick, name))
+        pick = widget.canvas.hovered_pick
+        if pick is not None:
+            name = None if pick.part is None else pick.part.name
+            text = write_hover_text(value, pick.item.index, pick.point, name)
+            widget.show_hover_text(text)
 
     def _report_failure(self, message: str) -> None:
         _LOGGER.warning("The view cannot show the CAD model: %s", message)

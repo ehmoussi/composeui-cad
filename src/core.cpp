@@ -7,6 +7,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "model.h"
+#include "model_items.h"
 #include "part_measures.h"
 #include "part_operations.h"
 #include "part_reader.h"
@@ -14,6 +15,7 @@
 #include "segfault_guard.h"
 #include "triangles.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <iomanip>
 #include <ios>
@@ -63,11 +65,13 @@
 
 namespace nb = nanobind;
 using composeui_cad::CadModel;
+using composeui_cad::FaceItem;
 using composeui_cad::FileColor;
+using composeui_cad::ItemSequence;
 using composeui_cad::MissingShapes;
-using composeui_cad::Part;
 using composeui_cad::PartDistance;
 using composeui_cad::PartGroup;
+using composeui_cad::PartItem;
 using composeui_cad::PartOperation;
 using composeui_cad::PartReader;
 using composeui_cad::PartWriter;
@@ -378,15 +382,86 @@ template <typename T> nb::tuple to_tuple(const std::vector<T> &values)
   return nb::tuple(items);
 }
 
-std::string to_text(const FileColor &color)
+std::optional<std::string> to_text(const std::optional<FileColor> &color)
 {
+  if (!color)
+  {
+    return std::nullopt;
+  }
   std::ostringstream text;
   text << '#' << std::hex << std::setfill('0');
-  for (const std::uint8_t share : color)
+  for (const std::uint8_t share : *color)
   {
     text << std::setw(2) << static_cast<int>(share);
   }
   return text.str();
+}
+
+// What a part and a face have in common. Two objects are equal if they are the same part or the
+// same face of the same model. Python cannot change them, so a copy can be the same object.
+template <typename Item>
+nb::class_<Item> bind_item(nb::module_ &m, const char *name, const char *doc)
+{
+  return nb::class_<Item>(m, name, doc)
+      .def("__copy__", [](const nb::object &self) { return self; })
+      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
+      .def(
+          "__eq__", [](const Item &item, const Item &other) { return item.is_same(other); },
+          nb::is_operator())
+      .def("__hash__", [](const Item &item) { return item.hash(); })
+      .def_prop_ro("model", [](const Item &item) { return item.owner(); }, R"pbdoc(
+      The model that has it. The model stays in memory as long as this object.
+  )pbdoc");
+}
+
+// The methods of `collections.abc.Sequence`. Python iterates with `__getitem__` and its error.
+template <typename Item> void bind_sequence(nb::module_ &m, const char *name)
+{
+  using Items = ItemSequence<Item>;
+  nb::class_<Items>(m, name)
+      .def("__copy__", [](const nb::object &self) { return self; })
+      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
+      .def("__repr__", [](const nb::object &self) { return nb::repr(nb::tuple(self)); })
+      .def(
+          "__eq__", [](const Items &items, const Items &other) { return items.is_same(other); },
+          nb::is_operator())
+      .def("__hash__", &Items::hash)
+      .def("__len__", &Items::size)
+      .def("__getitem__",
+           [](const Items &items, std::ptrdiff_t place) {
+             const auto size = static_cast<std::ptrdiff_t>(items.size());
+             if (place < -size || place >= size)
+             {
+               throw nb::index_error("The model has no such part or face here");
+             }
+             return items.get(static_cast<std::size_t>(place < 0 ? place + size : place));
+           })
+      .def("__getitem__",
+           [](const Items &items, const nb::slice &slice) {
+             const auto [start, stop, step, length] = slice.compute(items.size());
+             nb::list result;
+             for (std::size_t count = 0; count < length; ++count)
+             {
+               const auto place = start + static_cast<std::ptrdiff_t>(count) * step;
+               result.append(items.get(static_cast<std::size_t>(place)));
+             }
+             return nb::tuple(result);
+           })
+      .def(
+          "__contains__",
+          [](const Items &items, const nb::handle &other) {
+            return nb::isinstance<Item>(other) && items.find(nb::cast<const Item &>(other));
+          },
+          nb::arg().none())
+      .def("count", [](const Items &items, const Item &item) { return items.find(item) ? 1 : 0; })
+      .def("index", [](const Items &items, const Item &item) {
+        const std::optional<std::size_t> place = items.find(item);
+        if (!place)
+        {
+          throw nb::value_error("The part or the face is not here");
+        }
+        return *place;
+      });
 }
 
 } // namespace
@@ -403,9 +478,12 @@ NB_MODULE(_core, m)
     printer->SetTraceLevel(Message_Warning);
   }
 
-  nb::class_<Part>(m, "Part")
-      .def("__copy__", [](const nb::object &self) { return self; })
-      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
+  bind_sequence<PartItem>(m, "PartSequence");
+  bind_sequence<FaceItem>(m, "FaceSequence");
+
+  bind_item<PartItem>(m, "Part", R"pbdoc(
+      A part of a model. Two objects are equal if they are the same part of the same model.
+  )pbdoc")
       .def("__repr__",
            [](const nb::object &self) {
              return nb::str("Part(name={!r}, path={!r}, color={!r}, {} faces)")
@@ -413,72 +491,96 @@ NB_MODULE(_core, m)
                          nb::len(nb::object(self.attr("faces"))));
            })
       .def_prop_ro(
-          "name", [](const Part &part) { return part.name; }, R"pbdoc(
+          "index", [](const PartItem &item) { return item.index(); }, R"pbdoc(
+      Its place in ``CadModel.parts``, from 0. The same file gives the same numbers with one version
+      of ``composeui-cad``. An operation gives other numbers to the parts of the new model.
+  )pbdoc")
+      .def_prop_ro(
+          "name", [](const PartItem &item) { return item.part().name; }, R"pbdoc(
       The name of the part in the file. Several parts can have the same name. A part without a name
       takes the one of the assembly above it. ``None`` if none of them has a name. A part that
       ``fuse_parts`` made has the name of its group.
   )pbdoc")
       .def_prop_ro(
-          "path", [](const Part &part) { return to_tuple(part.path); }, R"pbdoc(
+          "path", [](const PartItem &item) { return to_tuple(item.part().path); }, R"pbdoc(
       The names of the assemblies that contain the part, from the whole model. It omits those without
       a name, and the one whose name the part takes. It is empty for a part that ``fuse_parts``
       made.
   )pbdoc")
       .def_prop_ro(
-          "faces", [](const Part &part) { return to_tuple(part.faces); }, R"pbdoc(
-      The numbers of its faces, from 0, as in ``FaceGroup`` and ``FacePick``.
+          "faces",
+          [](const PartItem &item) {
+            return ItemSequence<FaceItem>(item.owner(), item.model(), item.part().faces);
+          },
+          R"pbdoc(
+      Its faces, in the order of ``CadModel.faces``.
   )pbdoc")
       .def_prop_ro(
-          "sources", [](const Part &part) { return to_tuple(part.sources); }, R"pbdoc(
+          "sources", [](const PartItem &item) { return to_tuple(item.part().sources); }, R"pbdoc(
       The numbers of the parts of the previous model that ``fuse_parts`` or ``split_parts`` made
-      this one from. It is empty for a part that ``read_step`` gave.
+      this one from: their ``index``. It is empty for a part that ``read_step`` gave.
   )pbdoc")
       .def_prop_ro(
-          "color",
-          [](const Part &part) {
-            return part.color ? std::optional(to_text(*part.color)) : std::nullopt;
-          },
-          R"pbdoc(
-      The color of most of its faces in the file, as ``#rrggbb``, or ``None``.
-  )pbdoc")
-      .def_prop_ro(
-          "face_colors",
-          [](const Part &part) {
-            std::map<int, std::optional<std::string>> colors;
-            for (const auto &[face, color] : part.face_colors)
-            {
-              colors[face] = color ? std::optional(to_text(*color)) : std::nullopt;
-            }
-            return colors;
-          },
-          R"pbdoc(
-      The color of each face that has another color than the part, by the number of the face, or
-      ``None`` for a face without a color in a part that has one.
+          "color", [](const PartItem &item) { return to_text(item.part().color); }, R"pbdoc(
+      The color of most of its faces in the file, as ``#rrggbb``, or ``None``. ``Face.color`` gives
+      the one of each face.
   )pbdoc");
 
-  nb::class_<CadModel>(m, "CadModel")
+  bind_item<FaceItem>(m, "Face", R"pbdoc(
+      A face of a model. Two objects are equal if they are the same face of the same model.
+  )pbdoc")
+      .def("__repr__",
+           [](const FaceItem &item) { return nb::str("Face(index={})").format(item.index()); })
+      .def_prop_ro(
+          "index", [](const FaceItem &item) { return item.index(); }, R"pbdoc(
+      Its place in ``CadModel.faces``, from 0. The same file gives the same numbers with one version
+      of ``composeui-cad``. An operation gives other numbers to the faces of the new model.
+  )pbdoc")
+      .def_prop_ro(
+          "color", [](const FaceItem &item) { return to_text(item.color()); }, R"pbdoc(
+      The color of the face in the file, as ``#rrggbb``, or ``None``. A face that several parts
+      share has the color that it has in the first one.
+  )pbdoc")
+      .def(
+          "list_parts",
+          [](const FaceItem &item) {
+            nb::list parts;
+            for (const int number : item.model().parts_of_face(item.index()))
+            {
+              parts.append(PartItem(item.owner(), item.model(), number));
+            }
+            return nb::tuple(parts);
+          },
+          R"pbdoc(
+      List the parts that have the face. It is one part, or several that share the face after
+      ``split_parts``.
+  )pbdoc");
+
+  nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable())
       // Python cannot change a model, so a copy can be the same object. ComposeUI copies the
       // default values of a view.
       .def("__copy__", [](const nb::object &self) { return self; })
       .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
       .def_prop_ro(
           "parts",
-          [](const nb::handle &self) {
-            nb::list parts;
-            for (const Part &part : nb::cast<const CadModel &>(self).parts())
-            {
-              parts.append(nb::cast(part, nb::rv_policy::reference_internal, self));
-            }
-            return nb::tuple(parts);
+          [](const nb::object &self) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            return ItemSequence<PartItem>(self, model, model.parts().size());
           },
           R"pbdoc(
       The parts of the model, in the order of the file. After ``fuse_parts`` or ``split_parts``, a
       new part is at the place of the first part that it comes from. Each face belongs to one part,
       or to those that share it.
   )pbdoc")
-      .def("part_of_face", &CadModel::part_of_face, nb::arg("face"), R"pbdoc(
-      Give the number of the part that has a face: its index in ``parts``. Give the first one if
-      several parts share the face, and ``None`` if the model does not have it.
+      .def_prop_ro(
+          "faces",
+          [](const nb::object &self) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            return ItemSequence<FaceItem>(self, model,
+                                          static_cast<std::size_t>(model.faces().Extent()));
+          },
+          R"pbdoc(
+      The faces of the model. A face that several parts share comes once.
   )pbdoc")
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or

@@ -5,11 +5,16 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 import composeui_cad as cad
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 RED, GREEN, BLUE, YELLOW = "#ff0000", "#00ff00", "#0000ff", "#ffff00"
@@ -35,23 +40,32 @@ def assembly() -> cad.CadModel:
 
 def _describe(model: cad.CadModel) -> list[tuple[object, ...]]:
     return [
-        (part.name, part.path, part.faces, part.color, part.face_colors) for part in model.parts
+        (part.name, part.path, part.color, [(face.index, face.color) for face in part.faces])
+        for part in model.parts
     ]
 
 
+def _count_colors(part: cad.Part) -> dict[str | None, int]:
+    return dict(Counter(face.color for face in part.faces))
+
+
+def _number(parts: Iterable[cad.Part]) -> list[int]:
+    return [part.index for part in parts]
+
+
 def test_fuse_makes_one_part_of_those_that_touch(blocks: cad.CadModel) -> None:
-    fused = cad.fuse_parts(blocks, {"beam": range(3)})
+    fused = cad.fuse_parts(blocks, {"beam": blocks.parts})
     beam, corner = fused.parts
     assert (beam.name, beam.path, beam.sources) == ("beam", (), (0, 1))
     # The overlap cuts each of the four long sides in three. The two ends stay whole.
     assert len(beam.faces) == 4 * 3 + 2
     # The arm gives its color to its end, and to its side of each long face.
     assert beam.color == RED
-    assert list(beam.face_colors.values()) == [BLUE] * 5
+    assert _count_colors(beam) == {RED: 9, BLUE: 5}
     # A common edge is not enough.
     assert (corner.name, corner.path, corner.color) == ("corner", ("machine",), GREEN)
     assert corner.sources == (2,)
-    assert sorted(beam.faces + corner.faces) == list(range(20))
+    assert sorted(face.index for part in fused.parts for face in part.faces) == list(range(20))
 
 
 def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Path) -> None:
@@ -61,7 +75,7 @@ def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Pa
 
     # The file has the tolerances and the triangles, which OCCT can change.
     before = read_shapes()
-    cad.fuse_parts(assembly, {"all": range(4)})
+    cad.fuse_parts(assembly, {"all": assembly.parts})
     cad.split_parts(assembly)
     cad.write_step(assembly, tmp_path / "written.step")
     assert read_shapes() == before
@@ -69,7 +83,7 @@ def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Pa
 
 def test_fuse_connects_parts_through_others(assembly: cad.CadModel) -> None:
     # The two bolts touch the frame, not each other. The part 3 touches nothing.
-    fused = cad.fuse_parts(assembly, {"all": [2, 3, 1, 0]})
+    fused = cad.fuse_parts(assembly, {"all": [assembly.parts[number] for number in (2, 3, 1, 0)]})
     assert [(part.name, part.sources) for part in fused.parts] == [
         ("all", (0, 1, 2)),
         ("pièce", (3,)),
@@ -77,20 +91,21 @@ def test_fuse_connects_parts_through_others(assembly: cad.CadModel) -> None:
 
 
 def test_fuse_keeps_parts_of_different_groups_apart(assembly: cad.CadModel) -> None:
-    fused = cad.fuse_parts(assembly, {"bolts": [1, 2], "alone": [3], "left": [0]})
+    frame, *bolts, other = assembly.parts
+    fused = cad.fuse_parts(assembly, {"bolts": bolts, "alone": [other], "left": [frame]})
     names = [part.name for part in fused.parts]
     assert names == ["frame", "bolt", "bolt", "pièce"]
     assert [part.sources for part in fused.parts] == [(0,), (1,), (2,), (3,)]
 
 
 def test_each_set_of_parts_that_touch_gives_a_part(pairs: cad.CadModel) -> None:
-    # A number can come twice in a group.
-    fused = cad.fuse_parts(pairs, {"all": [3, 1, 0, 2, 1]})
+    # A part can come twice in a group.
+    fused = cad.fuse_parts(pairs, {"all": [pairs.parts[number] for number in (3, 1, 0, 2, 1)]})
     assert [(part.name, part.sources) for part in fused.parts] == [("all", (0, 1)), ("all", (2, 3))]
     for part in fused.parts:
         assert part.color == RED
-        assert list(part.face_colors.values()) == [BLUE] * 4 + [YELLOW]
-    fused = cad.fuse_parts(pairs, {"right": [2, 3], "left": [0, 1]})
+        assert _count_colors(part) == {RED: len(part.faces) - 5, BLUE: 4, YELLOW: 1}
+    fused = cad.fuse_parts(pairs, {"right": pairs.parts[2:], "left": pairs.parts[:2]})
     assert [part.name for part in fused.parts] == ["left", "right"]
 
 
@@ -100,12 +115,15 @@ def test_split_shares_the_faces_between_parts(assembly: cad.CadModel) -> None:
     # Each bolt cuts its bottom out of the top of the frame. Both have this face.
     assert len(frame.faces) == 6 + 2
     # The top is yellow.
-    assert list(frame.face_colors.values()) == [YELLOW] * 3
-    for number, bolt in ((1, left), (2, right)):
+    assert _count_colors(frame) == {frame.color: 5, YELLOW: 3}
+    for bolt in (left, right):
         (shared,) = set(frame.faces) & set(bolt.faces)
-        assert split.part_of_face(shared) == 0
-        assert {split.part_of_face(face) for face in bolt.faces} == {0, number}
-    assert {face for part in split.parts for face in part.faces} == set(range(24))
+        assert shared.list_parts() == (frame, bolt)
+        # The viewer shows it once, in the color of the first part.
+        assert shared.color == YELLOW
+        assert {face.list_parts() for face in bolt.faces} == {(frame, bolt), (bolt,)}
+    assert {face for part in split.parts for face in part.faces} == set(split.faces)
+    assert len(split.faces) == 24  # noqa: PLR2004
 
 
 def test_split_makes_a_part_of_an_overlap(blocks: cad.CadModel) -> None:
@@ -127,15 +145,14 @@ def test_surface_stays_beside_solids_that_change(tmp_path: Path) -> None:
     # Without one of its faces, a bolt is a surface. Both bolts are the same shape.
     path.write_text(content.replace(shell, "(#419,#539,#639,#686,#733)"), encoding="utf-8")
     model = cad.read_step(path)
-    count = len(model.parts)
-    for changed in (cad.fuse_parts(model, {"all": range(count)}), cad.split_parts(model)):
+    for changed in (cad.fuse_parts(model, {"all": model.parts}), cad.split_parts(model)):
         assert _describe(changed) == _describe(model)
 
 
 @pytest.mark.parametrize("name", ["flat_face.step", "triangles.step"])
 def test_unusual_face_does_not_stop_an_operation(name: str) -> None:
     model = cad.read_step(STEP_FILES / name)
-    for changed in (cad.fuse_parts(model, {"all": [0, 1]}), cad.split_parts(model)):
+    for changed in (cad.fuse_parts(model, {"all": model.parts}), cad.split_parts(model)):
         assert _describe(changed) == _describe(model)
 
 
@@ -149,21 +166,18 @@ def test_edge_of_no_part_is_only_in_the_brep_file(tmp_path: Path) -> None:
     assert counts == [13, 12]
 
 
-@pytest.mark.parametrize(
-    ("groups", "message"),
-    [
-        ({"a": [3]}, "'a' has the part 3, but the model has 3 parts"),
-        ({"a": [-1]}, "'a' has the part -1"),
-        ({"a": [0, 1], "b": [1]}, "part 1 is in the groups 'a' and 'b'"),
-    ],
-)
-def test_wrong_groups_are_refused(
-    blocks: cad.CadModel, tmp_path: Path, groups: dict[str, list[int]], message: str
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        cad.fuse_parts(blocks, groups)
-    with pytest.raises(ValueError, match=message):
-        cad.write_step(blocks, tmp_path / "blocks.step", groups)
+def test_wrong_groups_are_refused(blocks: cad.CadModel, tmp_path: Path) -> None:
+    base, arm, _corner = blocks.parts
+    # The same number exists in both models.
+    stranger = cad.read_step(STEP_FILES / "blocks.step").parts[0]
+    for groups, message in (
+        ({"a": [base, stranger]}, "'a' has a part of another model"),
+        ({"a": [base, arm], "b": [arm]}, "part 1 is in the groups 'a' and 'b'"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            cad.fuse_parts(blocks, groups)
+        with pytest.raises(ValueError, match=message):
+            cad.write_step(blocks, tmp_path / "blocks.step", groups)
     assert not list(tmp_path.iterdir())
 
 
@@ -175,8 +189,9 @@ def test_face_outside_its_surface_is_invalid(tmp_path: Path) -> None:
     # Give the plane of another face to a face of the bolt.
     path.write_text(content.replace(face, face.replace("#434", "#446")), encoding="utf-8")
     # The two bolts are the same shape.
-    assert cad.find_invalid_parts(cad.read_step(path)) == [1, 2]
-    assert cad.find_invalid_parts(cad.read_step(STEP_FILES / "assembly.step")) == []
+    model = cad.read_step(path)
+    assert cad.find_invalid_parts(model) == tuple(model.parts[1:3])
+    assert cad.find_invalid_parts(cad.read_step(STEP_FILES / "assembly.step")) == ()
 
 
 @pytest.mark.parametrize(
@@ -199,11 +214,11 @@ def test_part_that_is_not_precise_is_invalid(
     moved = corner.replace("(0.,0.,0.)", f"({distance},0.,0.)")
     path.write_text(content.replace(corner, moved), encoding="utf-8")
     model = cad.read_step(path)
-    assert cad.find_invalid_parts(model) == invalid
+    assert _number(cad.find_invalid_parts(model)) == invalid
     # The fusion accepts a tolerance that comes from the file.
-    fused = cad.fuse_parts(model, {"all": range(3)})
+    fused = cad.fuse_parts(model, {"all": model.parts})
     assert [part.sources for part in fused.parts] == [(0, 1), (2,)]
-    assert cad.find_invalid_parts(fused) == invalid_after
+    assert _number(cad.find_invalid_parts(fused)) == invalid_after
 
 
 @pytest.mark.parametrize("name", ["assembly.step", "antenna.step", "nist_ctc_04_asme1_rd.stp"])
@@ -221,7 +236,7 @@ def test_step_file_keeps_the_parts(tmp_path: Path, name: str) -> None:
 
 def test_step_file_has_the_groups_as_assemblies(assembly: cad.CadModel, tmp_path: Path) -> None:
     path = tmp_path / "pièces.step"
-    cad.write_step(assembly, str(path), {"vis é": [1, 2]})
+    cad.write_step(assembly, str(path), {"vis é": assembly.parts[1:3]})
     parts = cad.read_step(path).parts
     assert [(part.name, part.path) for part in parts] == [
         ("frame", ("machine",)),
@@ -233,7 +248,7 @@ def test_step_file_has_the_groups_as_assemblies(assembly: cad.CadModel, tmp_path
 
 def test_step_file_keeps_each_part_of_an_operation(blocks: cad.CadModel, tmp_path: Path) -> None:
     path = tmp_path / "blocks.step"
-    fused = cad.fuse_parts(blocks, {"beam": [0, 1]})
+    fused = cad.fuse_parts(blocks, {"beam": blocks.parts[:2]})
     cad.write_step(fused, path)
     assert _describe(cad.read_step(path)) == _describe(fused)
     split = cad.split_parts(blocks)
@@ -260,17 +275,19 @@ def test_step_file_keeps_parts_without_a_name(tmp_path: Path) -> None:
     assert _describe(cad.read_step(path)) == _describe(model)
 
 
-def _list_face_colors(part: cad.Part) -> list[str]:
-    return sorted(str(part.face_colors.get(face, part.color)) for face in part.faces)
-
-
 def test_step_file_keeps_the_colors_of_a_shared_face(pairs: cad.CadModel, tmp_path: Path) -> None:
     split = cad.split_parts(pairs)
-    assert len(set(split.parts[1].faces) & set(split.parts[2].faces)) == 1
+    overlap, arm = split.parts[1:3]
+    (shared,) = set(overlap.faces) & set(arm.faces)
+    assert shared.color == RED  # as the first part
     path = tmp_path / "split.step"
     cad.write_step(split, path)
-    written = cad.read_step(path)
-    assert list(map(_list_face_colors, written.parts)) == list(map(_list_face_colors, split.parts))
+    # In the file, each part has its own copy of the face, in its own color.
+    written = cad.read_step(path).parts
+    assert _count_colors(written[0]) == _count_colors(written[1]) == {RED: 6}
+    assert _count_colors(written[2]) == {BLUE: 5, YELLOW: 1}
+    # The second pair repeats the first one.
+    assert list(map(_count_colors, written[3:])) == list(map(_count_colors, written[:3]))
 
 
 def test_step_file_has_each_use_of_a_part(pairs: cad.CadModel, tmp_path: Path) -> None:
@@ -280,7 +297,7 @@ def test_step_file_has_each_use_of_a_part(pairs: cad.CadModel, tmp_path: Path) -
     model = cad.read_step(source)
     assert {part.path for part in model.parts} == {()}
     # The part 0 is in no assembly, and the part 2 is another use of it.
-    cad.write_step(model, path, {"group": [2]})
+    cad.write_step(model, path, {"group": [model.parts[2]]})
     assert sorted((part.name, part.path) for part in cad.read_step(path).parts) == [
         ("arm", ()),
         ("arm", ()),
@@ -289,7 +306,7 @@ def test_step_file_has_each_use_of_a_part(pairs: cad.CadModel, tmp_path: Path) -
     ]
     # A part that the assembly repeats is once in the file, also after an operation.
     products = len({part.name for part in pairs.parts})
-    for kept in (pairs, cad.fuse_parts(pairs, {"arms": [1, 3]})):
+    for kept in (pairs, cad.fuse_parts(pairs, {"arms": pairs.parts[1::2]})):
         cad.write_step(kept, path)
         assert path.read_text(encoding="utf-8").count("MANIFOLD_SOLID_BREP(") == products
 
@@ -359,7 +376,7 @@ import sys
 import composeui_cad as cad
 
 model = cad.read_step(sys.argv[1])
-cad.write_step(cad.fuse_parts(model, {"beam": [0, 1]}), sys.argv[2])
+cad.write_step(cad.fuse_parts(model, {"beam": model.parts[:2]}), sys.argv[2])
 cad.write_brep(model, sys.argv[2])
 """
     result = _run_child(script, STEP_FILES / "blocks.step", tmp_path / "written")
@@ -436,13 +453,13 @@ barrier = Barrier(4)
 def run(number):
     barrier.wait()
     path = f"{sys.argv[2]}-{number}"
-    cad.write_step(cad.fuse_parts(model, {"beam": [0, 1]}), path)
+    cad.write_step(cad.fuse_parts(model, {"beam": model.parts[:2]}), path)
     parts = len(cad.split_parts(cad.read_step(path)).parts)
     return parts, cad.find_invalid_parts(model)
 
 with ThreadPoolExecutor(4) as executor:
     for _ in range(5):
-        assert list(executor.map(run, range(4))) == [(2, [])] * 4
+        assert list(executor.map(run, range(4))) == [(2, ())] * 4
 """
     result = _run_child(script, STEP_FILES / "blocks.step", tmp_path / "written")
     assert result.returncode == 0, result.stderr

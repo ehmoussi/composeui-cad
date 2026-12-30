@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from composeui_cad import _core
+from composeui_cad._core import Face
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from composeui_cad._core import CadModel
+    from composeui_cad._core import Part
 
 
 class PartDistance(NamedTuple):
@@ -27,31 +28,26 @@ def _to_point(coordinates: list[float]) -> tuple[float, float, float]:
     return x, y, z
 
 
-def _check_part(model: CadModel, part: int) -> None:
-    count = len(model.parts)
-    if not 0 <= part < count:
-        msg = f"The model has no part {part}: it has {count} parts"
-        raise ValueError(msg)
+def measure_area(faces: Face | Iterable[Face]) -> float:
+    """Return the area of a face, or of several faces together, in square millimeters.
 
+    ``faces`` is for example ``Part.faces``. A face that comes twice counts once. For several faces,
+    one call is faster than one for each.
 
-def measure_area(model: CadModel, faces: Iterable[int]) -> float:
-    """Return the area of these faces together, in square millimeters.
-
-    ``faces`` gives the numbers of the faces, for example ``Part.faces``. A face that comes twice
-    counts once. For several faces, one call is faster than one for each.
-
-    Raise ``ValueError`` if the model does not have a face, and ``RuntimeError`` if OCCT cannot
-    measure one. See ``measure_volume`` for the precision and the threads.
+    Raise ``ValueError`` if the faces are not all in the same model, and ``RuntimeError`` if OCCT
+    cannot measure one. See ``measure_volume`` for the precision and the threads.
     """
-    numbers = sorted(set(faces))
-    for face in numbers:
-        if model.part_of_face(face) is None:
-            msg = f"The model has no face {face}"
-            raise ValueError(msg)
-    return _core.measure_area(model, numbers)
+    different = {faces} if isinstance(faces, Face) else set(faces)
+    if not different:
+        return 0.0
+    model = next(iter(different)).model
+    if any(face.model is not model for face in different):
+        msg = "The faces are in different models"
+        raise ValueError(msg)
+    return _core.measure_area(model, sorted(face.index for face in different))
 
 
-def measure_volume(model: CadModel, part: int) -> float | None:
+def measure_volume(part: Part) -> float | None:
     """Return the volume of a part, in cubic millimeters.
 
     Return ``None`` if the part is not a closed solid, such as a surface.
@@ -60,17 +56,16 @@ def measure_volume(model: CadModel, part: int) -> float | None:
     free-form surfaces, and it is wrong for a part whose shape is wrong: see
     ``find_invalid_parts``.
 
-    Raise ``ValueError`` if the model does not have the part, and ``RuntimeError`` if OCCT cannot
-    measure it. For example, a file can give a face as triangles, without its surface.
+    Raise ``RuntimeError`` if OCCT cannot measure it. For example, a file can give a face as
+    triangles, without its surface.
 
     The function releases the GIL, so a thread can call it. It waits for the other reads and
     operations, which can take several seconds.
     """
-    _check_part(model, part)
-    return _core.measure_volume(model, part)
+    return _core.measure_volume(part.model, part.index)
 
 
-def measure_distance(model: CadModel, first: int, second: int) -> PartDistance:
+def measure_distance(first: Part, second: Part) -> PartDistance:
     """Return the smallest distance between two parts, and a point of each one there.
 
     The distance is 0 if the parts touch, overlap, or if one is inside the other. A bolt in its hole
@@ -78,10 +73,11 @@ def measure_distance(model: CadModel, first: int, second: int) -> PartDistance:
     the function gives one of them. If a part is several separate surfaces, only the nearest one
     tells whether it is inside the other part.
 
-    It can take about a second for complex parts. See ``measure_volume`` for the errors and the
-    threads.
+    Raise ``ValueError`` if the parts are in different models. See ``measure_volume`` for the other
+    errors and the threads. The function can take about a second for complex parts.
     """
-    _check_part(model, first)
-    _check_part(model, second)
-    value, (start, end) = _core.measure_distance(model, first, second)
+    if first.model is not second.model:
+        msg = "The parts are in different models"
+        raise ValueError(msg)
+    value, (start, end) = _core.measure_distance(first.model, first.index, second.index)
     return PartDistance(value, (_to_point(start), _to_point(end)))
