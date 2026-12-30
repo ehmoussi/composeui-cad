@@ -111,7 +111,7 @@ def find_parts(parts: Sequence[cad.Part], node: cui.TreePath) -> list[cad.Part]:
 class FilesView(cui.SidebarView):
     """The files, on the left of the window."""
 
-    title = "Files"
+    title: str = "Files"
 
     files: cui.TreeView = cui.child(
         cui.TreeView, nodes=[cui.TreeNode(path.stem) for path in STEP_FILES], has_search=True
