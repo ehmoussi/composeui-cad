@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import composeui_cad as cad
+from tests.approx import approx
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 
@@ -26,27 +27,25 @@ def assembly() -> cad.CadModel:
 
 def test_area_is_the_one_of_the_faces(blocks: cad.CadModel) -> None:
     faces = blocks.parts[1].faces
-    assert cad.measure_area(faces) == pytest.approx(600)
-    assert cad.measure_area([faces[0], faces[3], faces[0]]) == pytest.approx(200)
-    assert cad.measure_area(faces[0]) == pytest.approx(100)
+    assert cad.measure_area(faces) == approx(600)
+    assert cad.measure_area([faces[0], faces[3], faces[0]]) == approx(200)
+    assert cad.measure_area(faces[0]) == approx(100)
     assert cad.measure_area([]) == 0
 
 
 def test_volume_follows_an_operation(blocks: cad.CadModel) -> None:
     fused = cad.fuse_parts(blocks, {"beam": blocks.parts[:2]})
     # The cubes overlap on 5 mm.
-    assert [cad.measure_volume(part) for part in fused.parts] == pytest.approx([1500, 1000])
+    assert [cad.measure_volume(part) for part in fused.parts] == approx([1500, 1000])
     split = cad.split_parts(blocks)
-    assert [cad.measure_volume(part) for part in split.parts] == pytest.approx(
-        [500, 500, 500, 1000]
-    )
+    assert [cad.measure_volume(part) for part in split.parts] == approx([500, 500, 500, 1000])
 
 
 def test_curved_surface_is_exact_and_not_its_triangles() -> None:
     model = cad.read_step(STEP_FILES / "sphere.step")
     # The triangles are inside the sphere: they give a volume that is about 1 % smaller.
-    assert cad.measure_volume(model.parts[0]) == pytest.approx(4 / 3 * math.pi * 10**3, rel=1e-6)
-    assert cad.measure_area(model.faces) == pytest.approx(4 * math.pi * 10**2, rel=1e-6)
+    assert cad.measure_volume(model.parts[0]) == approx(4 / 3 * math.pi * 10**3, rel=1e-6)
+    assert cad.measure_area(model.faces) == approx(4 * math.pi * 10**2, rel=1e-6)
 
 
 def test_open_surface_has_no_volume(tmp_path: Path) -> None:
@@ -59,7 +58,7 @@ def test_open_surface_has_no_volume(tmp_path: Path) -> None:
     model = cad.read_step(path)
     volumes = [cad.measure_volume(part) for part in model.parts]
     assert volumes.count(None) == 2  # noqa: PLR2004  # Both bolts are the same shape.
-    assert [volume for volume in volumes if volume] == pytest.approx([60_000, 12_000])
+    assert [volume for volume in volumes if volume] == approx([60_000, 12_000])
 
 
 def _edit_nested(tmp_path: Path, old: str, new: str, entities: str = "") -> cad.CadModel:
@@ -79,7 +78,7 @@ def test_solid_beside_a_curve_is_still_a_solid(tmp_path: Path) -> None:
 #9004 = CARTESIAN_POINT('',(0.,0.,30.));
 """
     model = _edit_nested(tmp_path, "(#11,#37)", "(#11,#37,#9001)", curve)
-    assert cad.measure_volume(model.parts[0]) == pytest.approx(1000)
+    assert cad.measure_volume(model.parts[0]) == approx(1000)
     assert cad.measure_distance(*model.parts).value == 0
 
 
@@ -91,7 +90,7 @@ def test_open_surface_contains_nothing(tmp_path: Path) -> None:
     model = _edit_nested(tmp_path, shell, opened)
     assert cad.measure_volume(model.parts[0]) is None
     # The nearest face of the large cube is at x = 0.
-    assert cad.measure_distance(*model.parts).value == pytest.approx(3)
+    assert cad.measure_distance(*model.parts).value == approx(3)
 
 
 def test_cavity_is_not_in_the_volume() -> None:
@@ -99,7 +98,7 @@ def test_cavity_is_not_in_the_volume() -> None:
     # The small cube is cut out of the large one, and stays in the hole that it leaves.
     split = cad.split_parts(blocks)
     volumes = [cad.measure_volume(part) for part in split.parts]
-    assert volumes == pytest.approx([1000 - 8, 8])
+    assert volumes == approx([1000 - 8, 8])
 
 
 @pytest.mark.parametrize(
@@ -117,11 +116,11 @@ def test_distance_uses_the_place_of_the_parts(
 ) -> None:
     for parts, sign in (((first, second), 1), ((second, first), -1)):
         result = cad.measure_distance(*(assembly.parts[number] for number in parts))
-        assert result.value == pytest.approx(distance)
+        assert result.value == approx(distance)
         start, end = result.points
-        assert math.dist(start, end) == pytest.approx(distance)
+        assert math.dist(start, end) == approx(distance)
         # The first point is on the first part.
-        assert end[0] - start[0] == pytest.approx(sign * distance)
+        assert end[0] - start[0] == approx(sign * distance)
 
 
 def test_overlap_is_a_distance_of_zero(blocks: cad.CadModel) -> None:
@@ -145,7 +144,7 @@ def test_part_inside_another_is_at_a_distance_of_zero() -> None:
 def test_part_in_a_hole_is_not_inside() -> None:
     # A ring around a pin of 4 mm, with a gap of 1 mm.
     model = cad.read_step(STEP_FILES / "ring.step")
-    assert cad.measure_distance(*model.parts).value == pytest.approx(1)
+    assert cad.measure_distance(*model.parts).value == approx(1)
 
 
 def test_different_models_are_not_measured_together(blocks: cad.CadModel) -> None:
@@ -166,4 +165,4 @@ def test_face_without_a_surface_is_not_measured() -> None:
     for parts in (model.parts, model.parts[::-1]):
         with pytest.raises(RuntimeError, match="no surface"):
             cad.measure_distance(*parts)
-    assert cad.measure_area(model.parts[0].faces) == pytest.approx(600)
+    assert cad.measure_area(model.parts[0].faces) == approx(600)

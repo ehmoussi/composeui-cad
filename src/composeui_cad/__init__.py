@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Union, cast
 
 from composeui_cad._core import CadModel, Face, FaceSequence, Part, PartSequence
 from composeui_cad._core import read_step as _read_step
@@ -29,6 +29,8 @@ from composeui_cad._operations import (
 )
 
 if TYPE_CHECKING:
+    from abc import ABCMeta
+
     from typing_extensions import TypeAlias
 
     from composeui_cad.app.view import GeometryPick, GeometryView
@@ -45,8 +47,10 @@ if TYPE_CHECKING:
 
 StrPath: TypeAlias = Union[str, Path]
 
-Sequence.register(PartSequence)
-Sequence.register(FaceSequence)
+# Pyright and Pyrefly do not find `register` on `Sequence`, whose metaclass is `ABCMeta`.
+_SEQUENCE = cast("ABCMeta", Sequence)
+_SEQUENCE.register(PartSequence)
+_SEQUENCE.register(FaceSequence)
 
 
 def read_step(path: StrPath) -> CadModel:
@@ -128,10 +132,10 @@ _MODULES = {name: module for module, names in _LAZY_NAMES.items() for name in na
 _EXTRAS = {"composeui": "ui", "qtpy": "qt"}
 
 
-# A type checker reads the imports above. This function would make any wrong name an `Any` for it.
+# A type checker reads the imports above. With this function, it would accept any wrong name.
 if not TYPE_CHECKING:
 
-    def __getattr__(name: str) -> Any:
+    def __getattr__(name: str) -> object:
         """Import a public name from its module on its first use."""
         if name not in _MODULES:
             msg = f"module 'composeui_cad' has no attribute {name!r}"

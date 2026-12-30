@@ -1056,6 +1056,6 @@ NB_MODULE(_viewer, m)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 
-  m.def("_context_is_current", &context_is_current);
+  m.def("context_is_current", &context_is_current);
 }
 // NOLINTEND(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)

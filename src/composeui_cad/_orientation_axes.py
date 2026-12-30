@@ -82,7 +82,7 @@ class OrientationAxes(QWidget):
         toward = _normalize(tuple(eye - at for eye, at in zip(position, focal_point)))
         right = _normalize(_cross(view_up, toward))
         up = _cross(toward, right)
-        ends = []
+        ends: list[_End] = []
         for axis, (name, color) in enumerate(_AXES):
             for sign in (-1.0, 1.0):
                 direction = [0.0, 0.0, 0.0]

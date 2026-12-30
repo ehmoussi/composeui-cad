@@ -134,21 +134,36 @@ docs = [
 ]
 
 [tool.mypy]
-files = ["src/composeui_cad", "examples", "tests"]
+strict = true
+files = ["src/composeui_cad", "examples", "scripts", "docs/screenshots.py", "tests"]
 always_false = ["PYQT5", "PYSIDE2", "PYQT6"]
 always_true = ["PYSIDE6"]
 
 [tool.pyrefly]
-project-includes = ["tests/**/*.py"]
+project-includes = [
+    "src/**/*.py",
+    "src/**/*.pyi",
+    "examples/**/*.py",
+    "scripts/**/*.py",
+    "docs/screenshots.py",
+    "tests/**/*.py",
+]
 search-path = ["src", "."]
 python-version = "3.9"
-preset = "default"
+preset = "strict"
 
 [tool.pyright]
-include = ["tests"]
+typeCheckingMode = "strict"
+include = ["src", "examples", "scripts", "docs/screenshots.py", "tests"]
 extraPaths = ["src"]
 pythonVersion = "3.9"
 defineConstant = { PYQT5 = false, PYSIDE2 = false, PYQT6 = false, PYSIDE6 = true }
+
+# Some tests reach the inside of the widget. Ruff checks each place, with SLF001.
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = [".", "src"]
+reportPrivateUsage = false
 
 [tool.coverage.run]
 patch = ["subprocess"]
@@ -170,35 +185,22 @@ line-length = 100
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "FA100",
-    # ----- below are the rules that should be deactivated only for qt
-    "ANN401",
-    "ARG002",
-    "FBT001",
-    # --------- ignored for now
-    "D100",
-    "D101",
-    "D102",
-    "D103",
-    "D104",
-    "D107",
-    # --------- ignored for coherence
+    # Each pair has two rules that exclude each other: D203 and D211, D213 and D212.
     "D203",
     "D213",
+    # `ruff format` places the commas, and asks to disable this rule.
     "COM812",
-    # --------- ignored
-    "D105",
-    "TD002",
-    "TD003",
-    "FIX002",
-    "ERA001",
+    # An `assert` tells the type checkers what the code guarantees.
     "S101",
+    # The license is in `LICENSE`, not in each file.
     "CPY001",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 # Sphinx and `make screenshots` load these files as scripts, not from a package.
 "docs/**" = ["INP001"]
+# The name of a test says what it checks.
+"tests/**" = ["D103"]
 
 [tool.ruff.lint.flake8-type-checking]
 # ComposeUI evaluates the types of a view's fields.

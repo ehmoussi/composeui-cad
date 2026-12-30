@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from composeui_cad import _core
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Generator, Iterable, Mapping
 
     from composeui_cad import StrPath
     from composeui_cad._core import CadModel, Part
@@ -22,7 +22,7 @@ def list_groups(
 ) -> list[tuple[str, list[int]]]:
     """Return the groups for the native code, which takes numbers and does not check them."""
     group_of: dict[Part, str] = {}
-    result = []
+    result: list[tuple[str, list[int]]] = []
     for name, parts in groups.items():
         members = set(parts)
         for part in members:
@@ -94,7 +94,7 @@ def find_invalid_parts(model: CadModel) -> tuple[Part, ...]:
 
 
 @contextmanager
-def _replace_when_written(path: StrPath) -> Iterator[str]:
+def _replace_when_written(path: StrPath) -> Generator[str]:
     """Give a temporary path. Its file replaces ``path`` only once it is complete."""
     target = Path(path).resolve()
     with tempfile.TemporaryDirectory(prefix=".composeui-cad-", dir=target.parent) as directory:

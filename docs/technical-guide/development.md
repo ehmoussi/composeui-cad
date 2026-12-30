@@ -100,7 +100,8 @@ always uses its own compositor. These tests do not check GPU acceleration or a r
 formatting and the lint rules of the C and C++ code. The C++ checks need the OCCT installation. To
 check only one language, run `make check-python` or `make check-cpp`. `make format` formats both.
 
-`make typecheck` runs mypy, and Pyright and Pyrefly on the tests.
+`make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
+examples, the scripts, `docs/screenshots.py`, and the tests.
 
 ## Build the documentation
 

@@ -40,17 +40,9 @@ lint: format check_fix
 	
 .PHONY: mypy
 mypy:
-	uv run --locked --all-extras mypy \
-		--config-file pyproject.toml \
-		--package composeui_cad \
-		--package tests \
-		--always-false=PYQT5 \
-		--always-false=PYSIDE2 \
-		--always-false=PYQT6 \
-		--always-true=PYSIDE6 \
-		--show-traceback
+	uv run --locked --all-extras mypy
 
-# Pyright and Pyrefly check the tests, as an editor does for a user of the package.
+# Each one is strict. `pyproject.toml` lists the files that they read.
 .PHONY: typecheck pyright pyrefly
 typecheck: mypy pyright pyrefly
 

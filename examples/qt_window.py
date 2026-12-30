@@ -40,13 +40,23 @@ class Loader(QThread):
             self.failed.emit(str(error))
 
 
+def print_pick(pick: cad.Pick) -> None:
+    """Tell where the user clicked."""
+    print("Clicked", pick.item, "at", pick.point)  # noqa: T201
+
+
+def print_error(message: str) -> None:
+    """Tell why a file cannot be read."""
+    print("Error:", message)  # noqa: T201
+
+
 app = QApplication(sys.argv)
 widget = cad.QtCadWidget()
 fit_shortcut = QShortcut(QKeySequence("F"), widget)
 fit_shortcut.activated.connect(widget.fit_all)
 widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
-widget.clicked.connect(lambda pick: print("Clicked", pick.item, "at", pick.point))  # noqa: T201
+widget.clicked.connect(print_pick)
 widget.show()
 
 print("Qt platform:", app.platformName())  # noqa: T201
@@ -74,7 +84,7 @@ switch_shortcut.activated.connect(switch_model)
 loaders = [Loader(path) for path in STEP_FILES]
 for loader in loaders:
     loader.loaded.connect(add_model)
-    loader.failed.connect(lambda message: print("Error:", message))  # noqa: T201
+    loader.failed.connect(print_error)
     loader.start()
 
 exit_code = app.exec()

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import attrs
 import composeui as cui
+from typing_extensions import override
 
 import composeui_cad as cad
 
@@ -63,7 +64,7 @@ def measure_parts(job: cui.Job[str], parts: Sequence[cad.Part]) -> str:
     A measure waits for the current operation, so it would block the window on its thread.
     """
     area = 0.0
-    volumes = []
+    volumes: list[float | None] = []
     measured: set[cad.Face] = set()  # Two parts can share a face.
     for part in parts:
         job.raise_if_canceled()
@@ -198,6 +199,7 @@ class AppView(cui.MainView):
     model: ModelView = attrs.field(default=cui.child(ModelView), metadata={cui.FILL: True})
     status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
+    @override
     def __attrs_post_init__(self) -> None:
         """Connect the views."""
         super().__attrs_post_init__()

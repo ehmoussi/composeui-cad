@@ -14,7 +14,7 @@ try:
         ContextRestoreError,
         Viewer,
         ViewerInvalidError,
-        _context_is_current,  # noqa: F401  # The widget imports it from here.
+        context_is_current,
     )
 except ModuleNotFoundError as error:
     msg = "composeui-cad cannot show a model on this system: its 3D view needs Linux or Windows"
@@ -33,6 +33,8 @@ __all__ = [
     "Vector",
     "Viewer",
     "ViewerInvalidError",
+    # Only for the widget: `composeui_cad` does not give it.
+    "context_is_current",
 ]
 
 #: A point or a direction: x, y, and z

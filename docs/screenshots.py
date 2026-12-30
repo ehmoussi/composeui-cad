@@ -6,7 +6,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import composeui as cui
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qtpy.QtGui import QImage, QPixmap
+    from qtpy.QtWidgets import QWidget
 
 IMAGES = Path(__file__).parent / "images"
 MODEL = Path(composeui_app.__file__).with_name("shaft_support.step")
@@ -45,7 +46,7 @@ def take_app(view: composeui_app.AppView) -> dict[str, QPixmap]:
     """Give the example app as it shows a file, then with an assembly chosen and measured."""
     failures: list[str] = []
     view.geometry.failed.connect(failures.append)
-    window = view.renderer.qt_object.window()  # type: ignore[union-attr]
+    window: QWidget = cast("Any", view.renderer).qt_object.window()
     window.resize(*SIZE)
     # The files of the repository, without those that a developer downloaded
     names = [path.stem for path in composeui_app.STEP_FILES if "vendors" not in path.parts]

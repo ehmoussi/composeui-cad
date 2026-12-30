@@ -63,9 +63,10 @@ clang-tidy reads the compiler options of `src/core.cpp` and `src/viewer.cpp` fro
 `Makefile` gives the options of the files in `tests/`. `.clang-tidy` also enables stricter compiler
 warnings.
 
-`make typecheck` runs mypy on the package, and Pyright and Pyrefly on the tests. Avoid `make clean`
-without inspecting it first: it removes build artifacts and searches the entire working tree,
-including downloaded dependencies.
+`make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
+examples, the scripts, `docs/screenshots.py`, and the tests. Avoid `make clean` without inspecting
+it first: it removes build artifacts and searches the entire working tree, including downloaded
+dependencies.
 
 CMake adds `vendors/occt-egl-install` to `CMAKE_PREFIX_PATH`. The viewer cannot use an OCCT
 build with `USE_XLIB=ON`, which uses GLX.
@@ -251,6 +252,13 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Import Qt through `qtpy`, never directly from `PySide6` or `PyQt*`.
 - Do not name a parameter `model`, `view`, or `main_view` in a method that receives a signal's
   argument through ComposeUI. ComposeUI reserves these names and does not pass the argument.
+- **Never make a check less strict without the user's agreement.** mypy, Pyright, and Pyrefly stay
+  strict, and Ruff keeps `ALL`. Do not change a mode, turn off a rule, add an exception, or remove a
+  file from a check, in `pyproject.toml`, the `Makefile`, `.github/`, or a comment for a whole file.
+  Correct the code, even if a new version of a tool finds many errors. If you cannot, show the user
+  the error and the exception that you propose, and wait for the answer.
+- Correct a type instead of adding `type: ignore`. When a library gives no types, name its function
+  once with a type, as `tests/approx.py` does.
 - Fix a lint error instead of adding `noqa`. A justified `noqa` gives its reason, for example
   `# noqa: BLE001  # Do not raise across a Qt callback.`
 - For C and C++, follow `.clang-format` and `.clang-tidy`, which enables whole families of checks.
