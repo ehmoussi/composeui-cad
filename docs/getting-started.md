@@ -44,8 +44,8 @@ the root of the repository, and run it with `uv run python first_model.py`:
 import composeui_cad as cad
 
 model = cad.read_step("examples/shaft_support.step")
-for number, part in enumerate(model.parts):
-    print(number, part.name, part.color, len(part.faces), "faces")
+for part in model.parts:
+    print(part.index, part.name, part.color, len(part.faces), "faces")
 ```
 
 It prints a line for each of the 11 parts:
@@ -57,18 +57,18 @@ It prints a line for each of the 11 parts:
 ...
 ```
 
-The number identifies a part, because several parts can have the same name.
+`index` is the place of the part in `model.parts`. Several parts can have the same name.
 
 ## Measure and change it
 
 Add these lines. The lengths are in millimeters:
 
 ```python
-print("Volume of the base:", round(cad.measure_volume(model, 0)), "mm³")
-gap = cad.measure_distance(model, 1, 5)
+print("Volume of the base:", round(cad.measure_volume(model.parts[0])), "mm³")
+gap = cad.measure_distance(model.parts[1], model.parts[5])
 print("Between the two housings:", round(gap.value, 1), "mm")
 
-fused = cad.fuse_parts(model, {"left bearing": [1, 2, 3, 4]})
+fused = cad.fuse_parts(model, {"left bearing": model.parts[1:5]})
 print(len(model.parts), "parts became", len(fused.parts))
 cad.write_step(fused, "fused.step")
 ```

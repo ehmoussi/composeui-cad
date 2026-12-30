@@ -76,7 +76,7 @@ public:
   explicit PartOperation(const CadModel &model)
       : _missing_shapes(model.missing_shapes()), _undefined_references(model.undefined_references())
   {
-    const ShapeIndex faces = list_shapes(model.shape(), TopAbs_FACE);
+    const ShapeIndex &faces = model.faces();
     const std::vector<TopoDS_Shape> shapes = copy_shapes(model.parts(), faces.Extent());
     for (std::size_t index = 0; index < shapes.size(); ++index)
     {

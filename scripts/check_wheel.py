@@ -26,8 +26,8 @@ def main() -> None:
     model = cad.read_step(sys.argv[1])
     check("Parts", len(model.parts), PART_COUNT)
     check("Missing shapes", model.missing_shapes, {})
-    check("Volume of the base", round(cad.measure_volume(model, 0) or 0), BASE_VOLUME)
-    fused = cad.fuse_parts(model, {"bearing": [1, 2, 3, 4]})
+    check("Volume of the base", round(cad.measure_volume(model.parts[0]) or 0), BASE_VOLUME)
+    fused = cad.fuse_parts(model, {"bearing": model.parts[1:5]})
     check("Parts after the fuse", len(fused.parts), FUSED_COUNT)
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "fused.step"

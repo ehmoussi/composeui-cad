@@ -23,13 +23,13 @@ import composeui_cad as cad
 
 model = cad.read_step("examples/shaft_support.step")
 
-for number, part in enumerate(model.parts):
-    print(part.name, part.color, cad.measure_volume(model, number), "mm³")
+for part in model.parts:
+    print(part.name, part.color, cad.measure_volume(part), "mm³")
 
-gap = cad.measure_distance(model, 1, 5)
+gap = cad.measure_distance(model.parts[1], model.parts[5])
 print("Between the two housings:", gap.value, "mm")
 
-fused = cad.fuse_parts(model, {"left bearing": [1, 2, 3, 4]})
+fused = cad.fuse_parts(model, {"left bearing": model.parts[1:5]})
 cad.write_step(fused, "fused.step")
 ```
 

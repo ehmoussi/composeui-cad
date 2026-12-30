@@ -6,6 +6,7 @@ does not.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
 try:
@@ -20,13 +21,15 @@ except ModuleNotFoundError as error:
     raise ImportError(msg) from error
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection
+
+    from composeui_cad._core import Face, Part
 
 __all__ = [
     "Camera",
     "ContextRestoreError",
     "FaceGroup",
-    "FacePick",
+    "Pick",
     "Vector",
     "Viewer",
     "ViewerInvalidError",
@@ -45,20 +48,25 @@ class Camera(NamedTuple):
 
 
 class FaceGroup(NamedTuple):
-    """Faces of a model that the viewer draws in one color."""
+    """Faces that the viewer draws in one color.
 
-    #: Their numbers, from 0, as in ``FacePick``. A number that the model does not have is ignored
-    faces: Sequence[int]
+    The group keeps the model of its faces in memory.
+    """
+
+    #: for example ``Part.faces``. The widget ignores those of another model than the one it shows
+    faces: Collection[Face]
     #: The color as ``#rrggbb``, and the one on a dark background
     color: str
     dark_color: str
 
 
-class FacePick(NamedTuple):
-    """A place of a model that the user points at."""
+@dataclass(frozen=True)
+class Pick:
+    """A place of a model that the user points at. It keeps the model in memory."""
 
-    #: The number of the face, from 0. The same file gives the same numbers with one version of
-    #: ``composeui-cad``.
-    face: int
+    #: What is there
+    item: Face
     #: The point of the model there, in millimeters: ``read_step`` converts the file's lengths
     point: Vector
+    #: The part that has it, or the first one if several parts share it. ``None`` if no part has it
+    part: Part | None

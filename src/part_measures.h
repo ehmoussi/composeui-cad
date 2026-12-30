@@ -42,7 +42,7 @@ inline void check_surfaces(const TopoDS_Shape &shape)
 
 inline double measure_area(const CadModel &model, const std::vector<int> &faces)
 {
-  const ShapeIndex shapes = list_shapes(model.shape(), TopAbs_FACE);
+  const ShapeIndex &shapes = model.faces();
   double area = 0.0;
   for (const int face : faces)
   {

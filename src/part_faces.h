@@ -10,10 +10,7 @@
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <NCollection_IndexedMap.hxx>
 #include <TopAbs_ShapeEnum.hxx>
-#include <TopExp.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
@@ -22,16 +19,8 @@
 namespace composeui_cad
 {
 
-using ShapeIndex = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
 // The color of each face that has one, by the number of the face
 using FaceColors = std::map<int, FileColor>;
-
-inline ShapeIndex list_shapes(const TopoDS_Shape &shape, TopAbs_ShapeEnum type)
-{
-  ShapeIndex shapes;
-  TopExp::MapShapes(shape, type, shapes);
-  return shapes;
-}
 
 // Some files give only the triangles of a face.
 inline bool has_surfaces(const ShapeIndex &faces)

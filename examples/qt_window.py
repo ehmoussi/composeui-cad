@@ -46,7 +46,7 @@ fit_shortcut = QShortcut(QKeySequence("F"), widget)
 fit_shortcut.activated.connect(widget.fit_all)
 widget.setWindowTitle("CAD viewer")
 widget.resize(800, 600)
-widget.clicked.connect(lambda pick: print("Clicked face", pick.face, "at", pick.point))  # noqa: T201
+widget.clicked.connect(lambda pick: print("Clicked", pick.item, "at", pick.point))  # noqa: T201
 widget.show()
 
 print("Qt platform:", app.platformName())  # noqa: T201

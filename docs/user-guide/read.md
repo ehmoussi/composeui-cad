@@ -39,22 +39,31 @@ complete, because the reference can belong to data that `read_step` does not use
 `parts` gives the parts of the model, in the order of the file:
 
 ```python
-for number, part in enumerate(cad_model.parts):
-    print(number, part.path, part.name, part.color, part.faces)
-# for example 3 ('as1-ug', 'LB_ASSEM', 'NBA3') nut None (29, 30, 31, 32, 33, 34, 35)
+for part in cad_model.parts:
+    print(part.index, part.path, part.name, part.color, len(part.faces))
+# for example 3 ('as1-ug', 'LB_ASSEM', 'NBA3') nut None 7
 ```
 
 - `name` is the name in the file. Names are not unique: a file can give the same one to all its
-  parts. Use the number of the part to identify it. A part without a name takes the one of the
-  assembly above it, which is then not in `path`. `name` is `None` if none of them has a name.
+  parts. A part without a name takes the one of the assembly above it, which is then not in `path`.
+  `name` is `None` if none of them has a name.
 - `path` gives the names of the assemblies that contain the part, from the whole model. It omits an
   assembly without a name.
-- `faces` gives the numbers of its faces. `cad_model.part_of_face(face)` gives the number of the
-  part that has a face. Parts can share a face, for example after `cad.split_parts`: this is then
-  the number of the first one. The view also uses the first one, for the color and the name.
+- `faces` gives its faces, which are `Face` objects. `cad_model.faces` gives all those of the model.
 - `color` is the color that the file gives to most of its faces, as `#rrggbb`, or `None`: many files
-  have no color. `face_colors` gives the color of each face that differs, or `None` for a face
-  without a color in a part that has one.
+  have no color. `Face.color` gives the color of one face.
+- `index` is the place of the part in `cad_model.parts`, from 0. A face has its own `index`, in
+  `cad_model.faces`. The same file gives the same numbers with one version of `composeui-cad`.
+
+`face.list_parts()` gives the parts that have a face. Parts can share a face, for example after
+`cad.split_parts`. The view then uses the first one, for the color and the name.
+
+Two objects are equal if they are the same part or the same face of the same model, so a `set` or a
+`dict` can hold them. Compare them with `==`, not with `is`: each access can give a new object.
+Reading the same file again gives another model, whose parts and faces are different.
+
+`parts` and `faces` are sequences, not tuples: they create an object only when you read it. A part,
+a face, or one of these sequences keeps its model in memory. To release a model, forget them too.
 
 A part with several solids gives one for each of them, and one for its faces outside the solids. A
 part without a face, such as a wire, is not in `parts`. If a damaged file loses its names or its

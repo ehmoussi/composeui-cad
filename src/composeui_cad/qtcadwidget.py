@@ -35,7 +35,7 @@ from composeui_cad.viewer import (
     Camera,
     ContextRestoreError,
     FaceGroup,
-    FacePick,
+    Pick,
     Viewer,
     ViewerInvalidError,
     _context_is_current,
@@ -145,8 +145,8 @@ class QtCadWidget(QOpenGLWidget):
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
 
-    ``clicked`` emits a ``FacePick`` when the user clicks a face without a drag, or presses Enter,
-    which picks at the center. ``hovered`` emits a ``FacePick`` when the pointer has rested on a
+    ``clicked`` emits a ``Pick`` when the user clicks a face without a drag, or presses Enter,
+    which picks at the center. ``hovered`` emits a ``Pick`` when the pointer has rested on a
     face, then ``None`` when it is no longer there. ``camera_moved`` tells that the user moved the
     camera: at the end of a drag, at each wheel step, and after a click on an axis.
     """
@@ -183,7 +183,7 @@ class QtCadWidget(QOpenGLWidget):
         self._is_moving = False
         # Where the pointer rests, and what the widget said is there
         self._pointer: QPointF | None = None
-        self._hovered_pick: FacePick | None = None
+        self._hovered_pick: Pick | None = None
         self._rest_timer = QTimer(self)
         self._rest_timer.setSingleShot(True)
         self._rest_timer.setInterval(_REST_DELAY)
@@ -210,7 +210,7 @@ class QtCadWidget(QOpenGLWidget):
         self._cancel_move()  # It turns around the previous model.
         if self._viewer is not None:
             with self._current_context():
-                self._viewer.display(model)
+                self._viewer.display(model, self._list_groups(model))
         self._model = model
         if isinstance(self._view, Camera):
             self._view = _get_side(self._view)  # The viewer fits a new model.
@@ -219,6 +219,8 @@ class QtCadWidget(QOpenGLWidget):
 
     def clear_model(self) -> None:
         """Remove the model and leave the widget empty.
+
+        The groups stay, and keep the model of their faces in memory: see ``set_groups``.
 
         A removal that fails invalidates the viewer and raises a ``RuntimeError``, such as
         ``ViewerInvalidError``. A viewer that is already invalid stays invalid, without an error. In
@@ -254,10 +256,13 @@ class QtCadWidget(QOpenGLWidget):
     def set_groups(self, groups: Iterable[FaceGroup], *, other_opacity: float = 1.0) -> None:
         """Draw groups of faces in their colors, and the other faces in gray without edges.
 
-        A face of several groups has the color of the last one. ``other_opacity`` goes from 0,
-        which hides the other faces, to 1. The user cannot click hidden faces, and a fit ignores
-        them. Without a group, the model has the colors of its file: see ``set_file_colors``. A
-        failure emits ``rendering_failed``.
+        The widget ignores the faces of another model than the one it shows: after ``set_model``,
+        set the groups of the new model. Until then, all its faces are other faces, which
+        ``other_opacity`` can hide. A face of several groups has the color of the last one.
+
+        ``other_opacity`` goes from 0, which hides the other faces, to 1. The user cannot click
+        hidden faces, and a fit ignores them. Without a group, the model has the colors of its file:
+        see ``set_file_colors``. A failure emits ``rendering_failed``.
         """
         if not 0 <= other_opacity <= 1:
             msg = "The opacity of the other faces must be between 0 and 1"
@@ -397,6 +402,9 @@ class QtCadWidget(QOpenGLWidget):
                     widget._viewer = None  # noqa: SLF001
                     widget._pending_viewers.clear()  # noqa: SLF001
                     widget._model = None  # noqa: SLF001
+                    # Their faces would keep the model in memory.
+                    widget._groups = ()  # noqa: SLF001
+                    widget._hovered_pick = None  # noqa: SLF001
                     widget.viewer_size = None
                     widget._forget_press()  # noqa: SLF001
             if widget is not None:
@@ -488,13 +496,26 @@ class QtCadWidget(QOpenGLWidget):
             edges.is_shown,
             edges.width * scale,
             _rgb(edges.color),
-            [
-                (list(group.faces), _rgb(group.dark_color if is_dark else group.color))
-                for group in self._groups
-            ],
+            self._list_groups(self._model, palette),
             self._other_opacity,
             self._has_file_colors,
         )
+
+    def _list_groups(
+        self, model: CadModel | None, palette: QPalette | None = None
+    ) -> list[tuple[list[int], tuple[float, float, float]]]:
+        """List the numbers of the faces of this model in each group, with the color of the group.
+
+        The faces of another model are ignored: their numbers would be those of other faces.
+        """
+        is_dark = (palette or self.palette()).base().color().lightness() < _LIGHT
+        return [
+            (
+                [face.index for face in group.faces if face.model is model],
+                _rgb(group.dark_color if is_dark else group.color),
+            )
+            for group in self._groups
+        ]
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -562,13 +583,18 @@ class QtCadWidget(QOpenGLWidget):
         if pick is not None:
             self.clicked.emit(pick)
 
-    def _pick(self, position: QPointF) -> FacePick | None:
+    def _pick(self, position: QPointF) -> Pick | None:
         viewer = self._viewer
         if viewer is None or self.viewer_error is not None:
             return None
         with self._input_operation(), self._current_context():
             found = viewer.pick(*self._pixel_position(position))
-            return None if found is None else FacePick(*found)
+            if found is None:
+                return None
+            assert self._model is not None  # The viewer found one of its faces.
+            number, point = found
+            face = self._model.faces[number]
+            return Pick(face, point, next(iter(face.list_parts()), None))
         return None  # The error is reported.
 
     @override
@@ -614,8 +640,8 @@ class QtCadWidget(QOpenGLWidget):
         return self._pointer
 
     @property
-    def hovered_pick(self) -> FacePick | None:
-        """The face that ``hovered`` gave last, or ``None``."""
+    def hovered_pick(self) -> Pick | None:
+        """What ``hovered`` gave last, or ``None``."""
         return self._hovered_pick
 
     def _look_from(self, viewer: Viewer, direction: Vector) -> None:
@@ -728,7 +754,7 @@ class QtCadWidget(QOpenGLWidget):
         try:
             self._apply_colors(self._viewer)
             if self._model is not None:
-                self._viewer.display(self._model)
+                self._viewer.display(self._model, self._list_groups(self._model))
             self._place_camera(self._viewer)
         except BaseException:
             self._cleanup()

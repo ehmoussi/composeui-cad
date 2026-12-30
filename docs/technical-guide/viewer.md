@@ -19,6 +19,13 @@ display, removal of the model, drawing, picking, and view controls. `Viewer.inva
 without releasing resources. `Viewer.close()` releases resources and is safe to repeat. It requires
 the viewer's owning native context to be current.
 
+## The numbers of the faces
+
+In Python, a face is a `Face` object, which knows its model. The native viewer knows only numbers.
+`QtCadWidget` gives it the numbers of the faces that belong to the model on the screen. The same
+number is another face in another model, so `Viewer.display` takes the groups together with a new
+model.
+
 ## The previous context
 
 Viewer operations restore the previous native context and surfaces, including an initially

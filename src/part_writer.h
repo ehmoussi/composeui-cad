@@ -59,7 +59,7 @@ public:
              const std::string &file)
   {
     const NamelessShapes nameless_shapes;
-    const ShapeIndex faces = list_shapes(model.shape(), TopAbs_FACE);
+    const ShapeIndex &faces = model.faces();
     for (std::size_t number = 0; number < model.parts().size(); ++number)
     {
       add_part(model.parts().at(number), paths.at(number), faces);

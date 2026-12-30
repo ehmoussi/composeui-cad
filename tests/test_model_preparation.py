@@ -392,9 +392,9 @@ import composeui_cad as cad
 model = cad.read_step(sys.argv[2])
 
 def use_occt():
-    fused = len(cad.fuse_parts(model, {"all": [0, 1]}).parts)
+    fused = len(cad.fuse_parts(model, {"all": model.parts[:2]}).parts)
     split = len(cad.split_parts(model).parts)
-    distance = cad.measure_distance(model, 0, 1).value
+    distance = cad.measure_distance(*model.parts[:2]).value
     return fused, split, distance, len(cad.read_step(sys.argv[2]).parts)
 
 expected = use_occt()
@@ -426,16 +426,16 @@ shim = ctypes.CDLL(None)
 model = cad.read_step(sys.argv[2])
 shim.inject_occt_precision_loss()
 try:
-    cad.fuse_parts(model, {"beam": [0, 1]})
+    cad.fuse_parts(model, {"beam": model.parts[:2]})
 except RuntimeError as error:
     assert "'beam': its result has a tolerance of 1.34e+154 mm" in str(error), error
 else:
     raise AssertionError("no error")
-assert len(cad.fuse_parts(model, {"beam": [0, 1]}).parts) == 2
+assert len(cad.fuse_parts(model, {"beam": model.parts[:2]}).parts) == 2
 shim.inject_occt_precision_loss()
 split = cad.split_parts(model)
 # The green cube, the last part, does not change.
 wrong = cad.find_invalid_parts(split)
-assert wrong and len(split.parts) - 1 not in wrong, wrong
+assert wrong and split.parts[-1] not in wrong, wrong
 """
     _run_with_shim(tmp_path, script, str(DATA / "blocks.step"))

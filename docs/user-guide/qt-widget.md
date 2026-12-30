@@ -11,7 +11,7 @@ import composeui_cad as cad
 app = QApplication([])
 widget = cad.QtCadWidget()
 widget.set_model(cad.read_step("examples/shaft_support.step"))
-widget.clicked.connect(lambda pick: print("Face", pick.face, "at", pick.point))
+widget.clicked.connect(lambda pick: print(pick.item, "at", pick.point))
 widget.resize(900, 600)
 widget.show()
 app.exec()
@@ -22,12 +22,14 @@ wheel. A left click without a move clicks a face.
 
 - `set_model` shows a model, and `clear_model` removes it. `fit_all` shows the whole model again.
 - `set_groups` draws groups of faces in colors, and the other faces in gray: opaque by default,
-  transparent, or not at all (`other_opacity`).
+  transparent, or not at all (`other_opacity`). It ignores the faces of another model: after
+  `set_model`, set the groups again. The groups keep the model of their faces in memory.
 - `set_file_colors` draws the model in the colors of its file, or in one color.
 - `set_edges` draws the edges of the faces. `set_orientation_axes` shows the x, y, and z axes.
 - `set_side` and `set_camera` place the camera. `image` gives the picture as a `QImage`.
-- `clicked` and `hovered` give the face and the point under the mouse. `camera_moved` tells that the
-  user moved the camera.
+- `clicked` and `hovered` give a `Pick`: the face under the mouse (`item`), the `point`, and the
+  `part`. For example, `pick.part.faces` gives all the faces of the part that the user clicked.
+  `camera_moved` tells that the user moved the camera.
 
 The [API reference](../api/display.md) describes each of them.
 

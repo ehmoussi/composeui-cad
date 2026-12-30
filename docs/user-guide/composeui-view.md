@@ -57,23 +57,24 @@ for meshes, where both do the same. It does not show results, such as fields or 
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the
   size of the view. If this fails, the reason is in the Python log.
-- `clicked` emits a `GeometryPick`: the number of the `face`, the `point`, the groups of the face,
-  and the number of its `part` in `cad_model.parts`. The point is in millimeters: `read_step`
-  converts the lengths of the file. The face numbers start at 0. They can change with the file or
-  with the version of `composeui-cad`. Enter clicks at the center of the view.
+- `clicked` emits a `GeometryPick`: the face (`item`), the `point`, the groups of the face, and its
+  `part`. The point is in millimeters: `read_step` converts the lengths of the file. Enter clicks at
+  the center of the view.
 - `hover_texts` changes the text shown where the mouse rests. By default, it gives the name of the
-  part, if it has one, the face number, and the point. `{"face": "Face {number}"}` keeps one line,
-  and an empty dictionary shows nothing.
+  part, if it has one, the number of the face (its `index`), and the point. `{"face": "Face
+  {number}"}` keeps one line, and an empty dictionary shows nothing.
 - `groups` names groups of faces, `shown_groups` gives each of the named groups a color, and
   `other_faces` draws the other faces transparent, opaque, or not at all (`OtherCells`):
 
   ```python
-  self.geometry.groups = {"inlet": [4, 5], "wall": [0, 1, 2]}
-  self.geometry.shown_groups = ["inlet", "wall"]
+  housing, bushing = cad_model.parts[1:3]
+  self.geometry.groups = {"housing": housing.faces, "bushing": bushing.faces}
+  self.geometry.shown_groups = ["housing", "bushing"]
   ```
 
-  To show one part, use its faces: `groups = {"nut": list(cad_model.parts[3].faces)}`.
-  A saved study contains `shown_groups` and `other_faces`, but not `groups`: set `groups` again.
+  The view ignores the faces of another model than `cad_model`, but `groups` keeps their model in
+  memory: set `groups` again with a new model. A saved study contains `shown_groups` and
+  `other_faces`, but not `groups`.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python
   log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
   When a new model fails, the view becomes empty. Without a context that

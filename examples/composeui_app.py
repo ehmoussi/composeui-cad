@@ -35,15 +35,15 @@ class Result:
 
     read: cad.CadModel
     shown: cad.CadModel
-    invalid_parts: list[int]
+    invalid_parts: Sequence[cad.Part]
     change: str
 
 
 def fuse_by_color(model: cad.CadModel) -> cad.CadModel:
     """Make one part of the parts that touch each other and have the same color."""
-    groups: defaultdict[str, list[int]] = defaultdict(list)
-    for number, part in enumerate(model.parts):
-        groups[part.color or "no color"].append(number)
+    groups: defaultdict[str, list[cad.Part]] = defaultdict(list)
+    for part in model.parts:
+        groups[part.color or "no color"].append(part)
     return cad.fuse_parts(model, groups)
 
 
@@ -57,21 +57,20 @@ def make_model(job: cui.Job[Result], source: Path | cad.CadModel, change: str) -
     return Result(read, shown, cad.find_invalid_parts(shown), change)
 
 
-def measure_parts(job: cui.Job[str], cad_model: cad.CadModel, numbers: list[int]) -> str:
+def measure_parts(job: cui.Job[str], parts: Sequence[cad.Part]) -> str:
     """Describe the area and the volume of the parts, on the thread of the job.
 
     A measure waits for the current operation, so it would block the window on its thread.
     """
-    parts = cad_model.parts
     area = 0.0
     volumes = []
-    measured: set[int] = set()  # Two parts can share a face.
-    for number in numbers:
+    measured: set[cad.Face] = set()  # Two parts can share a face.
+    for part in parts:
         job.raise_if_canceled()
-        faces = set(parts[number].faces) - measured
+        faces = set(part.faces) - measured
         measured |= faces
-        area += cad.measure_area(cad_model, faces)
-        volumes.append(cad.measure_volume(cad_model, number))
+        area += cad.measure_area(faces)
+        volumes.append(cad.measure_volume(part))
     text = f"Area: {area:,.1f} mm²"
     if None not in volumes:
         text += f". Volume: {sum(filter(None, volumes)):,.1f} mm³"
@@ -86,30 +85,26 @@ def make_step_file(cad_model: cad.CadModel) -> bytes:
         return path.read_bytes()
 
 
-def make_part_nodes(parts: Sequence[tuple[int, cad.Part]], depth: int = 0) -> list[cui.TreeNode]:
+def make_part_nodes(parts: Sequence[cad.Part], depth: int = 0) -> list[cui.TreeNode]:
     """Return the tree of these parts, with their numbers, below `depth` assemblies."""
     nodes: dict[str, cui.TreeNode | None] = {}
-    assemblies: defaultdict[str, list[tuple[int, cad.Part]]] = defaultdict(list)
-    for number, part in parts:
+    assemblies: defaultdict[str, list[cad.Part]] = defaultdict(list)
+    for part in parts:
         if len(part.path) > depth:
             nodes.setdefault(part.path[depth])  # The assembly keeps the place of its first part.
-            assemblies[part.path[depth]].append((number, part))
+            assemblies[part.path[depth]].append(part)
         else:
-            label = f"{number}: {part.name or 'Part without a name'}"
-            nodes[f"#{number}"] = cui.TreeNode(label, key=f"#{number}")
+            label = f"{part.index}: {part.name or 'Part without a name'}"
+            nodes[f"#{part.index}"] = cui.TreeNode(label, key=f"#{part.index}")
     return [
         node or cui.TreeNode(key, make_part_nodes(assemblies[key], depth + 1))
         for key, node in nodes.items()
     ]
 
 
-def find_parts(parts: Sequence[cad.Part], node: cui.TreePath) -> list[int]:
-    """Return the numbers of the parts of a node: one part, or all those of an assembly."""
-    return [
-        number
-        for number, part in enumerate(parts)
-        if (*part.path, f"#{number}")[: len(node)] == tuple(node)
-    ]
+def find_parts(parts: Sequence[cad.Part], node: cui.TreePath) -> list[cad.Part]:
+    """Return the parts of a node: one part, or all those of an assembly."""
+    return [part for part in parts if (*part.path, f"#{part.index}")[: len(node)] == tuple(node)]
 
 
 @cui.define_view
@@ -281,17 +276,19 @@ class AppView(cui.MainView):
         if cad_model is not result.read:
             message = f"{len(result.read.parts)} parts became {len(cad_model.parts)}"
             if result.invalid_parts:
-                message += f". Parts with a wrong shape: {result.invalid_parts}"
+                numbers = ", ".join(str(part.index) for part in result.invalid_parts)
+                message += f". Parts with a wrong shape: {numbers}"
             self.show_message(message)
         elif cad_model.missing_shapes:
             missing = ", ".join(f"{kind} ({n})" for kind, n in cad_model.missing_shapes.items())
             self.show_message(f"The model is incomplete. Missing shapes: {missing}")
-        self.parts.nodes = make_part_nodes(list(enumerate(cad_model.parts)))
+        self.parts.nodes = make_part_nodes(cad_model.parts)
         self.parts.selected = None
         self.parts.expanded = sorted(
             {part.path[: i + 1] for part in cad_model.parts for i in range(len(part.path))}
         )
         self.geometry.shown_groups = []
+        self.geometry.groups = {}  # Their faces would keep the last model in memory.
         if is_new_file:
             self.geometry.fit_camera()  # The camera of the user stays for a new model.
         self.geometry.cad_model = cad_model
@@ -331,14 +328,13 @@ class AppView(cui.MainView):
         cad_model = self.geometry.cad_model
         if cad_model is None:
             return
-        parts = cad_model.parts  # Each access makes a new tuple.
-        numbers = find_parts(parts, node)
-        faces = [face for number in numbers for face in parts[number].faces]
+        parts = find_parts(cad_model.parts, node)
+        faces = [face for part in parts for face in part.faces]
         self.geometry.groups = {"parts": faces}
         self.geometry.shown_groups = ["parts"]
-        self.measured_text = f"Parts: {len(numbers)}. Faces: {len(faces)}"
+        self.measured_text = f"Parts: {len(parts)}. Faces: {len(faces)}"
         self.show_message(self.measured_text)
-        self.measurer.start_latest(cad_model, numbers)
+        self.measurer.start_latest(parts)
 
     def show_measure(self, measure: str) -> None:
         """Add the area and the volume, unless another message replaced the one of the parts."""
@@ -351,12 +347,13 @@ class AppView(cui.MainView):
 
     def show_face(self, pick: cad.GeometryPick) -> None:
         """Color the face that the user clicked, and choose its part in the tree."""
-        if self.geometry.cad_model is not None and pick.part is not None:
-            path = self.geometry.cad_model.parts[pick.part].path
-            self.parts.selected = (*path, f"#{pick.part}")
-        self.geometry.groups = {"clicked": [pick.face]}
+        message = f"Face {pick.item.index}"
+        if pick.part is not None:
+            self.parts.selected = (*pick.part.path, f"#{pick.part.index}")
+            message += f" of part {pick.part.index}"
+        self.geometry.groups = {"clicked": [pick.item]}
         self.geometry.shown_groups = ["clicked"]
-        self.show_message(f"Face {pick.face} of part {pick.part}")
+        self.show_message(message)
 
 
 if __name__ == "__main__":

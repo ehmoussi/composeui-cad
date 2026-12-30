@@ -9,6 +9,8 @@ import re
 import signal
 import subprocess
 import sys
+import weakref
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -94,13 +96,18 @@ def test_load_valid_step_file() -> None:
     assert isinstance(model, CadModel)
 
 
+def _find_own_colors(part: Part) -> dict[int, str | None]:
+    """Find the faces that have another color than their part."""
+    return {face.index: face.color for face in part.faces if face.color != part.color}
+
+
 def _describe(part: Part) -> dict[str, object]:
     return {
         "name": part.name,
         "path": part.path,
-        "faces": part.faces,
+        "faces": tuple(face.index for face in part.faces),
         "color": part.color,
-        "face_colors": part.face_colors,
+        "face_colors": _find_own_colors(part),
     }
 
 
@@ -125,7 +132,9 @@ def test_parts_have_the_names_colors_and_faces_of_the_file() -> None:
             "face_colors": {},
         },
     ]
-    assert [model.part_of_face(face) for face in (-1, 0, 6, 17, 23, 24)] == [None, 0, 1, 2, 3, None]
+    assert [model.faces[number].list_parts() for number in (0, 6, 17, 23)] == [
+        (part,) for part in model.parts
+    ]
     assert repr(model.parts[1]) == (
         "Part(name='bolt', path=('machine', 'bolts'), color='#cc3333', 6 faces)"
     )
@@ -138,11 +147,77 @@ def test_part_stays_usable_without_its_model() -> None:
     assert part.name == "frame"
 
 
+def test_parts_and_faces_are_values_of_their_model() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    other = read_step(STEP_FILES / "assembly.step")
+    face = model.parts[1].faces[0]
+    assert face == model.faces[6]
+    assert hash(face) == hash(model.faces[6])
+    assert face != other.faces[6]
+    assert face != model.faces[7]
+    # A part and a face can have the same number.
+    assert len({model.parts[0], model.faces[0], model.faces[0]}) == 2  # noqa: PLR2004
+    assert face.model is model
+    assert copy.deepcopy(face) is face
+
+
+def test_faces_are_a_sequence() -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    other = read_step(STEP_FILES / "assembly.step")
+    every, bolt = model.faces, model.parts[1].faces
+    assert isinstance(bolt, Sequence)
+    assert isinstance(model.parts, Sequence)
+    assert copy.deepcopy(bolt) is copy.copy(bolt) is bolt
+    assert repr(bolt[:2]) == "(Face(index=6), Face(index=7))"
+    assert repr(bolt) == repr(tuple(bolt))
+    assert (len(every), len(bolt)) == (24, 6)
+    assert [face.index for face in bolt] == [6, 7, 8, 9, 10, 11]
+    assert [face.index for face in reversed(bolt)] == [11, 10, 9, 8, 7, 6]
+    assert [face.index for face in bolt[-1:0:-2]] == [11, 9, 7]
+    assert bolt[-1] == every[11]
+    assert bolt == model.parts[1].faces
+    assert hash(bolt) == hash(model.parts[1].faces)
+    assert bolt not in (every, model.parts[2].faces, other.parts[1].faces, tuple(bolt))
+    for place in (6, -7):
+        with pytest.raises(IndexError):
+            bolt[place]
+    assert every[8] in bolt
+    assert (bolt.index(every[8]), bolt.count(every[8])) == (2, 1)
+    for stranger in (every[5], every[12], other.faces[8], model.parts[1], 8, None):
+        assert stranger not in bolt
+    assert bolt.count(every[12]) == 0
+    with pytest.raises(ValueError, match="not here"):
+        bolt.index(other.faces[8])
+
+
+@pytest.mark.parametrize("keep", ["part", "face", "faces", "faces of a part", "nothing"])
+def test_model_lives_as_long_as_what_comes_from_it(keep: str) -> None:
+    model = read_step(STEP_FILES / "assembly.step")
+    reference = weakref.ref(model)
+    items = {
+        "part": model.parts[1],
+        "face": model.faces[6],
+        "faces": model.faces,
+        "faces of a part": model.parts[1].faces,
+        "nothing": None,
+    }
+    kept = items[keep]
+    del items, model
+    gc.collect()
+    assert (reference() is None) == (kept is None)
+    del kept
+    gc.collect()
+    assert reference() is None
+
+
 def test_each_solid_of_a_part_is_a_part(tmp_path: Path) -> None:
     second = {PART: SECOND_SOLID[PART].replace("CLOSED_SHELL('',(#709))", SAME_SHELL)}
     parts = read_step(_edited_screw(tmp_path / "two_solids.step", second)).parts
     assert [part.name for part in parts] == ["the product name"] * 2
-    assert [part.faces for part in parts] == [tuple(range(10)), tuple(range(10, 20))]
+    assert [[face.index for face in part.faces] for part in parts] == [
+        list(range(10)),
+        list(range(10, 20)),
+    ]
 
 
 def test_part_has_the_color_of_most_of_its_faces(tmp_path: Path) -> None:
@@ -152,7 +227,7 @@ def test_part_has_the_color_of_most_of_its_faces(tmp_path: Path) -> None:
     (part,) = read_step(path).parts
     assert part.color == "#ff0000"
     # The four last faces have no color in the file.
-    assert part.face_colors == {0: "#0000ff", 6: None, 7: None, 8: None, 9: None}
+    assert _find_own_colors(part) == {0: "#0000ff", 6: None, 7: None, 8: None, 9: None}
 
 
 def test_color_of_a_face_replaces_the_one_of_its_solid(tmp_path: Path) -> None:
@@ -162,16 +237,16 @@ def test_color_of_a_face_replaces_the_one_of_its_solid(tmp_path: Path) -> None:
     first, last = read_step(path).parts
     assert first.color == "#00ff00"
     assert last.color == "#0000ff"
-    assert "#ffff00" in [*first.face_colors.values(), *last.face_colors.values()]
+    assert "#ffff00" in [face.color for face in first.model.faces]
 
 
 def test_each_use_of_a_part_has_the_color_of_its_face(tmp_path: Path) -> None:
     path = tmp_path / "bolts.step"
     path.write_bytes((STEP_FILES / "assembly.step").read_bytes())
     left, right = read_step(_color(path, {"#740": "0.,0.,1."}, "#747")).parts[1:3]
-    ((face, color),) = left.face_colors.items()
+    ((face, color),) = _find_own_colors(left).items()
     assert color == "#0000ff"
-    assert right.face_colors == {face + 6: "#0000ff"}
+    assert _find_own_colors(right) == {face + 6: "#0000ff"}
 
 
 # The program that wrote the file did not name the use of the part.
@@ -313,7 +388,8 @@ def test_model_without_face_is_accepted(tmp_path: Path, geometry: str) -> None:
     )
     model = read_step(path)
     assert model.missing_shapes == {}
-    assert model.parts == ()
+    assert list(model.parts) == []
+    assert list(model.faces) == []
 
 
 def test_file_whose_only_solid_is_lost_raises(tmp_path: Path) -> None:

@@ -8,10 +8,11 @@ the import does not need them.
 from __future__ import annotations
 
 import importlib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Union
 
-from composeui_cad._core import CadModel, Part
+from composeui_cad._core import CadModel, Face, FaceSequence, Part, PartSequence
 from composeui_cad._core import read_step as _read_step
 from composeui_cad._measures import (
     PartDistance,
@@ -36,13 +37,16 @@ if TYPE_CHECKING:
         Camera,
         ContextRestoreError,
         FaceGroup,
-        FacePick,
+        Pick,
         Vector,
         Viewer,
         ViewerInvalidError,
     )
 
 StrPath: TypeAlias = Union[str, Path]
+
+Sequence.register(PartSequence)
+Sequence.register(FaceSequence)
 
 
 def read_step(path: StrPath) -> CadModel:
@@ -83,12 +87,13 @@ __all__ = [
     "CadModel",
     "Camera",
     "ContextRestoreError",
+    "Face",
     "FaceGroup",
-    "FacePick",
     "GeometryPick",
     "GeometryView",
     "Part",
     "PartDistance",
+    "Pick",
     "QtCadWidget",
     "Vector",
     "Viewer",
@@ -112,7 +117,7 @@ _LAZY_NAMES = {
         "Camera",
         "ContextRestoreError",
         "FaceGroup",
-        "FacePick",
+        "Pick",
         "Vector",
         "Viewer",
         "ViewerInvalidError",

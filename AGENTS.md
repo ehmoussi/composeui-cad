@@ -120,6 +120,7 @@ src/core.cpp                         # _core extension: models, without OpenGL
 src/viewer.cpp                       # _viewer extension: native viewer, with OpenGL
 src/model.h                          # model that _core creates and _viewer displays
 src/part_reader.h                    # reads the parts of a file, with their names and colors
+src/model_items.h                    # the parts and faces that Python sees: a model and a number
 src/part_faces.h                     # numbers and colors of the faces of the parts
 src/part_measures.h                  # measures areas, volumes, and distances
 src/part_operations.h                # fuses, splits, and checks the parts of a model
@@ -202,6 +203,12 @@ a feature.
 - **An operation on parts works on a copy of the shapes, and gives a new model.** OCCT can change
   the shapes that it receives, while another thread displays them. A measurement reads the shapes in
   place: call only functions of OCCT that do not change them.
+- **A part or a face of the Python API is a model and a number.** Python creates one when a program
+  reads it. It keeps its model alive, and the model never keeps it. A number alone means nothing
+  outside its model: a public function takes the object, and refuses one of another model. A widget
+  ignores it. Only `_core.pyi` and `_viewer.pyi` functions take numbers. A property only reads what
+  the model stores: a search is a `list_` or `find_` method, and a measurement is a `measure_`
+  function.
 - **A new file replaces the old one only when it is complete.** Write beside the target, then rename
   it.
 - **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
