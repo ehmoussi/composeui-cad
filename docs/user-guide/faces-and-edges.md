@@ -31,7 +31,8 @@ You can go from each object to its neighbors:
   `cad_model.list_vertices()`. Their `list_parts()` is empty.
 
 `cad_model` finds its edges and vertices on the first use, and keeps them. A program that never uses
-them does not pay for it, except in `cad.fuse_parts` and `cad.split_parts`.
+them does not pay for it, except in `cad.fuse_parts` and `cad.split_parts`. A widget also uses them
+when the user can click edges or vertices, or when a group has some.
 
 ## Outlines and holes
 

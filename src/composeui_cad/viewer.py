@@ -7,7 +7,7 @@ does not.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Union
 
 try:
     from composeui_cad._viewer import (
@@ -23,7 +23,7 @@ except ModuleNotFoundError as error:
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-    from composeui_cad._core import Face, Part
+    from composeui_cad._core import Edge, Face, Part, Vertex
 
 __all__ = [
     "Camera",
@@ -50,16 +50,21 @@ class Camera(NamedTuple):
 
 
 class FaceGroup(NamedTuple):
-    """Faces that the viewer draws in one color.
+    """Faces, edges, and vertices that the viewer draws in one color.
 
-    The group keeps the model of its faces in memory.
+    The group keeps their model in memory. The widget ignores those of another model than the one it
+    shows.
     """
 
-    #: for example ``Part.faces``. The widget ignores those of another model than the one it shows
+    #: for example ``Part.faces``
     faces: Collection[Face]
     #: The color as ``#rrggbb``, and the one on a dark background
     color: str
     dark_color: str
+    #: drawn three times as wide as the edges of the faces, also between two smooth faces
+    edges: Collection[Edge] = ()
+    #: drawn as points, whose size follows the width of the edges
+    vertices: Collection[Vertex] = ()
 
 
 @dataclass(frozen=True)
@@ -67,7 +72,7 @@ class Pick:
     """A place of a model that the user points at. It keeps the model in memory."""
 
     #: What is there
-    item: Face
+    item: Union[Face, Edge, Vertex]
     #: The point of the model there, in millimeters: ``read_step`` converts the file's lengths
     point: Vector
     #: The part that has it, or the first one if several parts share it. ``None`` if no part has it

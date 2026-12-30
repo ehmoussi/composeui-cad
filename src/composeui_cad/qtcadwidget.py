@@ -42,11 +42,11 @@ from composeui_cad.viewer import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 
     from qtpy.QtWidgets import QWidget
 
-    from composeui_cad import CadModel
+    from composeui_cad import CadModel, Edge, Face, Vertex
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
 
@@ -70,6 +70,8 @@ _MOVES = (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton)
 _DRAG_DISTANCE = 3
 # How long the pointer rests before the widget says what is there, in milliseconds
 _REST_DELAY = 150
+# How far from an edge or a vertex a click can be, in pixels
+_REACH = 5
 
 select_egl()
 
@@ -92,6 +94,12 @@ class _Edges(NamedTuple):
     is_shown: bool = True
     width: float = 1.0
     color: str = "#404040"
+
+
+class _Pickable(NamedTuple):
+    faces: bool = True
+    edges: bool = False
+    vertices: bool = False
 
 
 class _Press(NamedTuple):
@@ -124,6 +132,22 @@ def _check_directions(sight: Vector, view_up: Vector) -> None:
         raise ValueError(msg)
 
 
+def _get_item(
+    items: Sequence[Face | Edge | Vertex], found: tuple[int, Vector] | None
+) -> tuple[Face | Edge | Vertex, Vector] | None:
+    """Return the item that the viewer gives by its number, and the point."""
+    if found is None:
+        return None
+    number, point = found
+    return items[number], point
+
+
+def _list_numbers(
+    items: Collection[Face] | Collection[Edge] | Collection[Vertex], model: CadModel | None
+) -> list[int]:
+    return [item.index for item in items if item.model is model]
+
+
 def _rgb(color: QColor | str) -> tuple[float, float, float]:
     color = QColor(color)
     return color.redF(), color.greenF(), color.blueF()
@@ -148,10 +172,11 @@ class QtCadWidget(QOpenGLWidget):
     ``viewer_error`` marks an invalid viewer. Retry recreates it from the committed model.
     Cleanup waits for the owning context; permanent context loss retains native resources.
 
-    ``clicked`` emits a ``Pick`` when the user clicks a face without a drag, or presses Enter,
-    which picks at the center. ``hovered`` emits a ``Pick`` when the pointer has rested on a
-    face, then ``None`` when it is no longer there. ``camera_moved`` tells that the user moved the
-    camera: at the end of a drag, at each wheel step, and after a click on an axis.
+    ``clicked`` emits a ``Pick`` when the user clicks the model without a drag, or presses Enter,
+    which picks at the center. ``hovered`` emits a ``Pick`` when the pointer has rested on the
+    model, then ``None`` when it is no longer there. Both give faces, unless ``set_pickable`` adds
+    the edges and the vertices. ``camera_moved`` tells that the user moved the camera: at the end of
+    a drag, at each wheel step, and after a click on an axis.
     """
 
     clicked = Signal(object)
@@ -195,6 +220,7 @@ class QtCadWidget(QOpenGLWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._edges = _Edges()
+        self._pickable = _Pickable()
         self._groups: tuple[FaceGroup, ...] = ()
         self._other_opacity = 1.0
         self._has_file_colors = True
@@ -214,7 +240,7 @@ class QtCadWidget(QOpenGLWidget):
         self._cancel_move()  # It turns around the previous model.
         if self._viewer is not None:
             with self._current_context():
-                self._viewer.display(model, self._list_groups(model))
+                self._viewer.display(model, self._list_groups(model), self._list_marks(model))
         self._model = model
         if isinstance(self._view, Camera):
             self._view = _get_side(self._view)  # The viewer fits a new model.
@@ -224,7 +250,7 @@ class QtCadWidget(QOpenGLWidget):
     def clear_model(self) -> None:
         """Remove the model and leave the widget empty.
 
-        The groups stay, and keep the model of their faces in memory: see ``set_groups``.
+        The groups stay, and keep the model of their items in memory: see ``set_groups``.
 
         A removal that fails invalidates the viewer and raises a ``RuntimeError``, such as
         ``ViewerInvalidError``. A viewer that is already invalid stays invalid, without an error. In
@@ -258,11 +284,15 @@ class QtCadWidget(QOpenGLWidget):
         self._change_viewer(self._apply_colors)
 
     def set_groups(self, groups: Iterable[FaceGroup], *, other_opacity: float = 1.0) -> None:
-        """Draw groups of faces in their colors, and the other faces in gray without edges.
+        """Draw groups in their colors, and the faces in no group in gray without edges.
 
-        The widget ignores the faces of another model than the one it shows: after ``set_model``,
+        While the groups have edges or vertices but no face, the faces keep their own colors, and
+        ``other_opacity`` has no effect: a program can show the edge that the user clicked and
+        change nothing else.
+
+        The widget ignores the items of another model than the one it shows: after ``set_model``,
         set the groups of the new model. Until then, all its faces are other faces, which
-        ``other_opacity`` can hide. A face of several groups has the color of the last one.
+        ``other_opacity`` can hide. An item of several groups has the color of the last one.
 
         ``other_opacity`` goes from 0, which hides the other faces, to 1. The user cannot click
         hidden faces, and a fit ignores them. Without a group, the model has the colors of its file:
@@ -271,19 +301,36 @@ class QtCadWidget(QOpenGLWidget):
         if not 0 <= other_opacity <= 1:
             msg = "The opacity of the other faces must be between 0 and 1"
             raise ValueError(msg)
+        hid_faces = self._hides_faces()
         self._groups, self._other_opacity = tuple(groups), other_opacity
         self._change_viewer(self._apply_groups)
-        self._point_again()
+        # Colors keep what is under the pointer: a slot of `hovered` can color it. Hidden faces
+        # change it, and so does a mark on one of them, which can be clicked.
+        if hid_faces or self._hides_faces():
+            self._point_again()
 
     def set_file_colors(self, *, is_shown: bool) -> None:
         """Draw the model in the colors of its file, or in one color.
 
         A new widget uses the colors of the file. A face without a color in the file has the one
-        color of the widget. Groups replace these colors: see ``set_groups``. A failure emits
-        ``rendering_failed``.
+        color of the widget. Groups of faces replace these colors: see ``set_groups``. A failure
+        emits ``rendering_failed``.
         """
         self._has_file_colors = is_shown
         self._change_viewer(self._apply_colors)
+
+    def set_pickable(
+        self, *, faces: bool = True, edges: bool = False, vertices: bool = False
+    ) -> None:
+        """Choose what ``clicked`` and ``hovered`` give. A new widget gives only the faces.
+
+        A vertex wins over an edge, and an edge over a face, when it is within 5 pixels of the
+        pointer. The user cannot pick an edge or a vertex behind a face, nor an edge where the
+        surface continues smoothly, such as the line where a cylinder closes, unless a group draws
+        it. The other edges can be picked even when ``set_edges`` hides them.
+        """
+        self._pickable = _Pickable(faces, edges, vertices)
+        self._point_again()
 
     def _apply_groups(self, viewer: Viewer) -> None:
         self._apply_colors(viewer)
@@ -496,14 +543,21 @@ class QtCadWidget(QOpenGLWidget):
         viewer.set_background(_rgb(background))
         edges = self._edges
         viewer.set_style(
-            _rgb((_OTHER_COLORS if self._groups else _MODEL_COLORS)[is_dark]),
+            _rgb((_OTHER_COLORS if self._groups_color_faces() else _MODEL_COLORS)[is_dark]),
             edges.is_shown,
             edges.width * scale,
             _rgb(edges.color),
             self._list_groups(self._model, palette),
             self._other_opacity,
             self._has_file_colors,
+            self._list_marks(self._model, palette),
         )
+
+    def _groups_color_faces(self) -> bool:
+        """Whether the faces have the colors of the groups. Groups of edges leave them alone."""
+        has_faces = any(group.faces for group in self._groups)
+        has_others = any(group.edges or group.vertices for group in self._groups)
+        return bool(self._groups) and (has_faces or not has_others)
 
     def _list_groups(
         self, model: CadModel | None, palette: QPalette | None = None
@@ -512,14 +566,31 @@ class QtCadWidget(QOpenGLWidget):
 
         The faces of another model are ignored: their numbers would be those of other faces.
         """
-        is_dark = (palette or self.palette()).base().color().lightness() < _LIGHT
+        if not self._groups_color_faces():
+            return []
         return [
-            (
-                [face.index for face in group.faces if face.model is model],
-                _rgb(group.dark_color if is_dark else group.color),
-            )
+            (_list_numbers(group.faces, model), self._get_color(group, palette))
             for group in self._groups
         ]
+
+    def _hides_faces(self) -> bool:
+        return self._other_opacity == 0 and self._groups_color_faces()
+
+    def _list_marks(
+        self, model: CadModel | None, palette: QPalette | None = None
+    ) -> list[tuple[list[int], list[int], tuple[float, float, float]]]:
+        """List the numbers of the edges and the vertices in the same way."""
+        marks: list[tuple[list[int], list[int], tuple[float, float, float]]] = []
+        for group in self._groups:
+            edges = _list_numbers(group.edges, model)
+            vertices = _list_numbers(group.vertices, model)
+            if edges or vertices:
+                marks.append((edges, vertices, self._get_color(group, palette)))
+        return marks
+
+    def _get_color(self, group: FaceGroup, palette: QPalette | None) -> tuple[float, float, float]:
+        is_dark = (palette or self.palette()).base().color().lightness() < _LIGHT
+        return _rgb(group.dark_color if is_dark else group.color)
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -592,14 +663,28 @@ class QtCadWidget(QOpenGLWidget):
         if viewer is None or self.viewer_error is not None:
             return None
         with self._input_operation(), self._current_context():
-            found = viewer.pick(*self._pixel_position(position))
-            if found is None:
-                return None
-            assert self._model is not None  # The viewer found one of its faces.
-            number, point = found
-            face = self._model.faces[number]
-            return Pick(face, point, next(iter(face.list_parts()), None))
-        return None  # The error is reported.
+            found = self._find_item(viewer, *self._pixel_position(position))
+            if found is not None:
+                item, point = found
+                return Pick(item, point, next(iter(item.list_parts()), None))
+        return None  # also after an error, which is reported
+
+    def _find_item(
+        self, viewer: Viewer, x: int, y: int
+    ) -> tuple[Face | Edge | Vertex, Vector] | None:
+        model = self._model
+        if model is None:
+            return None
+        place, reach = (x, y), _REACH * self.devicePixelRatioF()
+        found: tuple[Face | Edge | Vertex, Vector] | None = None
+        # The model lists its items first: this releases the GIL, and the viewer needs them.
+        if self._pickable.vertices:
+            found = _get_item(model.list_vertices(), viewer.pick_vertex(place, reach))
+        if found is None and self._pickable.edges:
+            found = _get_item(model.list_edges(), viewer.pick_edge(place, reach))
+        if found is None and self._pickable.faces:
+            found = _get_item(model.faces, viewer.pick(x, y))
+        return found
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -758,7 +843,9 @@ class QtCadWidget(QOpenGLWidget):
         try:
             self._apply_colors(self._viewer)
             if self._model is not None:
-                self._viewer.display(self._model, self._list_groups(self._model))
+                self._viewer.display(
+                    self._model, self._list_groups(self._model), self._list_marks(self._model)
+                )
             self._place_camera(self._viewer)
         except BaseException:
             self._cleanup()

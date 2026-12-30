@@ -22,8 +22,8 @@ until version 1.0.
 - **Measure** with `measure_area`, `measure_length`, `measure_volume`, and `measure_distance`, which
   takes parts, faces, edges, and vertices.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.
-- **Show a model in a Qt window** with `QtCadWidget`: rotate, pan, zoom, click a face, and show
-  groups of faces in colors.
+- **Show a model in a Qt window** with `QtCadWidget`: rotate, pan, zoom, click a face, an
+  edge, or a vertex, and show groups of them in colors.
 - **Show a model in a ComposeUI app** with `GeometryView`, on Qt.
 - **A documentation site**, with a guide, examples, and the API reference, at
   <https://ehmoussi.github.io/composeui-cad/>.

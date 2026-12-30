@@ -19,12 +19,23 @@ display, removal of the model, drawing, picking, and view controls. `Viewer.inva
 without releasing resources. `Viewer.close()` releases resources and is safe to repeat. It requires
 the viewer's owning native context to be current.
 
-## The numbers of the faces
+## The numbers of the faces, edges, and vertices
 
 In Python, a face is a `Face` object, which knows its model. The native viewer knows only numbers.
 `QtCadWidget` gives it the numbers of the faces that belong to the model on the screen. The same
 number is another face in another model, so `Viewer.display` takes the groups together with a new
-model.
+model. Edges and vertices follow the same rule.
+
+## Picking
+
+OCCT finds the face under a pixel. The viewer finds the edges and the vertices itself: it projects
+their points on the screen, keeps those near the pixel, and takes the nearest one that no face
+hides. It looks for a triangle between the eye and the point, among those that it draws. OCCT is
+less exact. It compares the depths of edges to within a few pixels, so it can give an edge behind a
+thin wall. It also replaces a full cylinder by the exact one, which hides its own drawn edges.
+
+Between two searches, the viewer keeps the list of the edges and vertices, which it shares with the
+model, and a box around each face. The first search creates both.
 
 ## The previous context
 

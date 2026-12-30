@@ -5,12 +5,10 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -74,9 +72,7 @@ public:
         _missing_shapes(std::move(missing_shapes)), _undefined_references(undefined_references),
         _faces(std::make_shared<const ShapeIndex>(list_shapes(_shape, TopAbs_FACE))),
         _part_of_face(static_cast<std::size_t>(_faces->Extent()), NO_PART),
-        _face_keys(_part_of_face.size(), FaceOrigin{0, 0, 0}),
-        _parts_of_assembly(_file->assemblies.size()),
-        _boundaries(std::make_shared<LazyBoundaries>())
+        _parts_of_assembly(_file->assemblies.size())
   {
     for (std::size_t index = 0; index < _parts.size(); ++index)
     {
@@ -96,8 +92,10 @@ public:
     }
     std::sort(_other_parts.begin(), _other_parts.end());
     std::sort(_parts_by_key.begin(), _parts_by_key.end());
-    set_face_origins(list.face_origins);
-    _boundaries->changed_origins = std::move(list.changed_origins);
+    _face_keys =
+        std::make_shared<const std::vector<FaceOrigin>>(set_face_origins(list.face_origins));
+    _boundaries = std::make_shared<LazyBoundaries>(_shape, _faces, _face_keys,
+                                                   std::move(list.changed_origins));
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
@@ -168,7 +166,7 @@ public:
   }
   [[nodiscard]] std::string face_key(int face) const
   {
-    return make_face_key(*_file, _face_keys.at(static_cast<std::size_t>(face)));
+    return make_face_key(*_file, _face_keys->at(static_cast<std::size_t>(face)));
   }
   // The parts that this one of the file became, in increasing order
   [[nodiscard]] std::vector<int> find_parts(const std::string &key) const
@@ -185,7 +183,7 @@ public:
   // The origins of each face, by its number, which give the next model its keys
   [[nodiscard]] std::vector<std::vector<FaceOrigin>> list_face_origins() const
   {
-    std::vector<std::vector<FaceOrigin>> origins(_face_keys.size());
+    std::vector<std::vector<FaceOrigin>> origins(_face_keys->size());
     for (const auto &[origin, face] : _faces_by_origin)
     {
       origins.at(static_cast<std::size_t>(face)).push_back(origin);
@@ -196,19 +194,17 @@ public:
   // threads can call it.
   [[nodiscard]] const Boundaries &boundaries() const
   {
-    LazyBoundaries &lazy = *_boundaries;
-    std::call_once(lazy.is_ready, [&] {
-      lazy.value =
-          std::make_unique<const Boundaries>(_shape, *_faces, _face_keys, lazy.changed_origins);
-      lazy.changed_origins.reset();
-      lazy.is_done = true;
-    });
-    return *lazy.value;
+    return _boundaries->get();
+  }
+  // The same, for a viewer, which can live longer than the model
+  [[nodiscard]] const std::shared_ptr<LazyBoundaries> &shared_boundaries() const
+  {
+    return _boundaries;
   }
   // Whether `boundaries` only reads them
   [[nodiscard]] bool has_boundaries() const
   {
-    return _boundaries->is_done;
+    return _boundaries->is_ready();
   }
   // The parts that have one of these faces, in increasing order
   [[nodiscard]] std::vector<int> parts_of_faces(const std::vector<int> &faces) const
@@ -243,14 +239,6 @@ public:
 private:
   static constexpr int NO_PART = -1;
 
-  struct LazyBoundaries
-  {
-    std::once_flag is_ready;
-    std::atomic<bool> is_done = false;
-    std::optional<ChangedOrigins> changed_origins;
-    std::unique_ptr<const Boundaries> value;
-  };
-
   void add_place(int number)
   {
     const Part &part = _parts.at(static_cast<std::size_t>(number));
@@ -270,8 +258,9 @@ private:
 
   // The smallest origin gives the key: a face that comes from several has the key of the one
   // whose part is first in the file.
-  void set_face_origins(const std::vector<std::pair<int, FaceOrigin>> &origins)
+  std::vector<FaceOrigin> set_face_origins(const std::vector<std::pair<int, FaceOrigin>> &origins)
   {
+    std::vector<FaceOrigin> keys(static_cast<std::size_t>(_faces->Extent()), FaceOrigin{0, 0, 0});
     _faces_by_origin.reserve(origins.size());
     for (const auto &[face, origin] : origins)
     {
@@ -280,8 +269,9 @@ private:
     std::sort(_faces_by_origin.begin(), _faces_by_origin.end());
     for (auto pair = _faces_by_origin.rbegin(); pair != _faces_by_origin.rend(); ++pair)
     {
-      _face_keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
+      keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
     }
+    return keys;
   }
 
   TopoDS_Shape _shape;
@@ -295,13 +285,12 @@ private:
   // The faces that several parts share, which are few, each with a part after the first one
   std::vector<std::pair<int, int>> _other_parts;
   // What gives the key of each face
-  std::vector<FaceOrigin> _face_keys;
+  std::shared_ptr<const std::vector<FaceOrigin>> _face_keys;
   // The parts of each assembly, by its number
   std::vector<std::vector<int>> _parts_of_assembly;
   // Sorted, for the searches by key: a part or a face can have several origins
   std::vector<std::pair<int, int>> _parts_by_key;
   std::vector<std::pair<FaceOrigin, int>> _faces_by_origin;
-  // A `once_flag` cannot move, and a model can.
   std::shared_ptr<LazyBoundaries> _boundaries;
 };
 

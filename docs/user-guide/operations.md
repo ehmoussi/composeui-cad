@@ -23,7 +23,7 @@ parts that a new part comes from.
 - Both return a new model and do not change the first one. The new model has its own parts, faces,
   edges, and vertices: compute your groups again.
 - `fuse_parts` and `write_step` raise `ValueError` for a part of another model, or for a part in two
-  groups. A widget ignores the faces of another model.
+  groups. A widget ignores the faces, edges, and vertices of another model.
 - `sources` gives the [keys](read.md#keys-that-you-can-save) of the parts of the file, also after
   several operations. `cad_model.find_parts(key)` gives the part of the first model.
 - A saved key finds what its part or face became: `fused.find_parts(key)` gives the part that

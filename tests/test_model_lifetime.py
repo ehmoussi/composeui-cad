@@ -16,7 +16,7 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
-from composeui_cad import read_step
+from composeui_cad import Edge, Face, FaceGroup, Vertex, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
@@ -38,14 +38,23 @@ def run():
     else:
         raise AssertionError("Missing STEP file did not raise ValueError")
 
-    for x in range(80, 800, 80):
-        for y in range(60, 600, 60):
-            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
-            if picks:
-                break
-        if picks:
-            break
-    assert len(picks) == 1, "No click found the original model"
+    def click_until_a_pick():
+        for x in range(80, 800, 20):
+            for y in range(60, 600, 8):
+                picks.clear()
+                QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+                if picks:
+                    return picks[0]
+        raise AssertionError("No click found the model")
+
+    kept = [click_until_a_pick()]
+    widget.set_groups(
+        [FaceGroup([], "#ff0000", "#ff0000", model.list_edges(), model.list_vertices())]
+    )
+    for pickable in ({"edges": True}, {"vertices": True}):
+        widget.set_pickable(faces=False, **pickable)
+        kept.append(click_until_a_pick())
+    assert [type(pick.item) for pick in kept] == [Face, Edge, Vertex]
 
     destroyed = []
     widget.destroyed.connect(lambda: destroyed.append(True))

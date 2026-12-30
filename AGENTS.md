@@ -1,9 +1,9 @@
 # AGENTS.md
 
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
-files with their colors, give the face that the user clicks, and color groups of faces. The package
-also fuses, splits, measures, and writes the parts of a model. `GeometryView` shows a model in a
-ComposeUI application with Qt. The web view is not implemented yet.
+files with their colors, give the face, edge, or vertex that the user clicks, and color groups of
+them. The package also fuses, splits, measures, and writes the parts of a model. `GeometryView`
+shows a model in a ComposeUI application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
 nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and writes models, and
@@ -124,6 +124,9 @@ src/model.h                          # model that _core creates and _viewer disp
 src/model_keys.h                     # keys of the items of a model, and the assemblies
 src/model_edges.h                    # edges and vertices, what they touch, and their origins
 src/part_reader.h                    # reads the parts and assemblies of a file: names, colors, keys
+src/near_items.h                     # finds the edges and vertices near a place of the screen
+src/face_wall.h                      # tells whether a face hides a point
+src/marked_shape.h                   # draws the edges and vertices of the groups
 src/model_items.h                    # the parts, faces, edges, and other items that Python sees
 src/shape_geometry.h                 # reads outlines, surfaces, and curves for Python
 src/part_faces.h                     # numbers and colors of the faces of the parts

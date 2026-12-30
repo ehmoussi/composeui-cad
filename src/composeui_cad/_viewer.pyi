@@ -3,6 +3,11 @@ from typing_extensions import TypeAlias
 from composeui_cad._core import CadModel
 
 _Vector: TypeAlias = tuple[float, float, float]
+_Color: TypeAlias = tuple[float, float, float]
+# The numbers of its faces
+_FaceGroup: TypeAlias = tuple[list[int], _Color]
+# The numbers of its edges and of its vertices
+_MarkGroup: TypeAlias = tuple[list[int], list[int], _Color]
 
 class ContextRestoreError(RuntimeError): ...
 class ViewerInvalidError(RuntimeError): ...
@@ -16,23 +21,25 @@ class Viewer:
     def invalidate(self) -> None: ...
     def close(self) -> None: ...
     def __init__(self, width: int, height: int) -> None: ...
-    # The groups replace those of the style, whose faces are those of the previous model
+    # The groups and the marks replace those of the style, which are those of the previous model
     def display(
         self,
         model: CadModel,
-        groups: list[tuple[list[int], tuple[float, float, float]]] | None = None,
+        groups: list[_FaceGroup] | None = None,
+        marks: list[_MarkGroup] | None = None,
     ) -> None: ...
     def clear(self) -> None: ...
-    def set_background(self, color: tuple[float, float, float]) -> None: ...
+    def set_background(self, color: _Color) -> None: ...
     def set_style(
         self,
-        color: tuple[float, float, float],
+        color: _Color,
         has_edges: bool,
         edge_width: float,
-        edge_color: tuple[float, float, float],
-        groups: list[tuple[list[int], tuple[float, float, float]]],
+        edge_color: _Color,
+        groups: list[_FaceGroup],
         other_opacity: float,
         has_file_colors: bool,
+        marks: list[_MarkGroup],
     ) -> None: ...
     # Rotate around the center of gravity of the surface if the view shows the whole model, else
     # around the point of the model under this pixel, or the same center beside the model. Hidden
@@ -50,6 +57,10 @@ class Viewer:
     def camera(self) -> tuple[_Vector, _Vector, _Vector]: ...
     # The face under a pixel, from 0, and the point there; None beside the model
     def pick(self, x: int, y: int) -> tuple[int, _Vector] | None: ...
+    # The nearest one within `reach` pixels that no face hides, and its point there. An edge
+    # where the surface continues smoothly counts only in a mark
+    def pick_edge(self, place: tuple[int, int], reach: float) -> tuple[int, _Vector] | None: ...
+    def pick_vertex(self, place: tuple[int, int], reach: float) -> tuple[int, _Vector] | None: ...
     def redraw(self) -> None: ...
     def resize(self, width: int, height: int) -> None: ...
 

@@ -159,7 +159,7 @@ else:
         lambda: native.fit((0, 0, 1), (0, 1, 0)),
         lambda: native.set_camera(((0, 0, 1), (0, 0, 0), (0, 1, 0))),
         lambda: native.set_background((1, 1, 1)),
-        lambda: native.set_style((1, 1, 1), True, 1, (0, 0, 0), [], 1, True),
+        lambda: native.set_style((1, 1, 1), True, 1, (0, 0, 0), [], 1, True, []),
         native.redraw,
         lambda: native.resize(100, 100),
         lambda: widget.set_model(replacement),

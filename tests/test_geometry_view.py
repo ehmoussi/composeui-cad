@@ -23,7 +23,7 @@ from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
 from tests.approx import approx
 from tests.images import count_red, find_top_dot
-from tests.mouse import rest_mouse
+from tests.mouse import project, rest_mouse
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -33,6 +33,7 @@ SCREW_STEP_FILE = DATA / "screw.step"
 ASSEMBLY_STEP_FILE = DATA / "assembly.step"
 LINKRODS_STEP_FILE = DATA / "linkrods.step"
 ANTENNA_STEP_FILE = DATA / "antenna.step"
+LOOSE_EDGE_STEP_FILE = DATA / "loose_edge.step"
 # Import the tested package, not the editable one that a finder can add.
 FIND_PACKAGE = """
 import sys
@@ -425,6 +426,56 @@ def test_view_shows_its_groups_and_names_them_in_a_click(qtbot: QtBot, tmp_path:
     opened.load_state(tmp_path / "study.json")
     assert opened.geometry.shown_groups == ["missing"]
     assert opened.geometry.other_faces is cui.OtherCells.HIDDEN
+
+
+def test_view_gives_and_colors_edges_and_vertices(qtbot: QtBot) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    model = view.cad_model = read_step(LOOSE_EDGE_STEP_FILE)
+    view.camera = cui.MeshCamera(position=(5, -3, 150), focal_point=(5, -3, 0), view_up=(0, 1, 0))
+    window, widget = _show(qtbot, main_view)
+    picks: list[GeometryPick] = []
+    view.clicked.connect(picks.append)
+
+    def click(x: float, y: float) -> GeometryPick:
+        place = QPoint(*(round(at) for at in project(widget, (x, y, 0))))
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+        rest_mouse(qtbot, widget, place)
+        return picks[-1]
+
+    assert isinstance(click(10, -19.5).item, composeui_cad.Face)
+    view.pickable = ["edges", "vertices"]
+    count = len(picks)
+    edge, vertex = click(10, -20).item, click(-20, -20).item
+    assert (type(edge), type(vertex)) == (composeui_cad.Edge, composeui_cad.Vertex)
+    assert _hover_text(window) is not None
+    assert f"Vertex: {vertex.index}\n" in str(_hover_text(window))
+    click(10, -20)
+    assert f"Edge: {edge.index}\n" in str(_hover_text(window))
+    assert picks[count].part == model.parts[0]
+
+    plain = widget.grabFramebuffer()
+    view.groups = {"ends": [vertex], "all": [edge, vertex, *model.faces]}
+    view.shown_groups = ["ends"]
+    marked = widget.grabFramebuffer()
+    assert marked != plain
+    assert marked.pixel(widget.rect().center()) == plain.pixel(widget.rect().center())
+    assert click(-20, -20).group == "ends"
+    assert picks[-1].groups == ("ends", "all")
+    view.groups = {"side": [edge]}
+    view.shown_groups = ["side"]
+    x, y = (round(at) for at in project(widget, (10, -20, 0)))
+    assert widget.grabFramebuffer().pixel(x, y) != plain.pixel(x, y)
+    view.groups = {"ends": [vertex], "all": [edge, vertex, *model.faces]}
+    view.shown_groups = ["ends", "all"]  # The first color is the one of the model.
+    assert widget.grabFramebuffer().pixel(widget.rect().center()) != plain.pixel(
+        widget.rect().center()
+    )
+
+
+def test_unknown_pickable_is_rejected() -> None:
+    with pytest.raises(ValueError, match="pickable"):
+        GeometryView(pickable=["face"])  # type: ignore[list-item]
 
 
 def test_text_at_the_mouse_stays_inside_the_view(qtbot: QtBot) -> None:

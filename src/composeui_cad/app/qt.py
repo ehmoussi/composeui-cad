@@ -12,6 +12,7 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from qtpy.QtWidgets import QFileDialog
 from typing_extensions import override
 
+from composeui_cad import Edge, Face, Vertex
 from composeui_cad._qt_platform import select_egl
 from composeui_cad._up_axis import turn_up
 from composeui_cad.app.view import GeometryPick, write_hover_text
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
-    from composeui_cad import CadModel, Face
+    from composeui_cad import CadModel
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
@@ -55,6 +56,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
             {
                 "cad_model": self._refresh_cad_model,
                 "groups": self._refresh_groups,
+                "pickable": self._refresh_pickable,
                 "shown_groups": self._refresh_shown_groups,
                 "other_faces": self._refresh_other_faces,
                 "file_colors": self._refresh_file_colors,
@@ -156,7 +158,10 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._view.camera_changed.emit()
 
     def _refresh_groups(
-        self, view: GeometryView, widget: QGeometry, value: dict[str, Collection[Face]]
+        self,
+        view: GeometryView,
+        widget: QGeometry,
+        value: dict[str, Collection[Face | Edge | Vertex]],
     ) -> None:
         self._show_groups(widget, value, view.shown_groups, view.other_faces)
 
@@ -171,6 +176,12 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._show_groups(widget, view.groups, view.shown_groups, value)
 
     @staticmethod
+    def _refresh_pickable(_view: GeometryView, widget: QGeometry, value: Collection[str]) -> None:
+        widget.canvas.set_pickable(
+            faces="faces" in value, edges="edges" in value, vertices="vertices" in value
+        )
+
+    @staticmethod
     def _refresh_file_colors(
         _view: GeometryView,
         widget: QGeometry,
@@ -180,21 +191,26 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
 
     @staticmethod
     def _show_groups(
-        widget: QGeometry, groups: dict[str, Collection[Face]], names: list[str], others: OtherCells
+        widget: QGeometry,
+        groups: dict[str, Collection[Face | Edge | Vertex]],
+        names: list[str],
+        others: OtherCells,
     ) -> None:
         from composeui_cad.viewer import FaceGroup  # noqa: PLC0415  # Loads OpenGL.
 
-        widget.canvas.set_groups(
-            [
+        shown: list[FaceGroup] = []
+        for index, name in enumerate(names):
+            items = groups.get(name, ())
+            shown.append(
                 FaceGroup(
-                    groups.get(name, []),
-                    series_color(index, is_dark=False),
-                    series_color(index, is_dark=True),
+                    faces=[item for item in items if isinstance(item, Face)],
+                    edges=[item for item in items if isinstance(item, Edge)],
+                    vertices=[item for item in items if isinstance(item, Vertex)],
+                    color=series_color(index, is_dark=False),
+                    dark_color=series_color(index, is_dark=True),
                 )
-                for index, name in enumerate(names)
-            ],
-            other_opacity=_OTHER_OPACITIES[others],
-        )
+            )
+        widget.canvas.set_groups(shown, other_opacity=_OTHER_OPACITIES[others])
 
     @staticmethod
     def _refresh_edges(
@@ -303,7 +319,8 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         pick = widget.canvas.hovered_pick
         if pick is not None:
             name = None if pick.part is None else pick.part.name
-            text = write_hover_text(value, pick.item.index, pick.point, name)
+            item = (type(pick.item).__name__.lower(), pick.item.index)
+            text = write_hover_text(value, item, pick.point, name)
             widget.show_hover_text(text)
 
     def _report_failure(self, message: str) -> None:

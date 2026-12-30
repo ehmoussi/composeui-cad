@@ -3,7 +3,10 @@
 #include "model_keys.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -87,6 +90,10 @@ public:
   [[nodiscard]] int size() const
   {
     return _shapes.Extent();
+  }
+  [[nodiscard]] bool has(int number) const
+  {
+    return number >= 0 && number < size();
   }
   [[nodiscard]] const TopoDS_Shape &get(int number) const
   {
@@ -246,6 +253,43 @@ private:
   std::vector<std::pair<int, int>> _faces_of_edges;
   std::vector<std::pair<int, int>> _faces_of_vertices;
   std::vector<std::pair<int, int>> _edges_of_vertices;
+};
+
+// The edges and vertices of a model, which the first use lists. It has what it needs for that, so
+// it can live longer than the model.
+class LazyBoundaries
+{
+public:
+  LazyBoundaries(TopoDS_Shape shape, std::shared_ptr<const ShapeIndex> faces,
+                 std::shared_ptr<const std::vector<FaceOrigin>> face_keys,
+                 std::optional<ChangedOrigins> changed)
+      : _shape(std::move(shape)), _faces(std::move(faces)), _face_keys(std::move(face_keys)),
+        _changed(std::move(changed))
+  {
+  }
+  // Several threads can call it.
+  [[nodiscard]] const Boundaries &get()
+  {
+    std::call_once(_once, [&] {
+      _value = std::make_unique<const Boundaries>(_shape, *_faces, *_face_keys, _changed);
+      _changed.reset();
+      _is_ready = true;
+    });
+    return *_value;
+  }
+  [[nodiscard]] bool is_ready() const
+  {
+    return _is_ready;
+  }
+
+private:
+  TopoDS_Shape _shape;
+  std::shared_ptr<const ShapeIndex> _faces;
+  std::shared_ptr<const std::vector<FaceOrigin>> _face_keys;
+  std::optional<ChangedOrigins> _changed;
+  std::once_flag _once;
+  std::atomic<bool> _is_ready = false;
+  std::unique_ptr<const Boundaries> _value;
 };
 
 } // namespace composeui_cad
