@@ -23,6 +23,7 @@ WAYLAND_TESTS = [
     "tests/test_model_preparation.py",
     "tests/test_model_lifetime.py",
     "tests/test_geometry_view.py",
+    "tests/test_picking.py",
 ]
 WESTON_TIMEOUT = 10
 # Several processes run each suite. All of them load this plugin.

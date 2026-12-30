@@ -13,8 +13,8 @@ else.
 ## Planned
 
 - **The web:** `GeometryView` in a ComposeUI app that runs in a browser.
-- **Interaction:** the selection of parts and edges, and access to the mouse events and to temporary
-  drawings, so that an app can build its own tools.
+- **Interaction:** access to the mouse events and to temporary drawings, so that an app can build
+  its own tools.
 - **Transformations:** more operations on existing parts, such as move and cut.
 
 ## Not planned for now

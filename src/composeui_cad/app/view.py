@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import TYPE_CHECKING, Optional, Union
+from typing import TYPE_CHECKING, Literal, Optional, Union
 
 import attrs
 from composeui import (
@@ -21,7 +21,7 @@ from composeui import (
 )
 from composeui.core.signal import SignalNoArgs
 
-from composeui_cad import CadModel, Face, Part
+from composeui_cad import CadModel, Edge, Face, Part, Vertex
 from composeui_cad._up_axis import UpAxis
 
 if TYPE_CHECKING:
@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 HOVER_TEXTS: Mapping[str, str] = {
     "part": "Part: {name}",
     "face": "Face: {number}",
+    "edge": "Edge: {number}",
+    "vertex": "Vertex: {number}",
     "point": "Point: {x}, {y}, {z}",
 }
 
@@ -42,13 +44,13 @@ class GeometryPick:
     """
 
     #: what the user clicked
-    item: Face
+    item: Union[Face, Edge, Vertex]
     #: the point of the model there: x, y, and z, in millimeters. ``read_step`` converts
     #: the lengths of the file
     point: tuple[float, float, float]
-    #: the shown group whose color the face has, or ``None``
+    #: the shown group whose color it has, or ``None``
     group: Optional[str] = None
-    #: all the groups that have the face, in the order of ``GeometryView.groups``
+    #: all the groups that have it, in the order of ``GeometryView.groups``
     groups: tuple[str, ...] = ()
     #: the part that has it, or the first one if several parts share it. ``None`` if no part has it
     part: Optional[Part] = None
@@ -56,14 +58,18 @@ class GeometryPick:
 
 def write_hover_text(
     texts: Mapping[str, str],
-    face_number: int,
+    item: tuple[str, int],
     point: tuple[float, float, float],
     part_name: str | None,
 ) -> str:
-    """Return the text of the place where the mouse rests. A part without a name has no line."""
+    """Return the text of the place where the mouse rests. A part without a name has no line.
+
+    ``item`` is the name of a line, such as "face", and a number.
+    """
+    name, number = item
     x, y, z = (f"{coordinate:.6g}" for coordinate in point)
     values: dict[str, dict[str, object]] = {
-        "face": {"number": face_number},
+        name: {"number": number},
         "point": {"x": x, "y": y, "z": z},
     }
     if part_name is not None:
@@ -83,7 +89,8 @@ def _check_hover_texts(
         msg = f"A geometry view has no text {sorted(unknown)} at the mouse"
         raise ValueError(msg)
     try:
-        write_hover_text(texts, 0, (0.0, 0.0, 0.0), "")
+        for name in ("face", "edge", "vertex"):
+            write_hover_text(texts, (name, 0), (0.0, 0.0, 0.0), "")
     except (ValueError, LookupError, AttributeError) as error:
         msg = f"Cannot write a text at the mouse: see {dict(HOVER_TEXTS)}"
         raise ValueError(msg) from error
@@ -95,8 +102,8 @@ class GeometryView(EnlargeMixin, View):
 
     Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
     left button, moves it with the middle button, and zooms with the wheel. ``clicked`` emits the
-    face that the user clicks. A saved study contains ``camera``,
-    ``shown_groups``, and ``other_faces``, not the model nor ``groups``.
+    face that the user clicks, or the edge or the vertex if ``pickable`` has them. A saved study
+    contains ``camera``, ``shown_groups``, and ``other_faces``, not the model nor ``groups``.
 
     The view works on Linux, on Wayland and on X11, and on Windows with the driver of the graphics
     card. ``failed`` tells when the view cannot show the model.
@@ -109,20 +116,33 @@ class GeometryView(EnlargeMixin, View):
     description: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the model shown; ``None`` leaves the view empty
     cad_model: Optional[CadModel] = attrs.field(default=None, metadata={OMIT: True})
-    #: the faces of each group, by its name, for example ``Part.faces``. Those of another model than
-    #: ``cad_model`` are ignored, but keep their model in memory: set the groups again with a new
-    #: model
-    groups: dict[str, Collection[Face]] = attrs.field(
-        factory=dict[str, Collection[Face]], metadata={OMIT: True}
+    #: the faces, edges, and vertices of each group, by its name, for example ``Part.faces``. Those
+    #: of another model than ``cad_model`` are ignored, but keep their model in memory: set the
+    #: groups again with a new model
+    groups: dict[str, Collection[Union[Face, Edge, Vertex]]] = attrs.field(
+        factory=dict[str, Collection[Union[Face, Edge, Vertex]]], metadata={OMIT: True}
     )
     #: the names of the groups shown, each in its color; empty: the whole model, in the colors
-    #: that ``file_colors`` gives. A name that ``groups`` does not have shows nothing. A face of
-    #: several has the last one's color
+    #: that ``file_colors`` gives. A name that ``groups`` does not have shows nothing. An item of
+    #: several has the last one's color. While they have edges or vertices but no face, the faces
+    #: keep their colors
     shown_groups: list[str] = attrs.field(factory=list[str])
-    #: how the faces in none of the shown groups are drawn, while groups are shown
+    #: how the faces in none of the shown groups are drawn. It has no effect while no group is
+    #: shown, or while the shown groups have edges or vertices but no face
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
-    #: ``True`` draws the model in the colors of its file, while no group is shown. A face without a
-    #: color in the file, or ``False``, has the color of the view
+    #: what the user can click: "faces", "edges", and "vertices". A vertex wins over an edge, and an
+    #: edge over a face, when it is within 5 pixels of the mouse. What a face hides cannot be
+    #: clicked, nor an edge where the surface continues smoothly, such as the line where a cylinder
+    #: closes
+    pickable: Collection[Literal["faces", "edges", "vertices"]] = attrs.field(
+        default=("faces",),
+        validator=attrs.validators.deep_iterable(
+            attrs.validators.in_(("faces", "edges", "vertices"))
+        ),
+        metadata={OMIT: True},
+    )
+    #: ``True`` draws the model in the colors of its file, while no shown group colors the faces. A
+    #: face without a color in the file, or ``False``, has the color of the view
     file_colors: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the axis of the model that points up: "x", "y", or "z". It applies when ``camera`` is
     #: ``None`` or a preset, and to a click on an axis. It does not change the model or its points
@@ -149,9 +169,9 @@ class GeometryView(EnlargeMixin, View):
     orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the text of the button that saves the view's image
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
-    #: the text that shows where the mouse rests, by line: "part", with ``{name}``, "face", with
-    #: ``{number}``, and "point", with ``{x}``, ``{y}``, and ``{z}``. The line of a part without a
-    #: name does not show. A line left out does not show, and an empty dict shows
+    #: the text that shows where the mouse rests, by line: "part", with ``{name}``, "face", "edge",
+    #: and "vertex", with ``{number}``, and "point", with ``{x}``, ``{y}``, and ``{z}``. The line of
+    #: a part without a name does not show. A line left out does not show, and an empty dict shows
     #: nothing. Another line or placeholder raises a ``ValueError``
     hover_texts: dict[str, str] = attrs.field(
         factory=lambda: dict(HOVER_TEXTS),
@@ -162,7 +182,8 @@ class GeometryView(EnlargeMixin, View):
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; ``camera`` already holds the new one
     camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
-    #: the user clicked a face without a drag, or pressed Enter, which picks at the center
+    #: the user clicked an item of ``pickable`` without a drag, or pressed Enter, which picks at the
+    #: center
     clicked: Signal[GeometryPick] = attrs.Factory(Signal[GeometryPick])
     #: the view cannot show the model; it emits the reason. The view is then empty. A new
     #: ``cad_model`` tries again.

@@ -20,7 +20,8 @@ display. The 3D view is a Qt widget, for any Qt app.
 - [Measure](user-guide/measures.md) areas, lengths, volumes, and distances.
 - [Fuse, split, and check parts](user-guide/operations.md).
 - [Write a file](user-guide/write.md), in STEP or BREP.
-- [Show a model in a Qt window](user-guide/qt-widget.md), and know which face the user clicks.
+- [Show a model in a Qt window](user-guide/qt-widget.md), and know which face, edge,
+  or vertex the user clicks.
 - [Show a model in a ComposeUI app](user-guide/composeui-view.md).
 
 ## Find your way

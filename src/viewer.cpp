@@ -5,10 +5,15 @@
 #include <nanobind/stl/tuple.h>    // IWYU pragma: keep
 #include <nanobind/stl/vector.h>   // IWYU pragma: keep
 
+// Before the headers that include OCCT: see its comment about windows.h.
 #include "gl_context.h"
+
+#include "face_wall.h"
 #include "gl_operation.h"
+#include "marked_shape.h"
 #include "model.h"
 #include "model_edges.h"
+#include "near_items.h"
 #include "occt_handle.h"
 #include "part_faces.h"
 
@@ -20,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -61,7 +67,9 @@
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <gp_Dir.hxx>
@@ -70,10 +78,21 @@
 #include <gp_XYZ.hxx>
 
 namespace nb = nanobind;
+using composeui_cad::Boundaries;
 using composeui_cad::CadModel;
+using composeui_cad::FaceWall;
 using composeui_cad::FileColor;
 using composeui_cad::find_color;
+using composeui_cad::is_nearer;
+using composeui_cad::is_smooth;
+using composeui_cad::LazyBoundaries;
+using composeui_cad::list_points;
+using composeui_cad::Mark;
+using composeui_cad::MarkedShape;
+using composeui_cad::NearItem;
 using composeui_cad::Part;
+using composeui_cad::Screen;
+using composeui_cad::Sight;
 
 namespace
 {
@@ -127,6 +146,15 @@ using FaceMap = composeui_cad::ShapeIndex;
 // The numbers of the faces of a group, from 0, and their color.
 using FaceGroup = std::pair<std::vector<int>, Color>;
 
+// The numbers of the edges and of the vertices of a group, from 0, and their color
+using MarkGroup = std::tuple<std::vector<int>, std::vector<int>, Color>;
+constexpr std::size_t MARKED_EDGES = 0;
+constexpr std::size_t MARKED_VERTICES = 1;
+
+// An edge of a group is wider than the others, and a vertex, which has no size, is a larger point.
+constexpr double MARK_WIDTH_SHARE = 3.0;
+constexpr double MARK_SIZE_SHARE = 7.0;
+
 struct Style
 {
   // Of the model, or of the faces in no group
@@ -140,13 +168,15 @@ struct Style
   double other_opacity = 1.0;
   // Without a group, whether the model has the colors of its file
   bool has_file_colors = true;
+  // Drawn over the edges of the faces
+  std::vector<MarkGroup> marks;
 };
 
 bool is_same(const Style &first, const Style &second)
 {
   const auto tie = [](const Style &style) {
     return std::tie(style.color, style.has_edges, style.edge_width, style.edge_color, style.groups,
-                    style.other_opacity, style.has_file_colors);
+                    style.other_opacity, style.has_file_colors, style.marks);
   };
   return tie(first) == tie(second);
 }
@@ -405,6 +435,46 @@ void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &faces,
   }
 }
 
+// What the groups draw over the faces. The last group of an edge or a vertex wins.
+std::vector<Mark> make_marks(LazyBoundaries &lazy, const Style &style)
+{
+  std::vector<Mark> marks;
+  std::set<int> marked_edges;
+  std::set<int> marked_vertices;
+  for (auto group = style.marks.rbegin(); group != style.marks.rend(); ++group)
+  {
+    const auto &[edges, vertices, color] = *group;
+    // Only here: a model without a mark does not need the list of its edges.
+    const Boundaries &boundaries = lazy.get();
+    Mark mark;
+    mark.color = to_occt_color(color);
+    mark.line_width = style.edge_width * MARK_WIDTH_SHARE;
+    mark.point_size = style.edge_width * MARK_SIZE_SHARE;
+    for (const int edge : edges)
+    {
+      // A group can name items that this model does not have.
+      if (!boundaries.edges().has(edge) || !marked_edges.insert(edge).second)
+      {
+        continue;
+      }
+      if (auto line = list_points(TopoDS::Edge(boundaries.edges().get(edge))); !line.empty())
+      {
+        mark.lines.push_back(std::move(line));
+      }
+    }
+    for (const int vertex : vertices)
+    {
+      if (boundaries.vertices().has(vertex) && marked_vertices.insert(vertex).second)
+      {
+        mark.points.push_back(BRep_Tool::Pnt(TopoDS::Vertex(boundaries.vertices().get(vertex))));
+      }
+    }
+    marks.push_back(std::move(mark));
+  }
+  std::reverse(marks.begin(), marks.end()); // The last group is drawn over the others.
+  return marks;
+}
+
 class ViewerInvalidError : public std::runtime_error
 {
 public:
@@ -418,7 +488,7 @@ struct ViewerResources
   Handle(V3d_View) _view;
   Handle(Aspect_NeutralWindow) _window;
   Handle(AIS_InteractiveContext) _context;
-  Handle(AIS_ColoredShape) _shape;
+  Handle(MarkedShape) _shape;
 };
 
 class Viewer : private ViewerResources
@@ -552,11 +622,13 @@ public:
 
   // The numbers of the faces in the groups of the style are those of one model. A new model can
   // come with its own groups: the previous ones would color other faces.
-  void display(const CadModel &model, std::optional<std::vector<FaceGroup>> groups)
+  void display(const CadModel &model, std::optional<std::vector<FaceGroup>> groups,
+               std::optional<std::vector<MarkGroup>> marks)
   {
     run_operation(
         [&] {
-          Handle(AIS_ColoredShape) candidate = make_handle<AIS_ColoredShape>(model.shape());
+          Handle(MarkedShape) candidate = make_handle<MarkedShape>(model.shape());
+          std::shared_ptr<LazyBoundaries> boundaries = model.shared_boundaries();
           std::shared_ptr<const FaceMap> faces = model.shared_faces();
           // `_core` created the triangles. OCCT would check them again, and try again to create
           // those that it could not.
@@ -570,7 +642,12 @@ public:
           {
             style.groups = std::move(*groups);
           }
+          if (marks)
+          {
+            style.marks = std::move(*marks);
+          }
           apply_style(candidate, *faces, file_colors, style);
+          candidate->set_marks(make_marks(*boundaries, style));
           try
           {
             _context->SetDisplayMode(candidate, AIS_Shaded, false);
@@ -601,6 +678,8 @@ public:
             _shape = std::move(candidate);
             _style = std::move(style);
             _faces = std::move(faces);
+            _boundaries = std::move(boundaries);
+            _walls.reset();
             _file_colors = std::move(file_colors);
             _has_loose_parts = has_loose_parts(model.shape());
             _is_pickable = false;
@@ -625,6 +704,8 @@ public:
         _context->Remove(_shape, false);
         _shape.Nullify();
         _faces = std::make_shared<const FaceMap>();
+        _boundaries.reset();
+        _walls.reset();
         _file_colors.clear();
         _gravity_center.reset();
       }
@@ -637,12 +718,13 @@ public:
   }
 
   void set_style(const Color &color, bool has_edges, double edge_width, const Color &edge_color,
-                 std::vector<FaceGroup> groups, double other_opacity, bool has_file_colors)
+                 std::vector<FaceGroup> groups, double other_opacity, bool has_file_colors,
+                 std::vector<MarkGroup> marks)
   {
     run_operation([&] {
       const Style style = {
-          color,         has_edges,       edge_width, edge_color, std::move(groups),
-          other_opacity, has_file_colors,
+          color,         has_edges,       edge_width,       edge_color, std::move(groups),
+          other_opacity, has_file_colors, std::move(marks),
       };
       if (is_same(style, _style))
       {
@@ -653,10 +735,12 @@ public:
       if (_shape)
       {
         apply_style(_shape, *_faces, _file_colors, _style);
+        _shape->set_marks(make_marks(*_boundaries, _style));
         _context->RecomputePrsOnly(_shape, false);
         if (changes_hidden_faces)
         {
           _gravity_center.reset();
+          _walls.reset();
           _context->RecomputeSelectionOnly(_shape);
         }
       }
@@ -748,6 +832,20 @@ public:
   std::optional<std::pair<int, Vector>> pick(int x, int y)
   {
     return run_operation([&] { return find_pick(x, y); });
+  }
+
+  // The nearest edge within `reach` pixels of a pixel that no face hides, and its point there
+  std::optional<std::pair<int, Vector>> pick_edge(const std::array<int, 2> &place, double reach)
+  {
+    return run_operation(
+        [&] { return _shape ? find_visible(find_near_edges(place, reach)) : std::nullopt; });
+  }
+
+  // The same for a vertex
+  std::optional<std::pair<int, Vector>> pick_vertex(const std::array<int, 2> &place, double reach)
+  {
+    return run_operation(
+        [&] { return _shape ? find_visible(find_near_vertices(place, reach)) : std::nullopt; });
   }
 
   void redraw()
@@ -852,6 +950,18 @@ private:
         include(find_node(mesh, number));
       }
     }
+    const auto include_all = [&](const std::vector<gp_Pnt> &points) {
+      for (const gp_Pnt &point : points)
+      {
+        include(point.XYZ());
+      }
+    };
+    // A face can be hidden, and not its edge.
+    for (const Mark &mark : _shape->marks())
+    {
+      include_all(mark.points);
+      std::for_each(mark.lines.begin(), mark.lines.end(), include_all);
+    }
     // OCCT draws the edges of a face that it could not divide into triangles.
     const bool draws_other_parts =
         _has_loose_parts || std::any_of(meshes.begin(), meshes.end(),
@@ -922,6 +1032,119 @@ private:
     }
     const gp_Pnt point = selector->PickedPoint(1);
     return std::pair{face - 1, Vector{point.X(), point.Y(), point.Z()}};
+  }
+
+  [[nodiscard]] Screen make_screen(const std::array<int, 2> &place) const
+  {
+    int width = 0;
+    int height = 0;
+    _window->Size(width, height);
+    return {_view->Camera(), {{width, height}, place}};
+  }
+
+  // Whether the style shows each face, by its number from 0
+  [[nodiscard]] std::vector<bool> list_shown_faces() const
+  {
+    const std::vector<std::size_t> group_of_face = find_groups(*_faces, _style);
+    std::vector<bool> shown(group_of_face.size(), true);
+    if (hides_faces(_style))
+    {
+      std::transform(group_of_face.begin(), group_of_face.end(), shown.begin(),
+                     [&](std::size_t group) { return group < _style.groups.size(); });
+    }
+    return shown;
+  }
+
+  // An edge or a vertex shows with one of its faces. No style hides one that is in no face.
+  static bool is_shown(const std::vector<int> &faces, const std::vector<bool> &shown)
+  {
+    return faces.empty() || std::any_of(faces.begin(), faces.end(), [&](int face) {
+             return shown.at(static_cast<std::size_t>(face));
+           });
+  }
+
+  // The edges, or the vertices, that the groups draw, also on hidden faces
+  template <std::size_t Items> [[nodiscard]] std::set<int> list_marked() const
+  {
+    std::set<int> marked;
+    for (const MarkGroup &group : _style.marks)
+    {
+      const std::vector<int> &numbers = std::get<Items>(group);
+      marked.insert(numbers.begin(), numbers.end());
+    }
+    return marked;
+  }
+
+  // An edge that the view does not draw counts only in a mark.
+  [[nodiscard]] std::vector<NearItem> find_near_edges(const std::array<int, 2> &place,
+                                                      double reach) const
+  {
+    const Boundaries &boundaries = _boundaries->get();
+    const Screen screen = make_screen(place);
+    const std::vector<bool> shown = list_shown_faces();
+    const std::set<int> marked = list_marked<MARKED_EDGES>();
+    std::vector<NearItem> items;
+    for (int number = 0; number < boundaries.edges().size(); ++number)
+    {
+      const TopoDS_Edge &edge = TopoDS::Edge(boundaries.edges().get(number));
+      if (marked.count(number) > 0 ||
+          (!is_smooth(edge) && is_shown(boundaries.faces_of_edge(number), shown)))
+      {
+        screen.add_line(items, number, list_points(edge), reach);
+      }
+    }
+    return items;
+  }
+
+  [[nodiscard]] std::vector<NearItem> find_near_vertices(const std::array<int, 2> &place,
+                                                         double reach) const
+  {
+    const Boundaries &boundaries = _boundaries->get();
+    const Screen screen = make_screen(place);
+    const std::vector<bool> shown = list_shown_faces();
+    const std::set<int> marked = list_marked<MARKED_VERTICES>();
+    std::vector<NearItem> items;
+    for (int number = 0; number < boundaries.vertices().size(); ++number)
+    {
+      const TopoDS_Vertex &vertex = TopoDS::Vertex(boundaries.vertices().get(number));
+      const auto item = screen.find_vertex(BRep_Tool::Pnt(vertex), number);
+      if (item && item->gap <= reach &&
+          (marked.count(number) > 0 || is_shown(boundaries.faces_of_vertex(number), shown)))
+      {
+        items.push_back(*item);
+      }
+    }
+    return items;
+  }
+
+  // The nearest item that no face hides. OCCT can choose an edge behind a thin wall: it compares
+  // depths to within a few pixels.
+  std::optional<std::pair<int, Vector>> find_visible(std::vector<NearItem> items)
+  {
+    std::sort(items.begin(), items.end(), is_nearer);
+    const gp_Pnt eye = _view->Camera()->Eye();
+    const auto item = std::find_if(items.begin(), items.end(), [&](const NearItem &candidate) {
+      return !is_hidden({eye, candidate.point});
+    });
+    if (item == items.end())
+    {
+      return std::nullopt;
+    }
+    return std::pair{item->number, Vector{item->point.X(), item->point.Y(), item->point.Z()}};
+  }
+
+  bool is_hidden(const Sight &sight)
+  {
+    if (!_walls)
+    {
+      _walls.emplace();
+      for (const Mesh &mesh : find_shown_meshes(*_faces, _style))
+      {
+        _walls->emplace_back(mesh.triangles, mesh.location);
+      }
+    }
+    return std::any_of(_walls->begin(), _walls->end(),
+                       [&](const FaceWall &wall) { return wall.hides(sight); });
   }
 
   static void check_directions(const gp_Vec &sight, const gp_Vec &view_up)
@@ -995,6 +1218,10 @@ private:
   Style _style;
   // The faces of the shape by their numbers, from 1
   std::shared_ptr<const FaceMap> _faces = std::make_shared<const FaceMap>();
+  // While there is a shape
+  std::shared_ptr<LazyBoundaries> _boundaries;
+  // The faces shown, once the user points at an edge or a vertex
+  std::optional<std::vector<FaceWall>> _walls;
   std::vector<FaceGroup> _file_colors;
   bool _has_loose_parts = false;
   bool _is_pickable = false;
@@ -1041,7 +1268,8 @@ NB_MODULE(_viewer, m)
       .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
-      .def("display", &Viewer::display, nb::arg("model"), nb::arg("groups") = nb::none())
+      .def("display", &Viewer::display, nb::arg("model"), nb::arg("groups") = nb::none(),
+           nb::arg("marks") = nb::none())
       .def("clear", &Viewer::clear)
       .def("set_background", &Viewer::set_background)
       .def("set_style", &Viewer::set_style)
@@ -1054,6 +1282,8 @@ NB_MODULE(_viewer, m)
       .def("set_camera", &Viewer::set_camera)
       .def("camera", &Viewer::camera)
       .def("pick", &Viewer::pick)
+      .def("pick_edge", &Viewer::pick_edge)
+      .def("pick_vertex", &Viewer::pick_vertex)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 

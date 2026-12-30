@@ -18,20 +18,59 @@ app.exec()
 ```
 
 The user rotates the model with the left button, moves it with the middle button, and zooms with the
-wheel. A left click without a move clicks a face.
+wheel. A left click without a move clicks a face, or [an edge or a
+vertex](#click-an-edge-or-a-vertex) if you ask for them.
 
 - `set_model` shows a model, and `clear_model` removes it. `fit_all` shows the whole model again.
-- `set_groups` draws groups of faces in colors, and the other faces in gray: opaque by default,
-  transparent, or not at all (`other_opacity`). It ignores the faces of another model: after
-  `set_model`, set the groups again. The groups keep the model of their faces in memory.
+- `set_groups` draws groups of faces, edges, and vertices in colors, and the other faces in gray:
+  opaque by default, transparent, or not at all (`other_opacity`). It ignores the items of another
+  model: after `set_model`, set the groups again. The groups keep the model of their items in
+  memory.
 - `set_file_colors` draws the model in the colors of its file, or in one color.
 - `set_edges` draws the edges of the faces. `set_orientation_axes` shows the x, y, and z axes.
 - `set_side` and `set_camera` place the camera. `image` gives the picture as a `QImage`.
-- `clicked` and `hovered` give a `Pick`: the face under the mouse (`item`), the `point`, and the
-  `part`. For example, `pick.part.faces` gives all the faces of the part that the user clicked.
-  `camera_moved` tells that the user moved the camera.
+- `clicked` and `hovered` give a `Pick`: what is under the mouse (`item`), the `point`, and the
+  `part`. `set_pickable` adds the edges and the vertices: see [Click an edge or a
+  vertex](#click-an-edge-or-a-vertex). For example, `pick.part.faces` gives all the faces of the
+  part that the user clicked. `camera_moved` tells that the user moved the camera.
 
 The [API reference](../api/display.md) describes each of them.
+
+## Click an edge or a vertex
+
+The user clicks only faces by default. `set_pickable` chooses what a click gives:
+
+```python
+widget.set_pickable(faces=True, edges=True, vertices=True)
+
+
+def show_length(pick):
+    if isinstance(pick.item, cad.Edge):
+        print(cad.measure_length(pick.item), "mm")
+        widget.set_groups([cad.FaceGroup([], "#d9a441", "#d9a441", edges=[pick.item])])
+
+
+widget.clicked.connect(show_length)
+```
+
+- A click within 5 pixels of a vertex gives the vertex. Else, a click within 5 pixels of an edge
+  gives the edge.
+- The user cannot click an edge or a vertex behind a face, even a transparent one.
+- The user cannot click an edge where the surface continues smoothly: between the two halves of a
+  cylinder, or where the side of a full cylinder closes. The widget draws such an edge only in a
+  group.
+- The user can click the other edges even when the widget does not draw them: after
+  `set_edges(is_shown=False)`, or on the faces that are in no group.
+- With `other_opacity=0`, the user cannot click what is only on hidden faces.
+- The user can always click an edge or a vertex that a group draws, unless a face is in front of it.
+- The `part` of a `Pick` is `None` for an edge that is in no part, such as a wire of the file.
+
+A `FaceGroup` can also have `edges` and `vertices`. The widget draws these edges three times as wide
+as the others, and these vertices as points, also after `set_edges(is_shown=False)`. Both sizes
+follow the `width` of `set_edges`. While the groups have edges or vertices but no face, the faces
+keep their own colors, and `other_opacity` has no effect.
+
+The first search of an edge or a vertex in a large model can block the window for a moment.
 
 ## Keep the window responsive
 

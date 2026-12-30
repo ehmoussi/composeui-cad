@@ -32,17 +32,17 @@ wheel. A model that is whole on the screen turns around the center of gravity of
 puts this center in the middle of the view: the model then turns in place. If a part of the model is
 outside the view, the model turns around the point under the mouse at the start of the drag, or
 around the center of gravity if the mouse is beside the model. Hidden faces do not count. A left
-click without a move clicks a face. `GeometryView` has the names of `MeshView`, the ComposeUI view
-for meshes, where both do the same. It does not show results, such as fields or deformations: use a
-`MeshView` for them.
+click without a move clicks a face, or an edge or a vertex if `pickable` has them. `GeometryView`
+has the names of `MeshView`, the ComposeUI view for meshes, where both do the same. It does not show
+results, such as fields or deformations: use a `MeshView` for them.
 
 - `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
   it.
 - `edges`, `edge_width`, and `edge_color` draw the edges of the faces, except between two faces that
   continue each other smoothly. The background follows the theme.
-- `file_colors` draws the model in the colors of its file, while no group is shown. The faces
-  without a color in the file have the color of the view, which follows the theme. With `False`, all
-  the faces have it.
+- `file_colors` draws the model in the colors of its file, while no shown group colors the faces.
+  The faces without a color in the file have the color of the view, which follows the theme. With
+  `False`, all the faces have it.
 - `camera` is `None` to fit the model, a `CameraPreset`, such as `FRONT`, `TOP`, or `ISO`, or a
   `CameraSide` to fit it from a side, or a `MeshCamera`. When the user moves the camera, the view
   stores a `MeshCamera` and emits `camera_changed`. A saved study contains it. A new model does not
@@ -57,14 +57,18 @@ for meshes, where both do the same. It does not show results, such as fields or 
 - `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
   window. The save button writes a PNG image, with the title, on a white background and at twice the
   size of the view. If this fails, the reason is in the Python log.
-- `clicked` emits a `GeometryPick`: the face (`item`), the `point`, the groups of the face, and its
-  `part`. The point is in millimeters: `read_step` converts the lengths of the file. Enter clicks at
-  the center of the view.
+- `clicked` emits a `GeometryPick`: what the user clicked (`item`), the `point`, the groups that
+  have it, and its `part`. By default, the user can click only faces. `pickable` changes this, for
+  example `["faces", "edges", "vertices"]`, with [the same rules as in the
+  widget](qt-widget.md#click-an-edge-or-a-vertex). The point is in millimeters: `read_step` converts
+  the lengths of the file. Enter clicks at the center of the view.
 - `hover_texts` changes the text shown where the mouse rests. By default, it gives the name of the
-  part, if it has one, the number of the face (its `index`), and the point. `{"face": "Face
-  {number}"}` keeps one line, and an empty dictionary shows nothing.
-- `groups` names groups of faces, `shown_groups` gives each of the named groups a color, and
-  `other_faces` draws the other faces transparent, opaque, or not at all (`OtherCells`):
+  part, if it has one, the number of the face, the edge, or the vertex (its `index`), and the point.
+  `{"face": "Face {number}"}` keeps only the line of a face: an edge or a vertex then shows nothing.
+  An empty dictionary shows nothing at all.
+- `groups` names groups of faces, edges, and vertices, `shown_groups` gives each of the named groups
+  a color, and `other_faces` draws the other faces transparent, opaque, or not at all
+  (`OtherCells`):
 
   ```python
   housing, bushing = cad_model.parts[1:3]
@@ -72,7 +76,9 @@ for meshes, where both do the same. It does not show results, such as fields or 
   self.geometry.shown_groups = ["housing", "bushing"]
   ```
 
-  The view ignores the faces of another model than `cad_model`, but `groups` keeps their model in
+  While the shown groups have edges or vertices but no face, the faces keep their own colors.
+
+  The view ignores the items of another model than `cad_model`, but `groups` keeps their model in
   memory: set `groups` again with a new model. A saved study contains `shown_groups` and
   `other_faces`, but not `groups`.
 - `failed` emits the reason when the view cannot show the model. The reason is also in the Python

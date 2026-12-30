@@ -40,8 +40,8 @@ cad.write_step(fused, "fused.step")
 - **Measure** areas, lengths, volumes, and distances, on the exact surfaces. ([Measure][measure])
 - **Fuse** parts that touch, or **split** them where they meet, then **write** a new STEP file.
   ([Fuse and split][operations])
-- **Show** the model in a Qt window: turn it, zoom, click a face, and color groups of faces.
-  ([Show a model][widget])
+- **Show** the model in a Qt window: turn it, zoom, click a face, an edge, or a vertex, and color
+  groups of them. ([Show a model][widget])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
   apps. The 3D view is one line in your page. ([In a ComposeUI app][app])
 

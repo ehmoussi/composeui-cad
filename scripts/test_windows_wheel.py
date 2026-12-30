@@ -24,6 +24,7 @@ FILES = [
     "test_model_lifetime.py",
     "test_namespace.py",
     "test_operations.py",
+    "test_picking.py",
     "test_qt_platform.py",
     "test_qtcadwidget.py",
     "test_read_step.py",

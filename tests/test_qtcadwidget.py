@@ -20,7 +20,6 @@ from qtpy.QtGui import (
     QOpenGLContext,
     QPalette,
     QSurfaceFormat,
-    QVector3D,
     QWheelEvent,
 )
 from qtpy.QtTest import QTest
@@ -32,7 +31,7 @@ from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import FaceGroup, Pick, ViewerInvalidError
 from tests.approx import approx
 from tests.images import count_red, find_top_dot
-from tests.mouse import move_mouse, rest_mouse
+from tests.mouse import move_mouse, project, rest_mouse
 from tests.native_context import NATIVE_CONTEXT, get_native_context
 
 if TYPE_CHECKING:
@@ -421,22 +420,6 @@ def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
     assert widget.grabFramebuffer() == before
 
 
-def _project(widget: QtCadWidget, point: Vector) -> tuple[float, float]:
-    """Return where the camera shows a point, with 30 degrees from the bottom to the top."""
-    camera = widget.camera
-    assert camera is not None
-    position, focal_point, view_up = (QVector3D(*vector) for vector in camera)
-    forward = (focal_point - position).normalized()
-    right = QVector3D.crossProduct(forward, view_up).normalized()
-    up = QVector3D.crossProduct(right, forward)
-    gap = QVector3D(*point) - position
-    scale = widget.height() / 2 / math.tan(math.radians(15)) / QVector3D.dotProduct(gap, forward)
-    return (
-        widget.width() / 2 + scale * QVector3D.dotProduct(gap, right),
-        widget.height() / 2 - scale * QVector3D.dotProduct(gap, up),
-    )
-
-
 def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.add_widget(widget)
@@ -461,7 +444,7 @@ def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> Non
                 pick = picks.pop()
                 assert picks == []
                 # The edge of a triangle can take the click a few pixels away.
-                assert _project(widget, pick.point) == approx((x, y), abs=4)
+                assert project(widget, pick.point) == approx((x, y), abs=4)
                 faces.add(pick.item.index)
                 assert pick.part == model.parts[0]
     count = SCREW_STEP_FILE.read_text().count("ADVANCED_FACE(")
@@ -521,7 +504,10 @@ _CHANGES_UNDER_THE_MOUSE: dict[str, Callable[[QtCadWidget], object]] = {
     ),
     "model": lambda widget: widget.set_model(read_step(LINKRODS_STEP_FILE)),
     "clear": lambda widget: widget.clear_model(),
-    "groups": lambda widget: widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")]),
+    "groups": lambda widget: widget.set_groups(
+        [FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0
+    ),
+    "pickable": lambda widget: widget.set_pickable(edges=True),
     "side": lambda widget: widget.set_side((0, 0, 1), (0, 1, 0)),
     "fit": lambda widget: widget.fit_all(),
     "resize": lambda widget: widget.resize(640, 480),
@@ -587,6 +573,7 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     widget.clicked.connect(picks.append)
     place = _click_model(widget)
     face = picks[-1].item
+    assert isinstance(face, composeui_cad.Face)
     red = FaceGroup([face], "#ff0000", "#00ff00")
 
     widget.set_groups([red])
@@ -1330,7 +1317,7 @@ def test_fit_shows_the_whole_model_around_its_center_of_gravity(
         widget.show()
     assert _get_reach(widget) == approx(reach, abs=0.015)
     _fit_with_camera(widget)
-    assert _project(widget, center) == approx((400, 300), abs=0.5)
+    assert project(widget, center) == approx((400, 300), abs=0.5)
 
 
 def test_fit_shows_an_edge_without_a_face(qtbot: QtBot) -> None:
@@ -1364,12 +1351,12 @@ def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, *, on_mode
         _send_wheel(widget, -360)
         _drag(widget, Qt.MouseButton.MiddleButton, QPoint(400, 300), QPoint(460, 340))
         before = widget.camera
-        center = _project(widget, ANTENNA_GRAVITY_CENTER)
+        center = project(widget, ANTENNA_GRAVITY_CENTER)
         assert center == approx((460, 340), abs=1)
         place = _find_place(widget, on_model=on_model)
         _drag(widget, Qt.MouseButton.LeftButton, place, place + end)
         assert widget.camera != before
-        assert _project(widget, ANTENNA_GRAVITY_CENTER) == approx(center, abs=0.5)
+        assert project(widget, ANTENNA_GRAVITY_CENTER) == approx(center, abs=0.5)
 
 
 def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> None:
@@ -1384,13 +1371,13 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
     def check_center(center: Vector) -> None:
         widget.set_side((0, -1, 0), (0, 0, 1))
         _fit_with_camera(widget)
-        before, place = widget.camera, _project(widget, center)
+        before, place = widget.camera, project(widget, center)
         assert place == approx((400, 300), abs=0.5)
-        x, y = _project(widget, (0, 0, 30))  # on the antenna, away from the center
+        x, y = project(widget, (0, 0, 30))  # on the antenna, away from the center
         start = QPoint(round(x), round(y))
         _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
         assert widget.camera != before
-        assert _project(widget, center) == approx(place, abs=0.5)
+        assert project(widget, center) == approx(place, abs=0.5)
 
     check_center(ANTENNA_GRAVITY_CENTER)
     # The faces of the antenna come after the six of the box, which is then outside the view.
@@ -1430,14 +1417,14 @@ def test_zoomed_model_turns_around_the_point_under_the_mouse(
         widget.show()
     _send_wheel(widget, 600)
     # The end of the antenna leaves the view by one side only.
-    x, y = _project(widget, (0, 0, 200))
+    x, y = project(widget, (0, 0, 200))
     assert (0 < x < widget.width(), 0 < y < widget.height()) == (not is_across, is_across)
 
     def check_turn(point: Vector, start: QPoint, error: float) -> None:
-        before, place = widget.camera, _project(widget, point)
+        before, place = widget.camera, project(widget, point)
         _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
         assert widget.camera != before
-        assert _project(widget, point) == approx(place, abs=error)
+        assert project(widget, point) == approx(place, abs=error)
 
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
@@ -1449,7 +1436,7 @@ def test_zoomed_model_turns_around_the_point_under_the_mouse(
     # The camera is closer after the wheel, and nothing paints it before the drag.
     widget.grabFramebuffer()
     _send_wheel(widget, 240)
-    x, y = _project(widget, point)
+    x, y = project(widget, point)
     check_turn(point, QPoint(round(x), round(y)), 2)
 
     # Beside the model, there is no such point.
@@ -2264,7 +2251,7 @@ def test_initialization_failure_reports_once_and_can_retry(
         def _owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: CadModel, _groups: object) -> None:
+        def display(self, _model: CadModel, _groups: object, _marks: object) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 
@@ -2318,7 +2305,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
         def _owner_context_is_current(self) -> bool:
             return True
 
-        def display(self, _model: CadModel, _groups: object) -> None:
+        def display(self, _model: CadModel, _groups: object, _marks: object) -> None:
             msg = "display failed"
             raise RuntimeError(msg)
 
