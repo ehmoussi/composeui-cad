@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 import weakref
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from qtpy.compat import isalive
+from qtpy import compat
 from qtpy.QtCore import QEvent, QPointF, Qt, QTimer, Signal
 from qtpy.QtGui import (
     QCloseEvent,
@@ -38,7 +38,7 @@ from composeui_cad.viewer import (
     Pick,
     Viewer,
     ViewerInvalidError,
-    _context_is_current,
+    context_is_current,
 )
 
 if TYPE_CHECKING:
@@ -50,6 +50,9 @@ if TYPE_CHECKING:
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
 
+
+# `False` once Qt destroyed the object. QtPy gives this function no types.
+_is_alive: Callable[[object], bool] = cast("Any", compat).isalive
 
 GL_FRAMEBUFFER = 0x8D40
 # The model's color on a light and on a dark background: the first color of ComposeUI's meshes
@@ -158,6 +161,7 @@ class QtCadWidget(QOpenGLWidget):
     rendering_failed = Signal(str)
 
     def __init__(self, /, parent: QWidget | None = None) -> None:
+        """Create a widget without a model. It creates its viewer when Qt initializes OpenGL."""
         super().__init__(parent)
         surface_format = QSurfaceFormat(self.format())
         surface_format.setDepthBufferSize(24)
@@ -394,7 +398,7 @@ class QtCadWidget(QOpenGLWidget):
 
         def release_on_context_destroyed() -> None:
             widget = widget_ref()
-            if widget is not None and isalive(widget):
+            if widget is not None and _is_alive(widget):
                 widget._context_destroyed()  # noqa: SLF001
             else:
                 _release_context_viewers(viewers)
@@ -745,7 +749,7 @@ class QtCadWidget(QOpenGLWidget):
     def _create_viewer(self) -> None:
         assert not self._pending_viewers
         # Check the native state: Qt can ignore the requested integration.
-        if not _context_is_current():
+        if not context_is_current():
             raise RuntimeError(self._explain_missing_context("did not provide one"))
         width, height = self._get_pixel_size()
         width, height = max(1, width), max(1, height)
@@ -836,11 +840,12 @@ class QtCadWidget(QOpenGLWidget):
 
     @contextmanager
     def _acquire_context(self) -> Generator[None]:
-        context = self.context()
+        # PySide does not tell that Qt can give `None` here.
+        context = cast("QOpenGLContext | None", self.context())
         if context is None:
             msg = "The widget does not have an OpenGL context"
             raise RuntimeError(msg)
-        previous = QOpenGLContext.currentContext()
+        previous = cast("QOpenGLContext | None", QOpenGLContext.currentContext())
         if previous == context:
             # Qt's bookkeeping can still name this context after native restoration failed.
             self.makeCurrent()

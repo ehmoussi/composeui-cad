@@ -112,11 +112,13 @@ class GeometryView(EnlargeMixin, View):
     #: the faces of each group, by its name, for example ``Part.faces``. Those of another model than
     #: ``cad_model`` are ignored, but keep their model in memory: set the groups again with a new
     #: model
-    groups: dict[str, Collection[Face]] = attrs.field(factory=dict, metadata={OMIT: True})
+    groups: dict[str, Collection[Face]] = attrs.field(
+        factory=dict[str, Collection[Face]], metadata={OMIT: True}
+    )
     #: the names of the groups shown, each in its color; empty: the whole model, in the colors
     #: that ``file_colors`` gives. A name that ``groups`` does not have shows nothing. A face of
     #: several has the last one's color
-    shown_groups: list[str] = attrs.field(factory=list)
+    shown_groups: list[str] = attrs.field(factory=list[str])
     #: how the faces in none of the shown groups are drawn, while groups are shown
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
     #: ``True`` draws the model in the colors of its file, while no group is shown. A face without a
@@ -135,7 +137,7 @@ class GeometryView(EnlargeMixin, View):
     edges: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the width of the edges on the screen, in pixels
     edge_width: float = attrs.field(
-        default=1.0, converter=float, validator=attrs.validators.gt(0), metadata={OMIT: True}
+        default=1.0, converter=float, validator=attrs.validators.gt(0.0), metadata={OMIT: True}
     )
     #: the color of the edges, as #rrggbb, in both themes
     edge_color: str = attrs.field(

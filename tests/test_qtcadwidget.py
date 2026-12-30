@@ -1,3 +1,5 @@
+"""Tests of the Qt widget, with a real window."""
+
 from __future__ import annotations
 
 import math
@@ -21,12 +23,14 @@ from qtpy.QtGui import (
     QVector3D,
     QWheelEvent,
 )
+from qtpy.QtTest import QTest
 from typing_extensions import override
 
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import FaceGroup, Pick, ViewerInvalidError
+from tests.approx import approx
 from tests.images import count_red, find_top_dot
 from tests.mouse import move_mouse, rest_mouse
 from tests.native_context import NATIVE_CONTEXT, get_native_context
@@ -50,14 +54,14 @@ FLAT_FACE_STEP_FILE = Path(__file__).parent / "data" / "step" / "flat_face.step"
 LINUX_ONLY = pytest.mark.skipif(sys.platform != "linux", reason="Uses EGL or LD_PRELOAD")
 
 
-def _click_model(qtbot: QtBot, widget: QtCadWidget) -> QPoint:
+def _click_model(widget: QtCadWidget) -> QPoint:
     """Click the widget until the click finds a face, and return the place."""
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     try:
         for x in range(40, widget.width(), 60):
             for y in range(30, widget.height(), 45):
-                qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+                QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
                 if picks:
                     return QPoint(x, y)
     finally:
@@ -242,11 +246,11 @@ def test_model_can_be_clicked_after_close_and_reopen(qtbot: QtBot) -> None:
     qtbot.add_widget(widget)
     widget.resize(800, 600)
     widget.set_model(read_step(SCREW_STEP_FILE))
-    places = []
+    places: list[QPoint] = []
     for _ in range(2):
         with qtbot.wait_exposed(widget):
             widget.show()
-        places.append(_click_model(qtbot, widget))
+        places.append(_click_model(widget))
         widget.close()
     assert places[0] == places[1]
 
@@ -285,8 +289,8 @@ def test_model_read_on_a_thread_is_displayed(qtbot: QtBot) -> None:
     with qtbot.waitSignal(loader.loaded, timeout=10_000) as loaded:
         loader.start()
     assert loader.wait(10_000)
-    assert loaded.args is not None
-    _click_model(qtbot, widget)
+    assert loaded.signal_triggered
+    _click_model(widget)
 
 
 def test_incomplete_model_is_displayed(qtbot: QtBot, tmp_path: Path) -> None:
@@ -395,7 +399,7 @@ def test_hide_and_show_keeps_the_view(qtbot: QtBot) -> None:
         widget.show()
 
     assert widget.grabFramebuffer() == zoomed
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_invalid_zoom_is_rejected_and_keeps_the_viewer(qtbot: QtBot) -> None:
@@ -445,28 +449,28 @@ def test_click_gives_the_face_and_the_point_under_the_mouse(qtbot: QtBot) -> Non
     _drag(widget, Qt.MouseButton.LeftButton, QPoint(300, 300), QPoint(340, 320))
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
-    qtbot.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(400, 300))
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+    QTest.mouseClick(widget, Qt.MouseButton.RightButton, pos=QPoint(400, 300))
     assert picks == []
 
-    faces = set()
+    faces: set[int] = set()
     for x in range(40, 800, 60):
         for y in range(30, 600, 45):
-            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
             if picks:
                 pick = picks.pop()
                 assert picks == []
                 # The edge of a triangle can take the click a few pixels away.
-                assert _project(widget, pick.point) == pytest.approx((x, y), abs=4)
+                assert _project(widget, pick.point) == approx((x, y), abs=4)
                 faces.add(pick.item.index)
                 assert pick.part == model.parts[0]
     count = SCREW_STEP_FILE.read_text().count("ADVANCED_FACE(")
     assert len(faces) > 1
     assert faces <= set(range(count))
 
-    qtbot.keyClick(widget, Qt.Key.Key_Return)
-    qtbot.keyClick(widget, Qt.Key.Key_Space)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
+    QTest.keyClick(widget, Qt.Key.Key_Return)
+    QTest.keyClick(widget, Qt.Key.Key_Space)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
     assert len(picks) == 2  # noqa: PLR2004  # Enter picks at the center, as the click does.
     assert picks[0] == picks[1]
     assert widget.focusPolicy() & Qt.FocusPolicy.TabFocus  # Else Enter never comes.
@@ -481,15 +485,15 @@ def test_click_finds_the_faces_of_the_model_on_the_screen(qtbot: QtBot) -> None:
     empty = widget.grabFramebuffer()
     picks: list[Pick] = []
     widget.set_model(read_step(SCREW_STEP_FILE))
-    place = _click_model(qtbot, widget)
+    place = _click_model(widget)
     widget.set_model(read_step(LINKRODS_STEP_FILE))
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
     widget.clicked.connect(picks.append)
     widget.set_model(read_step(SCREW_STEP_FILE))
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     widget.set_model(read_step(SCREW_STEP_FILE))
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     assert len(picks) == 2  # noqa: PLR2004
     assert picks[0].item.index == picks[1].item.index
 
@@ -497,7 +501,7 @@ def test_click_finds_the_faces_of_the_model_on_the_screen(qtbot: QtBot) -> None:
         widget.clear_model()
     update.assert_called()  # The next line draws in any case.
     assert widget.grabFramebuffer() == empty
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     assert len(picks) == 2  # noqa: PLR2004
 
 
@@ -536,11 +540,11 @@ def test_rest_of_the_mouse_gives_the_face_until_a_change(qtbot: QtBot, change: s
     widget.set_model(read_step(SCREW_STEP_FILE))
     with qtbot.wait_exposed(widget):
         widget.show()
-    place = _click_model(qtbot, widget)
+    place = _click_model(widget)
     clicks: list[Pick] = []
     hovers: list[Pick | None] = []
     widget.clicked.connect(clicks.append)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     move_mouse(widget, QPoint(1, 1))
     move_mouse(widget, place)
     assert widget.hovered_pick is None  # Only a rest gives the face.
@@ -581,7 +585,7 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     plain = widget.grabFramebuffer()
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
-    place = _click_model(qtbot, widget)
+    place = _click_model(widget)
     face = picks[-1].item
     red = FaceGroup([face], "#ff0000", "#00ff00")
 
@@ -610,7 +614,7 @@ def test_groups_color_and_hide_the_faces_that_a_click_gives(qtbot: QtBot) -> Non
     picks.clear()
     for x in range(20, 800, 40):
         for y in range(20, 600, 40):
-            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
     assert {pick.item for pick in picks} == {face}
 
     widget.set_groups([FaceGroup([], "#ff0000", "#ff0000")], other_opacity=0)
@@ -718,7 +722,7 @@ def test_new_model_of_an_operation_is_displayed(qtbot: QtBot) -> None:
         ]
         # The rounding can move the side of a bolt, which the camera sees as a line.
         assert len(different) < image.height()
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_transparent_faces_show_the_group_behind_them(qtbot: QtBot) -> None:
@@ -760,7 +764,7 @@ def test_click_on_a_shared_face_gives_its_first_part(qtbot: QtBot) -> None:
         widget.show()
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
-    _click_model(qtbot, widget)
+    _click_model(widget)
     assert [(pick.item, pick.part) for pick in picks] == [(shared, frame)]
 
 
@@ -829,7 +833,7 @@ def test_input_before_initialization_keeps_model_available(qtbot: QtBot) -> None
     with qtbot.wait_exposed(widget):
         widget.show()
     assert not widget.grabFramebuffer().isNull()
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> None:
@@ -850,7 +854,7 @@ def test_resize_updates_framebuffer_and_keeps_model_selectable(qtbot: QtBot) -> 
     assert image.width() == round(widget.width() * widget.devicePixelRatioF())
     assert image.height() == round(widget.height() * widget.devicePixelRatioF())
 
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
@@ -882,7 +886,7 @@ def test_picking_matches_the_drawn_model_after_resize(qtbot: QtBot) -> None:
             if len(drawn) == 2:  # noqa: PLR2004  # The point is too close to the model's edge.
                 continue
             picks.clear()
-            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
             expected = drawn.pop()
             assert bool(picks) is expected, (x, y)
             picked[expected] += 1
@@ -938,12 +942,12 @@ def test_view_controls_follow_the_pointer(qtbot: QtBot) -> None:
     assert small.width() < fitted.width() / 1.5
     _send_wheel(widget, 120)
     _, larger = _drawn_model(widget)
-    assert larger.width() / small.width() == pytest.approx(1.1, abs=0.05)
+    assert larger.width() / small.width() == approx(1.1, abs=0.05)
 
     _drag(widget, Qt.MouseButton.MiddleButton, QPoint(400, 300), QPoint(460, 340))
     _, moved = _drawn_model(widget)
-    assert moved.center().x() - larger.center().x() == pytest.approx(60 * scale, abs=4)
-    assert moved.center().y() - larger.center().y() == pytest.approx(40 * scale, abs=4)
+    assert moved.center().x() - larger.center().x() == approx(60 * scale, abs=4)
+    assert moved.center().y() - larger.center().y() == approx(40 * scale, abs=4)
 
     # A rotated image has no simple expected result: check what the native viewer receives.
     viewer = widget._viewer  # noqa: SLF001
@@ -983,7 +987,7 @@ def test_model_fits_each_size_until_the_user_moves_the_camera(qtbot: QtBot) -> N
         image, bounds = _drawn_model(widget)
         return max(bounds.width() / image.width(), bounds.height() / image.height())
 
-    shares = []
+    shares: list[float] = []
     for width, height in ((800, 600), (200, 600)):
         widget.resize(width, height)
         assert (widget.width(), widget.height()) == (width, height)
@@ -1000,12 +1004,12 @@ def test_model_fits_each_size_until_the_user_moves_the_camera(qtbot: QtBot) -> N
     assert share() < shares[0] - 0.05
     assert widget.camera == camera
     # The camera shows the same height at each width.
-    heights = []
+    heights: list[int] = []
     for width in (800, 400):
         widget.resize(width, 600)
-        qtbot.waitUntil(lambda width=width: widget.width() == width)  # type: ignore[misc]
+        qtbot.waitUntil(lambda width=width: widget.width() == width)
         heights.append(_drawn_model(widget)[1].height())
-    assert heights[0] == pytest.approx(heights[1], abs=4)
+    assert heights[0] == approx(heights[1], abs=4)
 
 
 def test_camera_moves_only_past_the_tremble_of_a_hand(qtbot: QtBot) -> None:
@@ -1057,12 +1061,12 @@ def test_fit_looks_from_its_side(qtbot: QtBot) -> None:
         widget.show()
     _send_wheel(widget, 120)  # The widget then gives its camera.
     third = 1 / math.sqrt(3)
-    assert _get_direction(widget) == pytest.approx((third, -third, third))
+    assert _get_direction(widget) == approx((third, -third, third))
     widget.set_side((0, 0, 1), (0, 1, 0))
     _send_wheel(widget, 120)
-    assert _get_direction(widget) == pytest.approx((0, 0, 1))
+    assert _get_direction(widget) == approx((0, 0, 1))
     assert widget.camera is not None
-    assert widget.camera.view_up == pytest.approx((0, 1, 0))
+    assert widget.camera.view_up == approx((0, 1, 0))
 
 
 @pytest.mark.parametrize("change", ["none", "resize", "groups", "wheel", "other button"])
@@ -1159,7 +1163,7 @@ def test_new_model_ends_a_move_and_fits(qtbot: QtBot) -> None:
 
 
 def test_pan_through_the_corner_does_not_jump(qtbot: QtBot) -> None:
-    images = []
+    images: list[QPoint] = []
     for places in ((QPoint(0, 0), QPoint(420, 310)), (QPoint(420, 310),)):
         widget = QtCadWidget()
         qtbot.addWidget(widget)
@@ -1324,9 +1328,9 @@ def test_fit_shows_the_whole_model_around_its_center_of_gravity(
     widget.set_side(*side)
     with qtbot.wait_exposed(widget):
         widget.show()
-    assert _get_reach(widget) == pytest.approx(reach, abs=0.015)
+    assert _get_reach(widget) == approx(reach, abs=0.015)
     _fit_with_camera(widget)
-    assert _project(widget, center) == pytest.approx((400, 300), abs=0.5)
+    assert _project(widget, center) == approx((400, 300), abs=0.5)
 
 
 def test_fit_shows_an_edge_without_a_face(qtbot: QtBot) -> None:
@@ -1342,7 +1346,7 @@ def test_fit_shows_an_edge_without_a_face(qtbot: QtBot) -> None:
 
 
 @pytest.mark.parametrize("on_model", [True, False])
-def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, on_model: bool) -> None:
+def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, *, on_model: bool) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
     widget.resize(800, 600)
@@ -1361,11 +1365,11 @@ def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, on_model: 
         _drag(widget, Qt.MouseButton.MiddleButton, QPoint(400, 300), QPoint(460, 340))
         before = widget.camera
         center = _project(widget, ANTENNA_GRAVITY_CENTER)
-        assert center == pytest.approx((460, 340), abs=1)
+        assert center == approx((460, 340), abs=1)
         place = _find_place(widget, on_model=on_model)
         _drag(widget, Qt.MouseButton.LeftButton, place, place + end)
         assert widget.camera != before
-        assert _project(widget, ANTENNA_GRAVITY_CENTER) == pytest.approx(center, abs=0.5)
+        assert _project(widget, ANTENNA_GRAVITY_CENTER) == approx(center, abs=0.5)
 
 
 def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> None:
@@ -1381,19 +1385,19 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
         widget.set_side((0, -1, 0), (0, 0, 1))
         _fit_with_camera(widget)
         before, place = widget.camera, _project(widget, center)
-        assert place == pytest.approx((400, 300), abs=0.5)
+        assert place == approx((400, 300), abs=0.5)
         x, y = _project(widget, (0, 0, 30))  # on the antenna, away from the center
         start = QPoint(round(x), round(y))
         _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
         assert widget.camera != before
-        assert _project(widget, center) == pytest.approx(place, abs=0.5)
+        assert _project(widget, center) == approx(place, abs=0.5)
 
     check_center(ANTENNA_GRAVITY_CENTER)
     # The faces of the antenna come after the six of the box, which is then outside the view.
     widget.set_groups([FaceGroup(model.faces[6:12], "#ff0000", "#ff0000")], other_opacity=0)
     check_center((0, 0, 100))
     widget.set_side((0, -1, 0), (0, 0, 1))
-    assert _get_reach(widget) == pytest.approx(0.9, abs=0.015)
+    assert _get_reach(widget) == approx(0.9, abs=0.015)
     widget.set_groups([])
     check_center(ANTENNA_GRAVITY_CENTER)
     shown = widget.grabFramebuffer()
@@ -1414,7 +1418,7 @@ def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> 
     ("view_up", "is_across"), [((0, 0, 1), False), ((1, 0, 0), True)], ids=["top", "side"]
 )
 def test_zoomed_model_turns_around_the_point_under_the_mouse(
-    qtbot: QtBot, view_up: Vector, is_across: bool
+    qtbot: QtBot, view_up: Vector, *, is_across: bool
 ) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)
@@ -1433,12 +1437,12 @@ def test_zoomed_model_turns_around_the_point_under_the_mouse(
         before, place = widget.camera, _project(widget, point)
         _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(20, 60))
         assert widget.camera != before
-        assert _project(widget, point) == pytest.approx(place, abs=error)
+        assert _project(widget, point) == approx(place, abs=error)
 
     picks: list[Pick] = []
     widget.clicked.connect(picks.append)
     place = _find_place(widget, on_model=True)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     point = picks[-1].point
     check_turn(point, place, 0.5)
 
@@ -1470,7 +1474,7 @@ def test_drag_across_the_view_is_half_a_turn(
     with qtbot.wait_exposed(widget):
         widget.show()
     _drag(widget, Qt.MouseButton.LeftButton, start, end)
-    assert _get_direction(widget) == pytest.approx(direction, abs=0.01)
+    assert _get_direction(widget) == approx(direction, abs=0.01)
 
 
 def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:
@@ -1481,7 +1485,7 @@ def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:
     with qtbot.wait_exposed(widget):
         widget.show()
     left = Qt.MouseButton.LeftButton
-    directions = []
+    directions: list[tuple[float, ...]] = []
     for width in (800, 400):
         widget.fit_all()
         widget.set_side((1, -1, 1), (0, 0, 1))
@@ -1493,7 +1497,7 @@ def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:
         _send_mouse(widget, QEvent.Type.MouseMove, left, QPoint(301, 300))
         _send_mouse(widget, QEvent.Type.MouseButtonRelease, left, QPoint(301, 300))
         directions.append(_get_direction(widget))
-    assert directions[0] == pytest.approx(directions[1])
+    assert directions[0] == approx(directions[1])
 
 
 def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
@@ -1512,29 +1516,29 @@ def test_click_on_an_axis_looks_from_its_end(qtbot: QtBot) -> None:
     dot = find_top_dot(widget, blue)
     assert dot is not None
 
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(400, 300))
     assert moves == []
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
     camera = widget.camera
     assert camera is not None
     assert moves == [camera]
     # From the end of z, which was the highest, with y up
-    assert camera.position[:2] == pytest.approx(camera.focal_point[:2])
+    assert camera.position[:2] == approx(camera.focal_point[:2])
     assert camera.position[2] > camera.focal_point[2]
-    assert camera.view_up == pytest.approx((0, 1, 0))
+    assert camera.view_up == approx((0, 1, 0))
     assert widget.grabFramebuffer() != fitted
 
     # Now y points up on the screen: from its end, z is up again.
     dot = find_top_dot(widget, "#4ade80")
     assert dot is not None
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
     camera = widget.camera
     assert camera is not None
     assert camera.position[1] > camera.focal_point[1]
-    assert camera.view_up == pytest.approx((0, 0, 1))
+    assert camera.view_up == approx((0, 0, 1))
 
     widget.set_orientation_axes(is_shown=False)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
     assert widget.camera == camera
 
 
@@ -1553,7 +1557,7 @@ def test_click_without_a_viewer_does_nothing(qtbot: QtBot) -> None:
     ):
         widget.show()
         assert find_top_dot(widget, "#60a5fa") is None
-        qtbot.keyClick(widget, Qt.Key.Key_Return)
+        QTest.keyClick(widget, Qt.Key.Key_Return)
         move_mouse(widget, QPoint(400, 300))
         qtbot.waitUntil(lambda: not widget._rest_timer.isActive())  # noqa: SLF001  # It rested.
     assert widget.hovered_pick is None
@@ -1568,8 +1572,8 @@ def test_click_without_a_viewer_does_nothing(qtbot: QtBot) -> None:
     viewer.invalidate()
     widget.grabFramebuffer()
     assert widget.viewer_error is not None
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
-    qtbot.keyClick(widget, Qt.Key.Key_Return)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+    QTest.keyClick(widget, Qt.Key.Key_Return)
     assert picks == []
 
 
@@ -1720,7 +1724,7 @@ def test_previous_context_is_restored(qtbot: QtBot) -> None:
 
 
 @pytest.mark.parametrize("restore_fails", [False, pytest.param(True, marks=LINUX_ONLY)])
-def test_native_redraw_restores_no_current_context(tmp_path: Path, restore_fails: bool) -> None:
+def test_native_redraw_restores_no_current_context(tmp_path: Path, *, restore_fails: bool) -> None:
     env = os.environ.copy()
     if restore_fails:
         compiler = shutil.which("cc")
@@ -1876,7 +1880,7 @@ viewer.close()
 
 @pytest.mark.parametrize("destroy", ["parent", "widget", "python"])
 @pytest.mark.parametrize("deferred_cleanup", [False, True])
-def test_destruction_releases_native_viewer(destroy: str, deferred_cleanup: bool) -> None:
+def test_destruction_releases_native_viewer(destroy: str, *, deferred_cleanup: bool) -> None:
     script = """
 import gc, sys, weakref
 from unittest.mock import patch
@@ -2294,7 +2298,7 @@ def test_initialization_failure_reports_once_and_can_retry(
     widget.retry_initialization()
     assert widget.initialization_error is None
     assert not widget.grabFramebuffer().isNull()
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
@@ -2325,7 +2329,7 @@ def test_context_released_when_model_display_fails(qtbot: QtBot) -> None:
         widget.set_model(replacement)
 
     assert QOpenGLContext.currentContext() != widget.context()
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_render_failure_is_reported_once_and_can_retry(qtbot: QtBot) -> None:
@@ -2500,7 +2504,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
-    _click_model(qtbot, widget)
+    _click_model(widget)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
     errors: list[str] = []
@@ -2524,7 +2528,7 @@ def test_cleanup_waits_for_context_and_releases_once(qtbot: QtBot, recover_with:
         with qtbot.wait_exposed(widget):
             widget.show()
         assert not widget.grabFramebuffer().isNull()
-        _click_model(qtbot, widget)
+        _click_model(widget)
     else:
         widget.close()
         widget.close()
@@ -2542,7 +2546,7 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     widget.set_model(model)
     with qtbot.wait_exposed(widget):
         widget.show()
-    _click_model(qtbot, widget)
+    _click_model(widget)
     native = widget._viewer  # noqa: SLF001
     assert native is not None
     native.invalidate()
@@ -2551,10 +2555,10 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     if callback == "paint":
         widget.grabFramebuffer()
     else:
-        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
     assert widget.viewer_error is not None
     assert len(errors) == 1
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
     widget.mouseMoveEvent(
         QMouseEvent(
             QEvent.Type.MouseMove,
@@ -2592,7 +2596,7 @@ def test_invalid_viewer_blocks_controls_and_recreates_on_retry(qtbot: QtBot, cal
     widget.retry_initialization()
     assert not widget.grabFramebuffer().isNull()
     assert widget._viewer is not native  # noqa: SLF001
-    _click_model(qtbot, widget)
+    _click_model(widget)
 
 
 def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbot: QtBot) -> None:
@@ -2616,7 +2620,7 @@ def test_input_context_acquisition_failure_is_reported_without_invalidating(qtbo
 @LINUX_ONLY
 @pytest.mark.parametrize("context_available", [True, False])
 def test_deferred_cleanup_during_context_destruction(
-    tmp_path: Path, context_available: bool
+    tmp_path: Path, *, context_available: bool
 ) -> None:
     compiler = shutil.which("cc")
     assert compiler is not None

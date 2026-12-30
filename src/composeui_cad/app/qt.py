@@ -45,6 +45,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
     needs_opengl = True
 
     def __init__(self, view: GeometryView) -> None:
+        """Tell which function shows each attribute of ``view``."""
         super().__init__(view)
         self._is_enlarged = False
         self._model_changes = 0
@@ -93,9 +94,9 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._rendered_object.fill(_MINIMUM_FILLED_HEIGHT if minimum_height is None else 0)
 
     @override
-    def _place_enlarge_button(self, enlarger: QEnlarger) -> None:
+    def _place_enlarge_button(self, _enlarger: QEnlarger) -> None:
         assert self._rendered_object is not None
-        enlarger.place_button(self._rendered_object.header.addWidget)
+        _enlarger.place_button(self._rendered_object.header.addWidget)
 
     @override
     def _grow(self, *, grows: bool) -> None:
@@ -170,7 +171,11 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._show_groups(widget, view.groups, view.shown_groups, value)
 
     @staticmethod
-    def _refresh_file_colors(_view: GeometryView, widget: QGeometry, value: bool) -> None:
+    def _refresh_file_colors(
+        _view: GeometryView,
+        widget: QGeometry,
+        value: bool,  # noqa: FBT001  # ComposeUI gives it by position.
+    ) -> None:
         widget.canvas.set_file_colors(is_shown=value)
 
     @staticmethod
@@ -192,7 +197,11 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         )
 
     @staticmethod
-    def _refresh_edges(view: GeometryView, widget: QGeometry, value: bool) -> None:
+    def _refresh_edges(
+        view: GeometryView,
+        widget: QGeometry,
+        value: bool,  # noqa: FBT001  # ComposeUI gives it by position.
+    ) -> None:
         widget.canvas.set_edges(is_shown=value, width=view.edge_width, color=view.edge_color)
 
     @staticmethod
@@ -213,7 +222,11 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         widget.canvas.setAccessibleDescription(value)
 
     @staticmethod
-    def _refresh_orientation_axes(view: GeometryView, widget: QGeometry, value: bool) -> None:
+    def _refresh_orientation_axes(
+        view: GeometryView,
+        widget: QGeometry,
+        value: bool,  # noqa: FBT001  # ComposeUI gives it by position.
+    ) -> None:
         widget.canvas.set_orientation_axes(is_shown=value, up=view.up)
 
     @staticmethod

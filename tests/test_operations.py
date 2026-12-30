@@ -158,7 +158,7 @@ def test_unusual_face_does_not_stop_an_operation(name: str) -> None:
 
 def test_edge_of_no_part_is_only_in_the_brep_file(tmp_path: Path) -> None:
     model = cad.read_step(STEP_FILES / "loose_edge.step")
-    counts = []
+    counts: list[int] = []
     for shown in (model, cad.split_parts(model)):
         cad.write_brep(shown, tmp_path / "edge.brep")
         counts.append((tmp_path / "edge.brep").read_text(encoding="utf-8").splitlines().count("Ed"))

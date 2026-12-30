@@ -14,12 +14,14 @@ import composeui as cui
 import pytest
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QColor, QImage, QMouseEvent
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QFileDialog, QLabel, QToolButton, QWidget
 
 import composeui_cad
 from composeui_cad import read_step
 from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
+from tests.approx import approx
 from tests.images import count_red, find_top_dot
 from tests.mouse import rest_mouse
 
@@ -94,13 +96,13 @@ def _show(qtbot: QtBot, main_view: cui.MainView) -> tuple[QWidget, QtCadWidget]:
     return window, widget
 
 
-def _click_model(qtbot: QtBot, view: GeometryView, widget: QtCadWidget) -> QPoint:
+def _click_model(view: GeometryView, widget: QtCadWidget) -> QPoint:
     """Click the view until the click finds a face, and return the place."""
     picks: list[GeometryPick] = []
     view.clicked.connect(picks.append)
     for x in range(20, widget.width(), 25):
         for y in range(20, widget.height(), 25):
-            qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
+            QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(x, y))
             if picks:
                 return QPoint(x, y)
     pytest.fail("No click found the model")
@@ -157,9 +159,9 @@ def test_view_draws_its_edges(qtbot: QtBot) -> None:
     assert count_red(widget.grabFramebuffer()) == 0
 
 
-def _drag(qtbot: QtBot, widget: QtCadWidget) -> None:
+def _drag(widget: QtCadWidget) -> None:
     start, end = QPoint(200, 200), QPoint(260, 230)
-    qtbot.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start)
     # `qtbot.mouseMove` sends no button.
     event = QMouseEvent(
         QEvent.Type.MouseMove,
@@ -170,7 +172,7 @@ def _drag(qtbot: QtBot, widget: QtCadWidget) -> None:
         Qt.KeyboardModifier.NoModifier,
     )
     QCoreApplication.sendEvent(widget, event)
-    qtbot.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end)
 
 
 def test_study_keeps_the_camera_of_the_user(qtbot: QtBot, tmp_path: Path) -> None:
@@ -180,7 +182,7 @@ def test_study_keeps_the_camera_of_the_user(qtbot: QtBot, tmp_path: Path) -> Non
     _window, widget = _show(qtbot, main_view)
     changes: list[object] = []
     view.camera_changed.connect(lambda: changes.append(view.camera))
-    _drag(qtbot, widget)
+    _drag(widget)
     assert isinstance(view.camera, cui.MeshCamera)
     assert changes == [view.camera]
     moved = widget.grabFramebuffer()
@@ -208,7 +210,7 @@ def test_presets_look_from_their_sides(qtbot: QtBot) -> None:
     view.cad_model = read_step(SCREW_STEP_FILE)
     _window, widget = _show(qtbot, main_view)
     default = widget.grabFramebuffer()
-    images = []
+    images: list[QImage] = []
     for preset in (cui.CameraPreset.TOP, cui.CameraPreset.FRONT):
         view.camera = preset
         images.append(widget.grabFramebuffer())
@@ -250,7 +252,7 @@ def test_presets_follow_the_axis_that_points_up(
         view.up = "z"  # A side has its own direction up.
         assert widget.grabFramebuffer() == turned
 
-    _drag(qtbot, widget)
+    _drag(widget)
     moved = view.camera
     assert isinstance(moved, cui.MeshCamera)
     image = widget.grabFramebuffer()
@@ -266,7 +268,7 @@ def test_presets_follow_the_axis_that_points_up(
 
 @pytest.mark.parametrize("changes_later", [False, True])
 def test_click_on_an_axis_follows_the_axis_that_points_up(
-    qtbot: QtBot, changes_later: bool
+    qtbot: QtBot, *, changes_later: bool
 ) -> None:
     main_view = _MainView()
     view = main_view.geometry
@@ -289,10 +291,10 @@ def test_click_on_an_axis_follows_the_axis_that_points_up(
     ):
         dot = find_top_dot(widget, color)
         assert dot is not None
-        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=dot)
         assert isinstance(view.camera, cui.MeshCamera)
-        assert view.camera.side().direction == pytest.approx(direction)
-        assert view.camera.view_up == pytest.approx(view_up)
+        assert view.camera.side().direction == approx(direction)
+        assert view.camera.view_up == approx(view_up)
 
 
 def test_unknown_axis_up_is_rejected() -> None:
@@ -312,7 +314,7 @@ def test_view_shows_the_parts_and_colors_of_the_file(qtbot: QtBot) -> None:
     picks: list[GeometryPick] = []
     view.clicked.connect(picks.append)
     center = widget.rect().center()
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=center)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=center)
     assert [(pick.item, pick.part) for pick in picks] == [
         (view.cad_model.faces[17], view.cad_model.parts[2])
     ]
@@ -352,10 +354,10 @@ def test_view_gives_the_clicked_face_and_writes_it_at_the_mouse(qtbot: QtBot) ->
     view = main_view.geometry
     view.cad_model = read_step(SCREW_STEP_FILE)
     window, widget = _show(qtbot, main_view)
-    place = _click_model(qtbot, view, widget)
+    place = _click_model(view, widget)
     picks: list[GeometryPick] = []
     view.clicked.connect(picks.append)
-    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
     pick = picks[0]
     assert _hover_text(window) is None
 
@@ -389,10 +391,10 @@ def test_view_shows_its_groups_and_names_them_in_a_click(qtbot: QtBot, tmp_path:
     plain = widget.grabFramebuffer()
     picks: list[GeometryPick] = []
     view.clicked.connect(picks.append)
-    place = _click_model(qtbot, view, widget)
+    place = _click_model(view, widget)
 
     def click() -> GeometryPick:
-        qtbot.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
         return picks[-1]
 
     face = picks[-1].item
@@ -433,7 +435,7 @@ def test_text_at_the_mouse_stays_inside_the_view(qtbot: QtBot) -> None:
     view.hover_texts = {"face": "A long text " * 4 + "{number}"}
     # Close to the model, which then fills the view
     corner = QPoint(widget.width() - 5, widget.height() - 5)
-    _drag(qtbot, widget)
+    _drag(widget)
     camera = view.camera
     assert isinstance(camera, cui.MeshCamera)
     x, y, z = (at + (eye - at) / 50 for eye, at in zip(camera.position, camera.focal_point))
@@ -456,7 +458,7 @@ def test_wrong_hover_text_is_rejected(texts: dict[str, str]) -> None:
 
 @pytest.mark.parametrize("is_growing", [True, False])
 def test_view_reports_a_viewer_lost_in_a_paint(
-    qtbot: QtBot, caplog: pytest.LogCaptureFixture, is_growing: bool
+    qtbot: QtBot, caplog: pytest.LogCaptureFixture, *, is_growing: bool
 ) -> None:
     main_view = _MainView()
     view = main_view.geometry
@@ -485,7 +487,7 @@ def test_view_reports_a_viewer_lost_in_a_paint(
 
 @pytest.mark.parametrize("has_next_model", [True, False])
 def test_view_does_not_draw_a_model_that_it_could_not_remove(
-    qtbot: QtBot, has_next_model: bool
+    qtbot: QtBot, *, has_next_model: bool
 ) -> None:
     main_view = _MainView()
     view = main_view.geometry
@@ -566,12 +568,12 @@ def test_view_can_take_the_whole_window(qtbot: QtBot) -> None:
         for button in window.findChildren(QToolButton)
         if button.text() == main_view.geometry.enlarge_text
     )
-    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: widget.height() > main_view.geometry.height)
     enlarged = widget.height()
     main_view.geometry.height = 300
     assert (widget.minimumHeight(), widget.height()) == (400, enlarged)
-    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: widget.height() == main_view.geometry.height)
 
 
@@ -585,9 +587,9 @@ def test_filled_view_can_take_the_whole_window(qtbot: QtBot) -> None:
         if button.text() == main_view.geometry.enlarge_text
     )
     height = widget.height()
-    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: button.text() == main_view.geometry.restore_text)
-    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: widget.height() == height)
 
 
@@ -611,7 +613,7 @@ def test_view_saves_its_image(
     def save(path: str) -> str:
         """Click the button, choose the path, and return the name that the dialog suggests."""
         with patch.object(QFileDialog, "getSaveFileName", return_value=(path, "")) as dialog:
-            qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         name = dialog.call_args.args[2]
         assert isinstance(name, str)
         return name
@@ -743,7 +745,7 @@ assert passed
     reason="Selects GLX, which needs X11",
 )
 @pytest.mark.parametrize("shows_later", [False, True])
-def test_view_reports_a_missing_egl_context_for_each_model(shows_later: bool) -> None:
+def test_view_reports_a_missing_egl_context_for_each_model(*, shows_later: bool) -> None:
     script = """
 import composeui as cui
 from qtpy.QtWidgets import QApplication

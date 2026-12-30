@@ -55,7 +55,8 @@ def _edited_screw(path: Path, changes: dict[str, str]) -> Path:
 
 def _color(path: Path, colors: dict[str, str], context: str) -> Path:
     """Give a color, as ``red,green,blue`` from 0 to 1, to entities of a file, in this order."""
-    styles, items = [], []
+    styles: list[str] = []
+    items: list[str] = []
     for number, (entity, color) in enumerate(colors.items(), 1):
         first = 9000 + 100 * number
         items.append(f"#{first}")
@@ -113,7 +114,12 @@ def _describe(part: Part) -> dict[str, object]:
 
 def test_parts_have_the_names_colors_and_faces_of_the_file() -> None:
     model = read_step(STEP_FILES / "assembly.step")
-    bolt = {"name": "bolt", "path": ("machine", "bolts"), "color": "#cc3333", "face_colors": {}}
+    bolt: dict[str, object] = {
+        "name": "bolt",
+        "path": ("machine", "bolts"),
+        "color": "#cc3333",
+        "face_colors": {},
+    }
     assert [_describe(part) for part in model.parts] == [
         {
             "name": "frame",

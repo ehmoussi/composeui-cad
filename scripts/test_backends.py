@@ -50,10 +50,12 @@ sys.meta_path[:] = [
 
 
 def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
+    """Run a command from the root of the repository, and stop if it fails."""
     subprocess.run(command, cwd=ROOT, env=env, check=True)  # noqa: S603
 
 
 def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
+    """Build the native extensions against OCCT, and give their files."""
     config = prefix.resolve() / "lib/cmake/opencascade"
     if not (config / "OpenCASCADEConfig.cmake").is_file():
         msg = f"OCCT CMake package not found in {config}"
@@ -74,7 +76,7 @@ def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
         ]
     )
     run(["cmake", "--build", str(build), "--config", "Release", "--parallel", "4"])
-    extensions = []
+    extensions: list[Path] = []
     for name in ("_core", "_viewer"):
         found = list(build.glob(f"{name}.*.so"))
         if len(found) != 1:
@@ -85,6 +87,7 @@ def build_extensions(prefix: Path, nanobind_dir: str) -> list[Path]:
 
 
 def stage_package(directory: Path, extensions: list[Path]) -> None:
+    """Make a package from links to the sources and the extensions, for the tests."""
     package = directory / "composeui_cad"
     package.mkdir(parents=True)
     sources = ROOT / "src/composeui_cad"
@@ -99,6 +102,7 @@ def stage_package(directory: Path, extensions: list[Path]) -> None:
 
 
 def find_weston() -> str:
+    """Give the path of Weston, which the tests on Wayland need."""
     weston = shutil.which("weston")
     if weston is None:
         msg = "Weston is required to test native Wayland. Install the weston package"
@@ -153,6 +157,7 @@ def wayland_compositor(weston: str) -> Generator[dict[str, str]]:
 
 
 def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -> None:
+    """Run pytest on several processes, and add to the coverage."""
     run(
         [
             sys.executable,
@@ -173,6 +178,10 @@ def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -
 
 
 def main() -> None:
+    """Build the extensions, run the tests, and report their coverage.
+
+    All the tests run on X11, then the tests of the widgets on Wayland.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--occt", required=True, type=Path)
     args, pytest_args = parser.parse_known_args()

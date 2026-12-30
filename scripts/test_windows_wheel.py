@@ -57,6 +57,7 @@ def download_mesa(directory: Path) -> Path:
 
 
 def main() -> int:
+    """Run the tests on the installed package, and give the exit code of pytest."""
     arguments = sys.argv[1:]
     command = [sys.executable, "-m", "pytest", *(str(TESTS / name) for name in FILES)]
     if "--gpu" in arguments:
