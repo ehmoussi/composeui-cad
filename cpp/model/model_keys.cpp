@@ -1,13 +1,12 @@
 #include "model/model_keys.h"
 
+#include "model/number.h"
+
 #include <cstddef>
 #include <cstdlib>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
-#include <utility>
-#include <vector>
 
 namespace composeui_cad
 {
@@ -22,22 +21,6 @@ std::string make_key_step(int entity, int rank)
   return step;
 }
 
-int KeyTable::add(const std::string &key)
-{
-  std::string text = key;
-  while (_numbers.count(text) != 0)
-  {
-    // A file can repeat a key many times: do not try the same ranks again.
-    int &rank = _last_ranks.try_emplace(key, 1).first->second;
-    ++rank;
-    text = key + make_key_step(0, rank);
-  }
-  const int number = static_cast<int>(_keys.size());
-  _numbers.emplace(text, number);
-  _keys.push_back(std::move(text));
-  return number;
-}
-
 std::optional<FaceOrigin> parse_face_key(const FileStructure &file, const std::string &key)
 {
   const std::size_t end = key.rfind('/');
@@ -45,7 +28,7 @@ std::optional<FaceOrigin> parse_face_key(const FileStructure &file, const std::s
   {
     return std::nullopt;
   }
-  const std::optional<int> part = file.part_keys.find(key.substr(0, end));
+  const std::optional<FilePartNumber> part = file.part_keys.find(key.substr(0, end));
   if (!part)
   {
     return std::nullopt;
@@ -87,7 +70,7 @@ std::optional<BoundaryOrigin> parse_boundary_key(const FileStructure &file, cons
   return make_boundary_key(file, origin, mark) == key ? std::optional(origin) : std::nullopt;
 }
 
-const FaceOrigin &get_key_origin(const FaceOrigins &origins, int face)
+const FaceOrigin &get_key_origin(const FaceOrigins &origins, FaceNumber face)
 {
   if (const std::optional<FaceOrigin> &origin = origins.key(face))
   {

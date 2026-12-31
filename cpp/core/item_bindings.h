@@ -31,10 +31,10 @@ std::optional<std::string> to_text(const std::optional<FileColor> &color);
 
 template <typename Item>
 nanobind::tuple make_items(const nanobind::object &owner, const CadModel &model,
-                           const std::vector<int> &numbers)
+                           const std::vector<typename ItemSequence<Item>::ItemNumber> &numbers)
 {
   nanobind::list items;
-  for (const int number : numbers)
+  for (const auto number : numbers)
   {
     items.append(Item(owner, model, number));
   }
@@ -60,14 +60,15 @@ nanobind::tuple find_by_key(const nanobind::object &owner, const std::string &ke
 {
   const auto &model = nanobind::cast<const CadModel &>(owner);
   const std::optional<BoundaryOrigin> origin = parse_boundary_key(*model.file(), key, Item::MARK);
-  return make_items<Item>(
-      owner, model, origin ? Item::find_index(model).origins().find(*origin) : std::vector<int>());
+  return make_items<Item>(owner, model,
+                          origin ? Item::find_index(model).origins().find(*origin)
+                                 : std::vector<typename ItemSequence<Item>::ItemNumber>());
 }
 
 template <typename Item> std::optional<std::string> find_key(const Item &item)
 {
   const std::optional<BoundaryOrigin> &origin =
-      Item::find_index(item.model()).origins().key(item.index());
+      Item::find_index(item.model()).origins().key(item.number());
   return origin ? std::optional(make_boundary_key(*item.model().file(), *origin, Item::MARK))
                 : std::nullopt;
 }

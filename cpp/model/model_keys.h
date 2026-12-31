@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/number.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <optional>
@@ -17,8 +19,7 @@ namespace composeui_cad
 // entity, and its rank among those of its part, from 1.
 struct FaceOrigin
 {
-  // A number of `FileStructure::part_keys`
-  int part;
+  FilePartNumber part;
   // The number that the STEP file writes after `#`
   int entity;
   int rank;
@@ -53,23 +54,37 @@ struct BoundaryOrigin
 };
 
 // The face of an edge or a vertex that is in none, such as those of a wire
-constexpr FaceOrigin NO_FACE{-1, 0, 0};
+constexpr FaceOrigin NO_FACE{FilePartNumber(-1), 0, 0};
 
 // One step of a key: `#12`, or `~3` without an entity. In `#12~2`, the entity is not enough: 2 is
 // the rank among the items of this entity, or the place of a component in its assembly.
 std::string make_key_step(int entity, int rank);
 
-// Texts without repetition, each with a number from 0
-class KeyTable
+// The keys of the parts or of the assemblies of a file, by their number. They are all different.
+template <typename ItemNumber> class KeyTable
 {
 public:
   // Add a key, or the same with a rank if it is already here. Return its number.
-  int add(const std::string &key);
-  [[nodiscard]] const std::string &get(int number) const
+  ItemNumber add(const std::string &key)
   {
-    return _keys.at(static_cast<std::size_t>(number));
+    std::string text = key;
+    while (_numbers.count(text) != 0)
+    {
+      // A file can repeat a key many times: do not try the same ranks again.
+      int &rank = _last_ranks.try_emplace(key, 1).first->second;
+      ++rank;
+      text = key + make_key_step(0, rank);
+    }
+    const auto number = ItemNumber::at(_keys.size());
+    _numbers.emplace(text, number);
+    _keys.push_back(std::move(text));
+    return number;
   }
-  [[nodiscard]] std::optional<int> find(const std::string &key) const
+  [[nodiscard]] const std::string &get(ItemNumber number) const
+  {
+    return _keys.at(number.index());
+  }
+  [[nodiscard]] std::optional<ItemNumber> find(const std::string &key) const
   {
     const auto found = _numbers.find(key);
     return found == _numbers.end() ? std::nullopt : std::optional(found->second);
@@ -77,7 +92,7 @@ public:
 
 private:
   std::vector<std::string> _keys;
-  std::unordered_map<std::string, int> _numbers;
+  std::unordered_map<std::string, ItemNumber> _numbers;
   // The last rank of each key that is repeated
   std::unordered_map<std::string, int> _last_ranks;
 };
@@ -86,9 +101,9 @@ private:
 struct Assembly
 {
   std::optional<std::string> name;
-  std::optional<int> parent;
+  std::optional<AssemblyNumber> parent;
   // Those directly in it, in increasing order
-  std::vector<int> assemblies;
+  std::vector<AssemblyNumber> assemblies;
 };
 
 // What the file says about the places of its parts. An operation does not change it, so all the
@@ -96,13 +111,13 @@ struct Assembly
 struct FileStructure
 {
   // The parts of the file, by their number in it
-  KeyTable part_keys;
+  KeyTable<FilePartNumber> part_keys;
   // An assembly comes before those that it contains.
   std::vector<Assembly> assemblies;
   // The key of each assembly, with the same numbers
-  KeyTable assembly_keys;
+  KeyTable<AssemblyNumber> assembly_keys;
   // The assemblies that no other one contains
-  std::vector<int> top_assemblies;
+  std::vector<AssemblyNumber> top_assemblies;
 };
 
 inline std::string make_face_key(const FileStructure &file, const FaceOrigin &origin)
@@ -131,13 +146,14 @@ std::optional<BoundaryOrigin> parse_boundary_key(const FileStructure &file, cons
                                                  char mark);
 
 // The values of the pairs that have this first member, in a sorted list
-template <typename Key>
-std::vector<int> find_values(const std::vector<std::pair<Key, int>> &pairs, const Key &key)
+template <typename Key, typename Value>
+std::vector<Value> find_values(const std::vector<std::pair<Key, Value>> &pairs, const Key &key)
 {
-  std::vector<int> values;
-  for (auto pair = std::lower_bound(
-           pairs.begin(), pairs.end(), key,
-           [](const std::pair<Key, int> &other, const Key &value) { return other.first < value; });
+  std::vector<Value> values;
+  for (auto pair = std::lower_bound(pairs.begin(), pairs.end(), key,
+                                    [](const std::pair<Key, Value> &other, const Key &wanted) {
+                                      return other.first < wanted;
+                                    });
        pair != pairs.end() && pair->first == key; ++pair)
   {
     values.push_back(pair->second);
@@ -147,10 +163,10 @@ std::vector<int> find_values(const std::vector<std::pair<Key, int>> &pairs, cons
 
 // The places in the file of the faces, edges, or vertices of a model, by their number from 0. One
 // that several others became has several places. One that an operation created has none.
-template <typename Origin> class OriginIndex
+template <typename Origin, typename ItemNumber> class OriginIndex
 {
 public:
-  using Pairs = std::vector<std::pair<Origin, int>>;
+  using Pairs = std::vector<std::pair<Origin, ItemNumber>>;
 
   OriginIndex(int size, Pairs pairs)
       : _pairs(std::move(pairs)), _keys(static_cast<std::size_t>(size))
@@ -160,16 +176,16 @@ public:
     // part is first in the file.
     for (auto pair = _pairs.rbegin(); pair != _pairs.rend(); ++pair)
     {
-      _keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
+      _keys.at(pair->second.index()) = pair->first;
     }
   }
   // What gives the key of an item
-  [[nodiscard]] const std::optional<Origin> &key(int number) const
+  [[nodiscard]] const std::optional<Origin> &key(ItemNumber number) const
   {
-    return _keys.at(static_cast<std::size_t>(number));
+    return _keys.at(number.index());
   }
   // The items that come from this place, in increasing order
-  [[nodiscard]] std::vector<int> find(const Origin &origin) const
+  [[nodiscard]] std::vector<ItemNumber> find(const Origin &origin) const
   {
     return find_values(_pairs, origin);
   }
@@ -179,7 +195,7 @@ public:
     std::vector<std::vector<Origin>> origins(_keys.size());
     for (const auto &[origin, number] : _pairs)
     {
-      origins.at(static_cast<std::size_t>(number)).push_back(origin);
+      origins.at(number.index()).push_back(origin);
     }
     return origins;
   }
@@ -190,11 +206,13 @@ private:
   std::vector<std::optional<Origin>> _keys;
 };
 
-using FaceOrigins = OriginIndex<FaceOrigin>;
+using FaceOrigins = OriginIndex<FaceOrigin, FaceNumber>;
 
-using BoundaryOrigins = OriginIndex<BoundaryOrigin>;
+using EdgeOrigins = OriginIndex<BoundaryOrigin, EdgeNumber>;
+
+using VertexOrigins = OriginIndex<BoundaryOrigin, VertexNumber>;
 
 // What gives the key of a face, which always comes from the file
-const FaceOrigin &get_key_origin(const FaceOrigins &origins, int face);
+const FaceOrigin &get_key_origin(const FaceOrigins &origins, FaceNumber face);
 
 } // namespace composeui_cad

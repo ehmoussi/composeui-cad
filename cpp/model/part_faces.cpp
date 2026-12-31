@@ -2,6 +2,7 @@
 
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -44,12 +45,12 @@ TopoDS_Compound make_compound(const std::vector<TopoDS_Shape> &shapes)
 
 void set_colors(Part &part, const FaceColors &colors)
 {
-  const auto find = [&](int face) {
+  const auto find = [&](FaceNumber face) {
     const auto color = colors.find(face);
     return color == colors.end() ? std::nullopt : std::optional(color->second);
   };
   std::map<std::optional<FileColor>, std::size_t> counts;
-  for (const int face : part.faces)
+  for (const FaceNumber face : part.faces)
   {
     ++counts[find(face)];
   }
@@ -57,7 +58,7 @@ void set_colors(Part &part, const FaceColors &colors)
       std::max_element(counts.begin(), counts.end(), [](const auto &first, const auto &second) {
         return first.second < second.second;
       })->first;
-  for (const int face : part.faces)
+  for (const FaceNumber face : part.faces)
   {
     if (const auto color = find(face); color != part.color)
     {

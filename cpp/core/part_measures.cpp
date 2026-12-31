@@ -3,11 +3,11 @@
 #include "core/occt_threads.h"
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "model/part_faces.h"
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -92,15 +92,15 @@ const TopoDS_Shape &find_shape(const CadModel &model, const Measured &item)
   switch (item.type)
   {
   case ItemType::face:
-    return model.faces()(item.number + 1);
+    return model.faces().get(FaceNumber(item.number));
   case ItemType::edge:
-    return model.boundaries().edges().get(item.number);
+    return model.boundaries().edges().get(EdgeNumber(item.number));
   case ItemType::vertex:
-    return model.boundaries().vertices().get(item.number);
+    return model.boundaries().vertices().get(VertexNumber(item.number));
   case ItemType::part:
     break;
   }
-  return model.parts().at(static_cast<std::size_t>(item.number)).shape;
+  return model.part(PartNumber(item.number)).shape;
 }
 
 // An edge of a face does not need its curve: the face has its surface.
@@ -135,24 +135,24 @@ NearestPoints find_nearest_points(const std::array<TopoDS_Shape, 2> &shapes)
 
 } // namespace
 
-double measure_area(const CadModel &model, const std::vector<int> &faces)
+double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces)
 {
-  const ShapeIndex &shapes = model.faces();
   double area = 0.0;
-  for (const int face : faces)
+  for (const FaceNumber face : faces)
   {
-    check_surfaces(shapes(face + 1));
+    const TopoDS_Shape &shape = model.faces().get(face);
+    check_surfaces(shape);
     GProp_GProps properties;
-    BRepGProp::SurfaceProperties(shapes(face + 1), properties);
+    BRepGProp::SurfaceProperties(shape, properties);
     area += properties.Mass();
   }
   return area;
 }
 
-double measure_length(const CadModel &model, const std::vector<int> &edges)
+double measure_length(const CadModel &model, const std::vector<EdgeNumber> &edges)
 {
   double length = 0.0;
-  for (const int edge : edges)
+  for (const EdgeNumber edge : edges)
   {
     const TopoDS_Shape &shape = model.boundaries().edges().get(edge);
     check_curve(shape);
@@ -163,9 +163,9 @@ double measure_length(const CadModel &model, const std::vector<int> &edges)
   return length;
 }
 
-std::optional<double> measure_volume(const CadModel &model, int part)
+std::optional<double> measure_volume(const CadModel &model, PartNumber part)
 {
-  const TopoDS_Shape &shape = model.parts().at(static_cast<std::size_t>(part)).shape;
+  const TopoDS_Shape &shape = model.part(part).shape;
   check_surfaces(shape);
   const std::optional<TopoDS_Shape> solid = find_closed_solid(shape);
   if (!solid)

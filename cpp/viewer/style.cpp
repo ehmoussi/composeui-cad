@@ -2,6 +2,7 @@
 
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "model/occt_handle.h"
 #include "model/part_faces.h"
 #include "viewer/marked_shape.h"
@@ -45,20 +46,20 @@ constexpr double AMBIENT_SHARE = 0.4;
 constexpr double MARK_WIDTH_SHARE = 3.0;
 constexpr double MARK_SIZE_SHARE = 7.0;
 
-// The group whose color each face has, by the number of the face from 0. The faces in no group have
-// the number of groups.
-std::vector<std::size_t> find_groups(const FaceMap &faces, const Style &style)
+// The group whose color each face has, in the order of the numbers of the faces. The faces in no
+// group have the number of groups.
+std::vector<std::size_t> find_groups(const FaceShapes &faces, const Style &style)
 {
   const std::size_t others = style.groups.size();
-  std::vector<std::size_t> group_of_face(static_cast<std::size_t>(faces.Extent()), others);
+  std::vector<std::size_t> group_of_face(static_cast<std::size_t>(faces.size()), others);
   for (std::size_t group = 0; group < others; ++group)
   {
-    for (const int face : style.groups.at(group).faces)
+    for (const FaceNumber face : style.groups.at(group).faces)
     {
       // A group can name faces that this model does not have.
-      if (face >= 0 && face < faces.Extent())
+      if (faces.has(face))
       {
-        group_of_face.at(static_cast<std::size_t>(face)) = group;
+        group_of_face.at(face.index()) = group;
       }
     }
   }
@@ -72,7 +73,7 @@ void set_color(AIS_ColoredShape &shape, const TopoDS_Compound &part, const Color
   shape.CustomAspects(part)->SetFaceBoundaryAspect(shape.Attributes()->FaceBoundaryAspect());
 }
 
-void apply_file_colors(AIS_ColoredShape &shape, const FaceMap &faces,
+void apply_file_colors(AIS_ColoredShape &shape, const FaceShapes &faces,
                        const std::vector<FaceGroup> &file_colors)
 {
   const BRep_Builder builder;
@@ -80,16 +81,16 @@ void apply_file_colors(AIS_ColoredShape &shape, const FaceMap &faces,
   {
     TopoDS_Compound part;
     builder.MakeCompound(part);
-    for (const int face : numbers)
+    for (const FaceNumber face : numbers)
     {
-      builder.Add(part, faces(face + 1));
+      builder.Add(part, faces.get(face));
     }
     set_color(shape, part, color);
   }
 }
 
 // Give each group its color, and draw the other faces without edges.
-void apply_groups(AIS_ColoredShape &shape, const FaceMap &faces, const Style &style)
+void apply_groups(AIS_ColoredShape &shape, const FaceShapes &faces, const Style &style)
 {
   const std::size_t others = style.groups.size();
   const std::vector<std::size_t> group_of_face = find_groups(faces, style);
@@ -99,9 +100,9 @@ void apply_groups(AIS_ColoredShape &shape, const FaceMap &faces, const Style &st
   {
     builder.MakeCompound(part);
   }
-  for (int face = 0; face < faces.Extent(); ++face)
+  for (FaceNumber face; faces.has(face); ++face)
   {
-    builder.Add(parts.at(group_of_face.at(static_cast<std::size_t>(face))), faces(face + 1));
+    builder.Add(parts.at(group_of_face.at(face.index())), faces.get(face));
   }
   for (std::size_t group = 0; group < others; ++group)
   {
@@ -125,16 +126,18 @@ Graphic3d_MaterialAspect make_material()
 
 // Take a number that the model has and that no other group took. A group can name items that this
 // model does not have.
-bool take(const BoundaryIndex &index, int number, std::set<int> &taken)
+template <typename ItemNumber>
+bool take(const ItemShapes<ItemNumber> &shapes, ItemNumber number, std::set<ItemNumber> &taken)
 {
-  return index.has(number) && taken.insert(number).second;
+  return shapes.has(number) && taken.insert(number).second;
 }
 
-std::vector<std::vector<gp_Pnt>> list_lines(const BoundaryIndex &index,
-                                            const std::vector<int> &edges, std::set<int> &taken)
+std::vector<std::vector<gp_Pnt>> list_lines(const EdgeIndex &index,
+                                            const std::vector<EdgeNumber> &edges,
+                                            std::set<EdgeNumber> &taken)
 {
   std::vector<std::vector<gp_Pnt>> lines;
-  for (const int edge : edges)
+  for (const EdgeNumber edge : edges)
   {
     if (take(index, edge, taken))
     {
@@ -147,11 +150,11 @@ std::vector<std::vector<gp_Pnt>> list_lines(const BoundaryIndex &index,
   return lines;
 }
 
-std::vector<gp_Pnt> list_places(const BoundaryIndex &index, const std::vector<int> &vertices,
-                                std::set<int> &taken)
+std::vector<gp_Pnt> list_places(const VertexIndex &index, const std::vector<VertexNumber> &vertices,
+                                std::set<VertexNumber> &taken)
 {
   std::vector<gp_Pnt> places;
-  for (const int vertex : vertices)
+  for (const VertexNumber vertex : vertices)
   {
     if (take(index, vertex, taken))
     {
@@ -165,8 +168,8 @@ std::vector<gp_Pnt> list_places(const BoundaryIndex &index, const std::vector<in
 
 std::vector<FaceGroup> find_file_colors(const CadModel &model)
 {
-  std::map<FileColor, std::vector<int>> faces_of_color;
-  for (int face = 0; face < model.faces().Extent(); ++face)
+  std::map<FileColor, std::vector<FaceNumber>> faces_of_color;
+  for (FaceNumber face; model.faces().has(face); ++face)
   {
     if (const auto color = find_shown_color(model, face))
     {
@@ -183,7 +186,7 @@ std::vector<FaceGroup> find_file_colors(const CadModel &model)
   return groups;
 }
 
-std::vector<bool> list_shown_faces(const FaceMap &faces, const Style &style)
+std::vector<bool> list_shown_faces(const FaceShapes &faces, const Style &style)
 {
   const std::vector<std::size_t> group_of_face = find_groups(faces, style);
   std::vector<bool> shown(group_of_face.size(), true);
@@ -195,7 +198,7 @@ std::vector<bool> list_shown_faces(const FaceMap &faces, const Style &style)
   return shown;
 }
 
-void apply_style(AIS_ColoredShape &shape, const FaceMap &faces,
+void apply_style(AIS_ColoredShape &shape, const FaceShapes &faces,
                  const std::vector<FaceGroup> &file_colors, const Style &style)
 {
   shape.SetMaterial(make_material());
@@ -221,8 +224,8 @@ void apply_style(AIS_ColoredShape &shape, const FaceMap &faces,
 std::vector<Mark> make_marks(LazyBoundaries &lazy, const Style &style)
 {
   std::vector<Mark> marks;
-  std::set<int> taken_edges;
-  std::set<int> taken_vertices;
+  std::set<EdgeNumber> taken_edges;
+  std::set<VertexNumber> taken_vertices;
   for (auto group = style.marks.rbegin(); group != style.marks.rend(); ++group)
   {
     const auto &[edges, vertices, color] = *group;

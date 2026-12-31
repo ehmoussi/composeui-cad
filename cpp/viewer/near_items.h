@@ -28,24 +28,31 @@ inline bool is_smooth(const TopoDS_Edge &edge)
   return BRep_Tool::MaxContinuity(edge) > GeomAbs_C0;
 }
 
-// A point of an edge, or a vertex, near a place of the screen
-struct NearItem
+// A point of the model near a place of the screen
+struct NearPoint
 {
   // From this place, in pixels
   double gap = 0.0;
   // From the eye, along its direction
   double depth = 0.0;
-  int number = 0;
   gp_Pnt point;
+};
+
+// An edge or a vertex near a place of the screen, and its point there
+template <typename ItemNumber> struct NearItem
+{
+  ItemNumber number;
+  NearPoint place;
 };
 
 // Between two points at the same place of the screen, the one in front comes first. The two halves
 // of a circle seen from its side are such points, except for the rounding.
-inline bool is_nearer(const NearItem &first, const NearItem &second)
+template <typename ItemNumber>
+bool is_nearer(const NearItem<ItemNumber> &first, const NearItem<ItemNumber> &second)
 {
   constexpr double same_place = 0.5; // in pixels
-  return std::tuple(std::floor(first.gap / same_place), first.depth, first.number) <
-         std::tuple(std::floor(second.gap / same_place), second.depth, second.number);
+  return std::tuple(std::floor(first.place.gap / same_place), first.place.depth, first.number) <
+         std::tuple(std::floor(second.place.gap / same_place), second.place.depth, second.number);
 }
 
 // In pixels, from the top left
@@ -61,12 +68,13 @@ class Screen
 public:
   Screen(const Handle(Graphic3d_Camera) & camera, const ScreenPlace &place);
 
-  [[nodiscard]] std::optional<NearItem> find_vertex(const gp_Pnt &point, int number) const;
+  // Nothing for a point behind the eye
+  [[nodiscard]] std::optional<NearPoint> find_point(const gp_Pnt &point) const;
 
   // For each segment of a line, its nearest point, within `reach` pixels. A face can hide some of
   // them and not the others.
-  void add_line(std::vector<NearItem> &items, int number, const std::vector<gp_Pnt> &points,
-                double reach) const;
+  [[nodiscard]] std::vector<NearPoint> find_line_points(const std::vector<gp_Pnt> &line,
+                                                        double reach) const;
 
 private:
   // The part of the way from the eye to the point that it looks at, before which nothing shows
@@ -110,7 +118,7 @@ private:
   // The part of a segment in front of the eye, from its farthest end
   [[nodiscard]] std::optional<Segment> clip(Segment segment) const;
 
-  [[nodiscard]] NearItem find_nearest(const Segment &segment, int number) const;
+  [[nodiscard]] NearPoint find_nearest(const Segment &segment) const;
 
   gp_XYZ _eye;
   gp_XYZ _forward;

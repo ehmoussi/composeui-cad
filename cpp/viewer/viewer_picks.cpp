@@ -1,6 +1,7 @@
 #include "viewer/native_viewer.h"
 
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "viewer/face_wall.h"
 #include "viewer/meshes.h"
 #include "viewer/near_items.h"
@@ -8,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <optional>
 #include <set>
 #include <vector>
@@ -36,46 +36,62 @@ namespace
 {
 
 // The items that the groups draw, also on hidden faces
-std::set<int> list_marked(const std::vector<MarkGroup> &groups,
-                          const std::vector<int> MarkGroup::*items)
+template <typename ItemNumber>
+std::set<ItemNumber> list_marked(const std::vector<MarkGroup> &groups,
+                                 const std::vector<ItemNumber> MarkGroup::*items)
 {
-  std::set<int> marked;
+  std::set<ItemNumber> marked;
   for (const MarkGroup &group : groups)
   {
-    const std::vector<int> &numbers = group.*items;
+    const std::vector<ItemNumber> &numbers = group.*items;
     marked.insert(numbers.begin(), numbers.end());
   }
   return marked;
 }
 
 // An edge or a vertex shows with one of its faces. No style hides one that is in no face.
-bool is_shown(const std::vector<int> &faces, const std::vector<bool> &shown)
+bool is_shown(const std::vector<FaceNumber> &faces, const std::vector<bool> &shown)
 {
-  return faces.empty() || std::any_of(faces.begin(), faces.end(), [&](int face) {
-           return shown.at(static_cast<std::size_t>(face));
-         });
+  return faces.empty() || std::any_of(faces.begin(), faces.end(),
+                                      [&](FaceNumber face) { return shown.at(face.index()); });
 }
 
 } // namespace
 
-std::optional<Pick> Viewer::pick(int x, int y)
+template <typename ItemNumber>
+std::optional<Pick<ItemNumber>> Viewer::find_visible(std::vector<NearItem<ItemNumber>> items)
+{
+  std::sort(items.begin(), items.end(), is_nearer<ItemNumber>);
+  const gp_Pnt eye = _view->Camera()->Eye();
+  const auto item =
+      std::find_if(items.begin(), items.end(), [&](const NearItem<ItemNumber> &candidate) {
+        return !is_hidden({eye, candidate.place.point});
+      });
+  if (item == items.end())
+  {
+    return std::nullopt;
+  }
+  return Pick<ItemNumber>{item->number, item->place.point};
+}
+
+std::optional<Pick<FaceNumber>> Viewer::pick(int x, int y)
 {
   return run_operation([&] { return find_pick(x, y); });
 }
 
-std::optional<Pick> Viewer::pick_edge(const std::array<int, 2> &place, double reach)
+std::optional<Pick<EdgeNumber>> Viewer::pick_edge(const std::array<int, 2> &place, double reach)
 {
   return run_operation(
       [&] { return _shape ? find_visible(find_near_edges(place, reach)) : std::nullopt; });
 }
 
-std::optional<Pick> Viewer::pick_vertex(const std::array<int, 2> &place, double reach)
+std::optional<Pick<VertexNumber>> Viewer::pick_vertex(const std::array<int, 2> &place, double reach)
 {
   return run_operation(
       [&] { return _shape ? find_visible(find_near_vertices(place, reach)) : std::nullopt; });
 }
 
-std::optional<Pick> Viewer::find_pick(int x, int y)
+std::optional<Pick<FaceNumber>> Viewer::find_pick(int x, int y)
 {
   if (!_shape)
   {
@@ -99,12 +115,9 @@ std::optional<Pick> Viewer::find_pick(int x, int y)
   }
   const Handle(StdSelect_BRepOwner) owner =
       Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
-  const int face = owner.IsNull() ? 0 : _scene.faces->FindIndex(owner->Shape());
-  if (face == 0)
-  {
-    return std::nullopt;
-  }
-  return Pick{face - 1, selector->PickedPoint(1)};
+  const std::optional<FaceNumber> face =
+      owner.IsNull() ? std::nullopt : _scene.faces->find(owner->Shape());
+  return face ? std::optional(Pick<FaceNumber>{*face, selector->PickedPoint(1)}) : std::nullopt;
 }
 
 Screen Viewer::make_screen(const std::array<int, 2> &place) const
@@ -115,58 +128,48 @@ Screen Viewer::make_screen(const std::array<int, 2> &place) const
   return {_view->Camera(), {{width, height}, place}};
 }
 
-std::vector<NearItem> Viewer::find_near_edges(const std::array<int, 2> &place, double reach) const
+std::vector<NearItem<EdgeNumber>> Viewer::find_near_edges(const std::array<int, 2> &place,
+                                                          double reach) const
 {
   const Boundaries &boundaries = _scene.boundaries->get();
   const Screen screen = make_screen(place);
   const std::vector<bool> shown = list_shown_faces(*_scene.faces, _style);
-  const std::set<int> marked = list_marked(_style.marks, &MarkGroup::edges);
-  std::vector<NearItem> items;
-  for (int number = 0; number < boundaries.edges().size(); ++number)
+  const auto marked = list_marked(_style.marks, &MarkGroup::edges);
+  std::vector<NearItem<EdgeNumber>> items;
+  for (EdgeNumber number; boundaries.edges().has(number); ++number)
   {
     const TopoDS_Edge &edge = TopoDS::Edge(boundaries.edges().get(number));
     if (marked.count(number) > 0 ||
         (!is_smooth(edge) && is_shown(boundaries.faces_of_edge(number), shown)))
     {
-      screen.add_line(items, number, list_points(edge), reach);
+      for (const NearPoint &point : screen.find_line_points(list_points(edge), reach))
+      {
+        items.push_back({number, point});
+      }
     }
   }
   return items;
 }
 
-std::vector<NearItem> Viewer::find_near_vertices(const std::array<int, 2> &place,
-                                                 double reach) const
+std::vector<NearItem<VertexNumber>> Viewer::find_near_vertices(const std::array<int, 2> &place,
+                                                               double reach) const
 {
   const Boundaries &boundaries = _scene.boundaries->get();
   const Screen screen = make_screen(place);
   const std::vector<bool> shown = list_shown_faces(*_scene.faces, _style);
-  const std::set<int> marked = list_marked(_style.marks, &MarkGroup::vertices);
-  std::vector<NearItem> items;
-  for (int number = 0; number < boundaries.vertices().size(); ++number)
+  const auto marked = list_marked(_style.marks, &MarkGroup::vertices);
+  std::vector<NearItem<VertexNumber>> items;
+  for (VertexNumber number; boundaries.vertices().has(number); ++number)
   {
     const TopoDS_Vertex &vertex = TopoDS::Vertex(boundaries.vertices().get(number));
-    const auto item = screen.find_vertex(BRep_Tool::Pnt(vertex), number);
-    if (item && item->gap <= reach &&
+    const auto point = screen.find_point(BRep_Tool::Pnt(vertex));
+    if (point && point->gap <= reach &&
         (marked.count(number) > 0 || is_shown(boundaries.faces_of_vertex(number), shown)))
     {
-      items.push_back(*item);
+      items.push_back({number, *point});
     }
   }
   return items;
-}
-
-std::optional<Pick> Viewer::find_visible(std::vector<NearItem> items)
-{
-  std::sort(items.begin(), items.end(), is_nearer);
-  const gp_Pnt eye = _view->Camera()->Eye();
-  const auto item = std::find_if(items.begin(), items.end(), [&](const NearItem &candidate) {
-    return !is_hidden({eye, candidate.point});
-  });
-  if (item == items.end())
-  {
-    return std::nullopt;
-  }
-  return Pick{item->number, item->point};
 }
 
 bool Viewer::is_hidden(const Sight &sight)

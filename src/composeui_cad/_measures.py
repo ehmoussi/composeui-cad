@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from typing_extensions import TypeAlias
 
     from composeui_cad._core import CadModel
+    from composeui_cad._numbers import EdgeNumber, FaceNumber, PartNumber, VertexNumber
 
 _Measurable: TypeAlias = Union[Part, Face, Edge, Vertex]
 _Item = TypeVar("_Item", Face, Edge)
@@ -33,8 +34,8 @@ def _to_point(coordinates: list[float]) -> tuple[float, float, float]:
     return x, y, z
 
 
-def _number(items: Iterable[_Item], name: str) -> tuple[CadModel, list[int]] | None:
-    """Give the model of these items and the number of each one, once, or nothing without items."""
+def _select(items: Iterable[_Item], name: str) -> tuple[CadModel, set[_Item]] | None:
+    """Give the model of these items and each one once, or nothing without items."""
     different = set(items)
     if not different:
         return None
@@ -42,7 +43,7 @@ def _number(items: Iterable[_Item], name: str) -> tuple[CadModel, list[int]] | N
     if any(item.model is not model for item in different):
         msg = f"The {name} are in different models"
         raise ValueError(msg)
-    return model, sorted(item.index for item in different)
+    return model, different
 
 
 def measure_area(faces: Face | Iterable[Face]) -> float:
@@ -54,8 +55,11 @@ def measure_area(faces: Face | Iterable[Face]) -> float:
     Raise ``ValueError`` if the faces are not all in the same model, and ``RuntimeError`` if OCCT
     cannot measure one. See ``measure_volume`` for the precision and the threads.
     """
-    numbers = _number([faces] if isinstance(faces, Face) else faces, "faces")
-    return 0.0 if numbers is None else _core.measure_area(*numbers)
+    selection = _select([faces] if isinstance(faces, Face) else faces, "faces")
+    if selection is None:
+        return 0.0
+    model, selected = selection
+    return _core.measure_area(model, sorted(item.index for item in selected))
 
 
 def measure_length(edges: Edge | Iterable[Edge]) -> float:
@@ -66,8 +70,11 @@ def measure_length(edges: Edge | Iterable[Edge]) -> float:
     Raise ``ValueError`` if the edges are not all in the same model, and ``RuntimeError`` if OCCT
     cannot measure one. See ``measure_volume`` for the precision and the threads.
     """
-    numbers = _number([edges] if isinstance(edges, Edge) else edges, "edges")
-    return 0.0 if numbers is None else _core.measure_length(*numbers)
+    selection = _select([edges] if isinstance(edges, Edge) else edges, "edges")
+    if selection is None:
+        return 0.0
+    model, selected = selection
+    return _core.measure_length(model, sorted(item.index for item in selected))
 
 
 def measure_volume(part: Part) -> float | None:
@@ -88,7 +95,14 @@ def measure_volume(part: Part) -> float | None:
     return _core.measure_volume(part.model, part.index)
 
 
-def _describe(item: _Measurable) -> tuple[Literal["part", "face", "edge", "vertex"], int]:
+def _describe(
+    item: _Measurable,
+) -> (
+    tuple[Literal["part"], PartNumber]
+    | tuple[Literal["face"], FaceNumber]
+    | tuple[Literal["edge"], EdgeNumber]
+    | tuple[Literal["vertex"], VertexNumber]
+):
     if isinstance(item, Part):
         return "part", item.index
     if isinstance(item, Face):

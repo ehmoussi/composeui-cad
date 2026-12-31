@@ -3,6 +3,7 @@
 #include "core/nameless_shapes.h"
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "model/occt_handle.h"
 #include "model/part_faces.h"
 
@@ -77,10 +78,9 @@ public:
              const std::string &file)
   {
     const NamelessShapes nameless_shapes;
-    const ShapeIndex &faces = model.faces();
     for (std::size_t number = 0; number < model.parts().size(); ++number)
     {
-      add_part(model.parts().at(number), paths.at(number), faces);
+      add_part(model.parts().at(number), paths.at(number), model.faces());
     }
     _shapes->UpdateAssemblies();
     STEPCAFControl_Writer writer;
@@ -135,12 +135,13 @@ private:
     return last;
   }
 
-  void add_part(const Part &part, const Path &path, const ShapeIndex &faces)
+  void add_part(const Part &part, const Path &path, const FaceShapes &faces)
   {
     Look look{part.name.value_or(""), {}};
     for (const TopoDS_Shape &face : list_shapes(part.shape, TopAbs_FACE))
     {
-      look.face_colors.push_back(find_color(part, faces.FindIndex(face) - 1));
+      const std::optional<FaceNumber> number = faces.find(face);
+      look.face_colors.push_back(number ? find_color(part, *number) : part.color);
     }
     const TopLoc_Location &place = part.shape.Location();
     const TopoDS_Shape shape = part.shape.Located(TopLoc_Location());

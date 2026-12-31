@@ -15,14 +15,15 @@ if TYPE_CHECKING:
 
     from composeui_cad import StrPath
     from composeui_cad._core import CadModel, Part
+    from composeui_cad._numbers import PartNumber
 
 
 def list_groups(
     model: CadModel, groups: Mapping[str, Iterable[Part]]
-) -> list[tuple[str, list[int]]]:
+) -> list[tuple[str, list[PartNumber]]]:
     """Return the groups for the native code, which takes numbers and does not check them."""
     group_of: dict[Part, str] = {}
-    result: list[tuple[str, list[int]]] = []
+    result: list[tuple[str, list[PartNumber]]] = []
     for name, parts in groups.items():
         members = set(parts)
         for part in members:

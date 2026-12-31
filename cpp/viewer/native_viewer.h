@@ -5,6 +5,7 @@
 
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "viewer/face_wall.h"
 #include "viewer/gl_operation.h"
 #include "viewer/marked_shape.h"
@@ -70,8 +71,7 @@ struct ViewerResources
 // What the viewer knows of the model that it displays, beside its shape
 struct Scene
 {
-  // By their numbers, from 1
-  std::shared_ptr<const FaceMap> faces = std::make_shared<const FaceMap>();
+  std::shared_ptr<const FaceShapes> faces = std::make_shared<const FaceShapes>();
   // While there is a shape
   std::shared_ptr<LazyBoundaries> boundaries;
   std::vector<FaceGroup> file_colors;
@@ -84,10 +84,10 @@ struct Scene
   std::optional<gp_Pnt> gravity_center;
 };
 
-// An item of the model under the pointer: its number, from 0, and its point there
-struct Pick
+// An item of the model under the pointer, and its point there
+template <typename ItemNumber> struct Pick
 {
-  int number = 0;
+  ItemNumber number;
   gp_Pnt point;
 };
 
@@ -154,13 +154,13 @@ public:
   Camera camera();
 
   // The face under a pixel
-  std::optional<Pick> pick(int x, int y);
+  std::optional<Pick<FaceNumber>> pick(int x, int y);
 
   // The nearest edge within `reach` pixels of a pixel that no face hides
-  std::optional<Pick> pick_edge(const std::array<int, 2> &place, double reach);
+  std::optional<Pick<EdgeNumber>> pick_edge(const std::array<int, 2> &place, double reach);
 
   // The same for a vertex
-  std::optional<Pick> pick_vertex(const std::array<int, 2> &place, double reach);
+  std::optional<Pick<VertexNumber>> pick_vertex(const std::array<int, 2> &place, double reach);
 
   void redraw();
 
@@ -209,20 +209,21 @@ private:
 
   gp_Pnt find_pivot(int x, int y);
 
-  std::optional<Pick> find_pick(int x, int y);
+  std::optional<Pick<FaceNumber>> find_pick(int x, int y);
 
   [[nodiscard]] Screen make_screen(const std::array<int, 2> &place) const;
 
   // An edge that the view does not draw counts only in a mark.
-  [[nodiscard]] std::vector<NearItem> find_near_edges(const std::array<int, 2> &place,
-                                                      double reach) const;
+  [[nodiscard]] std::vector<NearItem<EdgeNumber>> find_near_edges(const std::array<int, 2> &place,
+                                                                  double reach) const;
 
-  [[nodiscard]] std::vector<NearItem> find_near_vertices(const std::array<int, 2> &place,
-                                                         double reach) const;
+  [[nodiscard]] std::vector<NearItem<VertexNumber>> find_near_vertices(
+      const std::array<int, 2> &place, double reach) const;
 
   // The nearest item that no face hides. OCCT can choose an edge behind a thin wall: it compares
   // depths to within a few pixels.
-  std::optional<Pick> find_visible(std::vector<NearItem> items);
+  template <typename ItemNumber>
+  std::optional<Pick<ItemNumber>> find_visible(std::vector<NearItem<ItemNumber>> items);
 
   bool is_hidden(const Sight &sight);
 

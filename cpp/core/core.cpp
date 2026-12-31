@@ -14,6 +14,8 @@
 #include "core/shape_geometry.h"
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
+#include "model/number_caster.h" // IWYU pragma: keep
 
 #include <array>
 #include <optional>
@@ -31,12 +33,14 @@
 namespace nb = nanobind;
 namespace locked = composeui_cad::locked;
 using composeui_cad::AssemblyItem;
+using composeui_cad::AssemblyNumber;
 using composeui_cad::bind_copies;
 using composeui_cad::bind_item;
 using composeui_cad::bind_sequence;
 using composeui_cad::CadModel;
 using composeui_cad::EdgeItem;
 using composeui_cad::FaceItem;
+using composeui_cad::FilePartNumber;
 using composeui_cad::find_by_key;
 using composeui_cad::find_key;
 using composeui_cad::ItemSequence;
@@ -50,6 +54,7 @@ using composeui_cad::Measured;
 using composeui_cad::NearestPoints;
 using composeui_cad::PartGroup;
 using composeui_cad::PartItem;
+using composeui_cad::PartNumber;
 using composeui_cad::to_text;
 using composeui_cad::to_tuple;
 using composeui_cad::VertexItem;
@@ -86,7 +91,7 @@ void bind_part_identity(nb::class_<PartItem> &part)
                          nb::len(nb::object(self.attr("faces"))));
            })
       .def_prop_ro(
-          "index", [](const PartItem &item) { return item.index(); }, R"pbdoc(
+          "index", [](const PartItem &item) { return item.number(); }, R"pbdoc(
       Its place in ``CadModel.parts``, from 0. The same file gives the same numbers with one version
       of ``composeui-cad``. An operation gives other numbers to the parts of the new model.
   )pbdoc")
@@ -117,7 +122,7 @@ void bind_part_content(nb::class_<PartItem> &part)
   part.def_prop_ro(
           "assembly",
           [](const PartItem &item) -> std::optional<AssemblyItem> {
-            const std::optional<int> number = item.part().assembly;
+            const std::optional<AssemblyNumber> number = item.part().assembly;
             return number ? std::optional(AssemblyItem(item.owner(), item.model(), *number))
                           : std::nullopt;
           },
@@ -137,7 +142,7 @@ void bind_part_content(nb::class_<PartItem> &part)
           "sources",
           [](const PartItem &item) {
             nb::list keys;
-            for (const int source : item.part().sources)
+            for (const FilePartNumber source : item.part().sources)
             {
               keys.append(item.model().file()->part_keys.get(source));
             }
@@ -189,14 +194,14 @@ void bind_part(nb::module_ &m)
 void bind_face_identity(nb::class_<FaceItem> &face)
 {
   face.def("__repr__",
-           [](const FaceItem &item) { return nb::str("Face(index={})").format(item.index()); })
+           [](const FaceItem &item) { return nb::str("Face(index={})").format(item.number()); })
       .def_prop_ro(
-          "index", [](const FaceItem &item) { return item.index(); }, R"pbdoc(
+          "index", [](const FaceItem &item) { return item.number(); }, R"pbdoc(
       Its place in ``CadModel.faces``, from 0. The same file gives the same numbers with one version
       of ``composeui-cad``. An operation gives other numbers to the faces of the new model.
   )pbdoc")
       .def_prop_ro(
-          "key", [](const FaceItem &item) { return item.model().face_key(item.index()); }, R"pbdoc(
+          "key", [](const FaceItem &item) { return item.model().face_key(item.number()); }, R"pbdoc(
       A text that identifies the face in its file, to save. ``CadModel.find_faces`` finds the face
       again in a model that comes from the same file. Two faces of a file have different keys. After
       an operation, each piece of a face has its key. A piece that comes from several faces, such as
@@ -212,7 +217,7 @@ void bind_face_identity(nb::class_<FaceItem> &face)
           "list_parts",
           [](const FaceItem &item) {
             return make_items<PartItem>(item.owner(), item.model(),
-                                        item.model().parts_of_face(item.index()));
+                                        item.model().parts_of_face(item.number()));
           },
           R"pbdoc(
       List the parts that have the face. It is one part, or several that share the face after
@@ -302,9 +307,9 @@ void bind_loop(nb::module_ &m)
 void bind_edge_identity(nb::class_<EdgeItem> &edge)
 {
   edge.def("__repr__",
-           [](const EdgeItem &item) { return nb::str("Edge(index={})").format(item.index()); })
+           [](const EdgeItem &item) { return nb::str("Edge(index={})").format(item.number()); })
       .def_prop_ro(
-          "index", [](const EdgeItem &item) { return item.index(); }, R"pbdoc(
+          "index", [](const EdgeItem &item) { return item.number(); }, R"pbdoc(
       Its place in ``CadModel.list_edges()``, from 0. An operation gives other numbers to the edges
       of the new model.
   )pbdoc")
@@ -318,7 +323,7 @@ void bind_edge_identity(nb::class_<EdgeItem> &edge)
           "list_faces",
           [](const EdgeItem &item) {
             return make_items<FaceItem>(item.owner(), item.model(),
-                                        item.model().boundaries().faces_of_edge(item.index()));
+                                        item.model().boundaries().faces_of_edge(item.number()));
           },
           R"pbdoc(
       List the faces that have the edge: two in most solids, one at the end of a surface or where
@@ -372,9 +377,9 @@ void bind_vertex_identity(nb::class_<VertexItem> &vertex)
 {
   vertex
       .def("__repr__",
-           [](const VertexItem &item) { return nb::str("Vertex(index={})").format(item.index()); })
+           [](const VertexItem &item) { return nb::str("Vertex(index={})").format(item.number()); })
       .def_prop_ro(
-          "index", [](const VertexItem &item) { return item.index(); }, R"pbdoc(
+          "index", [](const VertexItem &item) { return item.number(); }, R"pbdoc(
       Its place in ``CadModel.list_vertices()``, from 0. An operation gives other numbers to the
       vertices of the new model.
   )pbdoc")
@@ -391,7 +396,7 @@ void bind_vertex_geometry(nb::class_<VertexItem> &vertex)
           "list_edges",
           [](const VertexItem &item) {
             return make_items<EdgeItem>(item.owner(), item.model(),
-                                        item.model().boundaries().edges_of_vertex(item.index()));
+                                        item.model().boundaries().edges_of_vertex(item.number()));
           },
           R"pbdoc(
       List the edges that end at the vertex.
@@ -444,7 +449,7 @@ void bind_assembly_identity(nb::class_<AssemblyItem> &assembly)
       .def_prop_ro(
           "parent",
           [](const AssemblyItem &item) -> std::optional<AssemblyItem> {
-            const std::optional<int> number = item.assembly().parent;
+            const std::optional<AssemblyNumber> number = item.assembly().parent;
             return number ? std::optional(AssemblyItem(item.owner(), item.model(), *number))
                           : std::nullopt;
           },
@@ -469,7 +474,7 @@ void bind_assembly_content(nb::class_<AssemblyItem> &assembly)
           "parts",
           [](const AssemblyItem &item) {
             return ItemSequence<PartItem>(item.owner(), item.model(),
-                                          item.model().parts_of_assembly(item.index()));
+                                          item.model().parts_of_assembly(item.number()));
           },
           R"pbdoc(
       The parts directly in this assembly, in the order of ``CadModel.parts``. It can be
@@ -479,7 +484,7 @@ void bind_assembly_content(nb::class_<AssemblyItem> &assembly)
           "list_all_parts",
           [](const AssemblyItem &item) {
             return make_items<PartItem>(item.owner(), item.model(),
-                                        item.model().all_parts_of_assembly(item.index()));
+                                        item.model().all_parts_of_assembly(item.number()));
           },
           R"pbdoc(
       List the parts in this assembly and in those that it contains, in the order of
@@ -516,7 +521,7 @@ void bind_model_content(nb::class_<CadModel> &model)
           [](const nb::object &self) {
             const auto &model = nb::cast<const CadModel &>(self);
             return ItemSequence<FaceItem>(self, model,
-                                          static_cast<std::size_t>(model.faces().Extent()));
+                                          static_cast<std::size_t>(model.faces().size()));
           },
           R"pbdoc(
       The faces of the model. A face that several parts share comes once.
@@ -563,9 +568,10 @@ void bind_model_search(nb::class_<CadModel> &model)
           "find_assemblies",
           [](const nb::object &self, const std::string &key) {
             const auto &model = nb::cast<const CadModel &>(self);
-            const std::optional<int> number = model.file()->assembly_keys.find(key);
-            return make_items<AssemblyItem>(
-                self, model, number ? std::vector<int>{*number} : std::vector<int>());
+            const std::optional<AssemblyNumber> number = model.file()->assembly_keys.find(key);
+            return make_items<AssemblyItem>(self, model,
+                                            number ? std::vector<AssemblyNumber>{*number}
+                                                   : std::vector<AssemblyNumber>());
           },
           nb::arg("key"), R"pbdoc(
       Find an assembly of the file from its ``Assembly.key``. The result has one assembly, or none
@@ -662,7 +668,7 @@ std::pair<double, std::pair<Point, Point>> measure_distance(const CadModel &mode
 
 // It runs without the GIL: it must not use a Python object.
 CadModel fuse_parts(const CadModel &model,
-                    const std::vector<std::pair<std::string, std::vector<int>>> &groups)
+                    const std::vector<std::pair<std::string, std::vector<PartNumber>>> &groups)
 {
   std::vector<PartGroup> part_groups;
   part_groups.reserve(groups.size());

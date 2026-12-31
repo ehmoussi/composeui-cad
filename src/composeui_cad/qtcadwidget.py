@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import weakref
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from qtpy import compat
 from qtpy.QtCore import QEvent, QPointF, Qt, QTimer, Signal
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
 
     from composeui_cad import CadModel, Edge, Face, Vertex
+    from composeui_cad._numbers import EdgeNumber, FaceNumber, VertexNumber
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
 
@@ -132,6 +133,18 @@ def _check_directions(sight: Vector, view_up: Vector) -> None:
         raise ValueError(msg)
 
 
+@overload
+def _get_item(
+    items: Sequence[Face], found: tuple[FaceNumber, Vector] | None
+) -> tuple[Face | Edge | Vertex, Vector] | None: ...
+@overload
+def _get_item(
+    items: Sequence[Edge], found: tuple[EdgeNumber, Vector] | None
+) -> tuple[Face | Edge | Vertex, Vector] | None: ...
+@overload
+def _get_item(
+    items: Sequence[Vertex], found: tuple[VertexNumber, Vector] | None
+) -> tuple[Face | Edge | Vertex, Vector] | None: ...
 def _get_item(
     items: Sequence[Face | Edge | Vertex], found: tuple[int, Vector] | None
 ) -> tuple[Face | Edge | Vertex, Vector] | None:
@@ -142,9 +155,15 @@ def _get_item(
     return items[number], point
 
 
+@overload
+def _list_numbers(items: Collection[Face], model: CadModel | None) -> list[FaceNumber]: ...
+@overload
+def _list_numbers(items: Collection[Edge], model: CadModel | None) -> list[EdgeNumber]: ...
+@overload
+def _list_numbers(items: Collection[Vertex], model: CadModel | None) -> list[VertexNumber]: ...
 def _list_numbers(
     items: Collection[Face] | Collection[Edge] | Collection[Vertex], model: CadModel | None
-) -> list[int]:
+) -> Sequence[int]:
     return [item.index for item in items if item.model is model]
 
 
@@ -561,7 +580,7 @@ class QtCadWidget(QOpenGLWidget):
 
     def _list_groups(
         self, model: CadModel | None, palette: QPalette | None = None
-    ) -> list[tuple[list[int], tuple[float, float, float]]]:
+    ) -> list[tuple[list[FaceNumber], tuple[float, float, float]]]:
         """List the numbers of the faces of this model in each group, with the color of the group.
 
         The faces of another model are ignored: their numbers would be those of other faces.
@@ -578,9 +597,9 @@ class QtCadWidget(QOpenGLWidget):
 
     def _list_marks(
         self, model: CadModel | None, palette: QPalette | None = None
-    ) -> list[tuple[list[int], list[int], tuple[float, float, float]]]:
+    ) -> list[tuple[list[EdgeNumber], list[VertexNumber], tuple[float, float, float]]]:
         """List the numbers of the edges and the vertices in the same way."""
-        marks: list[tuple[list[int], list[int], tuple[float, float, float]]] = []
+        marks: list[tuple[list[EdgeNumber], list[VertexNumber], tuple[float, float, float]]] = []
         for group in self._groups:
             edges = _list_numbers(group.edges, model)
             vertices = _list_numbers(group.vertices, model)

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "model/model_keys.h"
+#include "model/number.h"
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -40,43 +42,85 @@ inline ShapeIndex list_vertices(const TopoDS_Shape &shape)
 // The ends of an edge: one if it is closed, or none if it is infinite
 ShapeIndex list_ends(const TopoDS_Edge &edge);
 
-// All the edges of a model, or all its vertices
-class BoundaryIndex
+// All the faces of a model, all its edges, or all its vertices, by their number. OCCT counts them
+// from 1: only this class knows it.
+template <typename ItemNumber> class ItemShapes
 {
 public:
-  BoundaryIndex(ShapeIndex shapes, BoundaryOrigins::Pairs origins)
-      : _shapes(std::move(shapes)), _origins(_shapes.Extent(), std::move(origins))
+  ItemShapes() = default;
+  explicit ItemShapes(ShapeIndex shapes) : _shapes(std::move(shapes))
   {
   }
   [[nodiscard]] int size() const
   {
     return _shapes.Extent();
   }
-  [[nodiscard]] bool has(int number) const
+  [[nodiscard]] bool has(ItemNumber number) const
   {
-    return number >= 0 && number < size();
+    return number.value() >= 0 && number.value() < size();
   }
-  [[nodiscard]] const TopoDS_Shape &get(int number) const
+  [[nodiscard]] const TopoDS_Shape &get(ItemNumber number) const
   {
-    return _shapes(number + 1);
+    return _shapes(number.value() + 1);
+  }
+  [[nodiscard]] std::optional<ItemNumber> find(const TopoDS_Shape &shape) const
+  {
+    const int index = _shapes.FindIndex(shape);
+    return index == 0 ? std::nullopt : std::optional(ItemNumber(index - 1));
   }
   // The numbers of those of these shapes that are in the model, in the same order
-  [[nodiscard]] std::vector<int> find_numbers(const ShapeIndex &shapes) const;
-  [[nodiscard]] const BoundaryOrigins &origins() const
+  [[nodiscard]] std::vector<ItemNumber> find_numbers(const ShapeIndex &shapes) const
+  {
+    std::vector<ItemNumber> numbers;
+    numbers.reserve(static_cast<std::size_t>(shapes.Extent()));
+    for (const TopoDS_Shape &shape : shapes)
+    {
+      if (const std::optional<ItemNumber> number = find(shape))
+      {
+        numbers.push_back(*number);
+      }
+    }
+    return numbers;
+  }
+  [[nodiscard]] const ShapeIndex &shapes() const
+  {
+    return _shapes;
+  }
+
+private:
+  ShapeIndex _shapes;
+};
+
+using FaceShapes = ItemShapes<FaceNumber>;
+
+// All the edges of a model, or all its vertices, with their places in the file
+template <typename ItemNumber> class BoundaryIndex : public ItemShapes<ItemNumber>
+{
+public:
+  using Origins = OriginIndex<BoundaryOrigin, ItemNumber>;
+
+  BoundaryIndex(ItemShapes<ItemNumber> shapes, typename Origins::Pairs origins)
+      : ItemShapes<ItemNumber>(std::move(shapes)), _origins(this->size(), std::move(origins))
+  {
+  }
+  [[nodiscard]] const Origins &origins() const
   {
     return _origins;
   }
 
 private:
-  ShapeIndex _shapes;
-  BoundaryOrigins _origins;
+  Origins _origins;
 };
+
+using EdgeIndex = BoundaryIndex<EdgeNumber>;
+
+using VertexIndex = BoundaryIndex<VertexNumber>;
 
 // What an operation knows of the edges and vertices of its new model
 struct ChangedOrigins
 {
-  BoundaryOrigins::Pairs edges;
-  BoundaryOrigins::Pairs vertices;
+  EdgeOrigins::Pairs edges;
+  VertexOrigins::Pairs vertices;
 };
 
 // The edges and vertices of a model, and what they touch
@@ -85,38 +129,38 @@ class Boundaries
 public:
   // `changed` is for a model that an operation made: the ranks in its faces are not those of the
   // file.
-  Boundaries(const TopoDS_Shape &shape, const ShapeIndex &faces, const FaceOrigins &face_origins,
+  Boundaries(const TopoDS_Shape &shape, const FaceShapes &faces, const FaceOrigins &face_origins,
              const std::optional<ChangedOrigins> &changed);
-  [[nodiscard]] const BoundaryIndex &edges() const
+  [[nodiscard]] const EdgeIndex &edges() const
   {
     return _edges;
   }
-  [[nodiscard]] const BoundaryIndex &vertices() const
+  [[nodiscard]] const VertexIndex &vertices() const
   {
     return _vertices;
   }
   // In increasing order
-  [[nodiscard]] std::vector<int> faces_of_edge(int edge) const
+  [[nodiscard]] std::vector<FaceNumber> faces_of_edge(EdgeNumber edge) const
   {
     return find_values(_faces_of_edges, edge);
   }
   // An operation can put a vertex inside a face, on none of its edges.
-  [[nodiscard]] std::vector<int> faces_of_vertex(int vertex) const
+  [[nodiscard]] std::vector<FaceNumber> faces_of_vertex(VertexNumber vertex) const
   {
     return find_values(_faces_of_vertices, vertex);
   }
-  [[nodiscard]] std::vector<int> edges_of_vertex(int vertex) const
+  [[nodiscard]] std::vector<EdgeNumber> edges_of_vertex(VertexNumber vertex) const
   {
     return find_values(_edges_of_vertices, vertex);
   }
 
 private:
-  BoundaryIndex _edges;
-  BoundaryIndex _vertices;
+  EdgeIndex _edges;
+  VertexIndex _vertices;
   // Sorted pairs of an edge or a vertex and one of its faces, and of a vertex and one of its edges
-  std::vector<std::pair<int, int>> _faces_of_edges;
-  std::vector<std::pair<int, int>> _faces_of_vertices;
-  std::vector<std::pair<int, int>> _edges_of_vertices;
+  std::vector<std::pair<EdgeNumber, FaceNumber>> _faces_of_edges;
+  std::vector<std::pair<VertexNumber, FaceNumber>> _faces_of_vertices;
+  std::vector<std::pair<VertexNumber, EdgeNumber>> _edges_of_vertices;
 };
 
 // The edges and vertices of a model, which the first use lists. It has what it needs for that, so
@@ -124,7 +168,7 @@ private:
 class LazyBoundaries
 {
 public:
-  LazyBoundaries(TopoDS_Shape shape, std::shared_ptr<const ShapeIndex> faces,
+  LazyBoundaries(TopoDS_Shape shape, std::shared_ptr<const FaceShapes> faces,
                  std::shared_ptr<const FaceOrigins> face_origins,
                  std::optional<ChangedOrigins> changed)
       : _shape(std::move(shape)), _faces(std::move(faces)), _face_origins(std::move(face_origins)),
@@ -140,7 +184,7 @@ public:
 
 private:
   TopoDS_Shape _shape;
-  std::shared_ptr<const ShapeIndex> _faces;
+  std::shared_ptr<const FaceShapes> _faces;
   std::shared_ptr<const FaceOrigins> _face_origins;
   std::optional<ChangedOrigins> _changed;
   std::once_flag _once;

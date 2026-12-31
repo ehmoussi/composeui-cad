@@ -2,6 +2,7 @@
 
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 #include "viewer/marked_shape.h"
 
 #include <array>
@@ -23,13 +24,10 @@ inline Quantity_Color to_occt_color(const Color &color)
   return {red, green, blue, Quantity_TOC_sRGB};
 }
 
-// The faces of a model by their numbers, from 1
-using FaceMap = ShapeIndex;
-
-// Faces by their numbers, from 0, and their color
+// Faces, and their color
 struct FaceGroup
 {
-  std::vector<int> faces;
+  std::vector<FaceNumber> faces;
   Color color;
 };
 
@@ -38,11 +36,11 @@ inline bool operator==(const FaceGroup &first, const FaceGroup &second)
   return first.faces == second.faces && first.color == second.color;
 }
 
-// Edges and vertices by their numbers, from 0, and their color
+// Edges and vertices, and their color
 struct MarkGroup
 {
-  std::vector<int> edges;
-  std::vector<int> vertices;
+  std::vector<EdgeNumber> edges;
+  std::vector<VertexNumber> vertices;
   Color color;
 };
 
@@ -89,11 +87,11 @@ inline bool hides_faces(const Style &style)
 // The faces that have a color in the file, by color
 std::vector<FaceGroup> find_file_colors(const CadModel &model);
 
-// Whether the style shows each face, by its number from 0
-std::vector<bool> list_shown_faces(const FaceMap &faces, const Style &style);
+// Whether the style shows each face, in the order of the numbers
+std::vector<bool> list_shown_faces(const FaceShapes &faces, const Style &style);
 
 // Give a shape the colors and the edges of a style. They show at its next computation.
-void apply_style(AIS_ColoredShape &shape, const FaceMap &faces,
+void apply_style(AIS_ColoredShape &shape, const FaceShapes &faces,
                  const std::vector<FaceGroup> &file_colors, const Style &style);
 
 // What the groups draw over the faces. The last group of an edge or a vertex wins.
