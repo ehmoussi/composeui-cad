@@ -2,13 +2,10 @@
 
 #include "model/model_keys.h"
 
-#include <algorithm>
 #include <atomic>
-#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -20,7 +17,6 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
-#include <TopoDS_Vertex.hxx>
 
 namespace composeui_cad
 {
@@ -36,18 +32,7 @@ inline ShapeIndex list_shapes(const TopoDS_Shape &shape, TopAbs_ShapeEnum type)
 
 // The edges of a shape. It omits those that OCCT adds where a surface shrinks to a point, such as
 // the pole of a sphere: they have no length and no curve.
-inline ShapeIndex list_edges(const TopoDS_Shape &shape)
-{
-  ShapeIndex edges;
-  for (const TopoDS_Shape &edge : list_shapes(shape, TopAbs_EDGE))
-  {
-    if (!BRep_Tool::Degenerated(TopoDS::Edge(edge)))
-    {
-      edges.Add(edge);
-    }
-  }
-  return edges;
-}
+ShapeIndex list_edges(const TopoDS_Shape &shape);
 
 inline ShapeIndex list_vertices(const TopoDS_Shape &shape)
 {
@@ -55,18 +40,7 @@ inline ShapeIndex list_vertices(const TopoDS_Shape &shape)
 }
 
 // The ends of an edge: one if it is closed, or none if it is infinite
-inline ShapeIndex list_ends(const TopoDS_Edge &edge)
-{
-  ShapeIndex ends;
-  for (const TopoDS_Vertex &vertex : {TopExp::FirstVertex(edge), TopExp::LastVertex(edge)})
-  {
-    if (!vertex.IsNull())
-    {
-      ends.Add(vertex);
-    }
-  }
-  return ends;
-}
+ShapeIndex list_ends(const TopoDS_Edge &edge);
 
 // All the edges of a model, or all its vertices
 class BoundaryIndex
@@ -89,19 +63,7 @@ public:
     return _shapes(number + 1);
   }
   // The numbers of those of these shapes that are in the model, in the same order
-  [[nodiscard]] std::vector<int> find_numbers(const ShapeIndex &shapes) const
-  {
-    std::vector<int> numbers;
-    numbers.reserve(static_cast<std::size_t>(shapes.Extent()));
-    for (const TopoDS_Shape &shape : shapes)
-    {
-      if (const int index = _shapes.FindIndex(shape); index > 0)
-      {
-        numbers.push_back(index - 1);
-      }
-    }
-    return numbers;
-  }
+  [[nodiscard]] std::vector<int> find_numbers(const ShapeIndex &shapes) const;
   [[nodiscard]] const BoundaryOrigins &origins() const
   {
     return _origins;
@@ -111,41 +73,6 @@ private:
   ShapeIndex _shapes;
   BoundaryOrigins _origins;
 };
-
-// The places of the edges, or of the vertices, in a model that comes directly from a file. Each one
-// takes its rank in the first of its faces. One that is in no face has its rank among these.
-template <typename List>
-BoundaryOrigins::Pairs find_file_origins(const ShapeIndex &faces, const FaceOrigins &face_origins,
-                                         const ShapeIndex &shapes, const List &list)
-{
-  std::vector<std::optional<BoundaryOrigin>> places(static_cast<std::size_t>(shapes.Extent()));
-  for (int face = 0; face < faces.Extent(); ++face)
-  {
-    const FaceOrigin &face_key = get_key_origin(face_origins, face);
-    int rank = 0;
-    for (const TopoDS_Shape &shape : list(faces(face + 1)))
-    {
-      ++rank;
-      const BoundaryOrigin origin{face_key, rank};
-      std::optional<BoundaryOrigin> &place =
-          places.at(static_cast<std::size_t>(shapes.FindIndex(shape)) - 1);
-      if (!place || origin < *place)
-      {
-        place = origin;
-      }
-    }
-  }
-  BoundaryOrigins::Pairs origins;
-  origins.reserve(places.size());
-  int free_rank = 0;
-  for (std::size_t number = 0; number < places.size(); ++number)
-  {
-    const std::optional<BoundaryOrigin> &place = places.at(number);
-    origins.emplace_back(place ? *place : BoundaryOrigin{NO_FACE, ++free_rank},
-                         static_cast<int>(number));
-  }
-  return origins;
-}
 
 // What an operation knows of the edges and vertices of its new model
 struct ChangedOrigins
@@ -161,34 +88,7 @@ public:
   // `changed` is for a model that an operation made: the ranks in its faces are not those of the
   // file.
   Boundaries(const TopoDS_Shape &shape, const ShapeIndex &faces, const FaceOrigins &face_origins,
-             const std::optional<ChangedOrigins> &changed)
-      : _edges(make_index(list_edges(shape), faces, face_origins, list_edges,
-                          changed ? &changed->edges : nullptr)),
-        _vertices(make_index(list_vertices(shape), faces, face_origins, list_vertices,
-                             changed ? &changed->vertices : nullptr))
-  {
-    for (int face = 0; face < faces.Extent(); ++face)
-    {
-      for (const int edge : _edges.find_numbers(list_edges(faces(face + 1))))
-      {
-        _faces_of_edges.emplace_back(edge, face);
-      }
-      for (const int vertex : _vertices.find_numbers(list_vertices(faces(face + 1))))
-      {
-        _faces_of_vertices.emplace_back(vertex, face);
-      }
-    }
-    for (int edge = 0; edge < _edges.size(); ++edge)
-    {
-      for (const int vertex : _vertices.find_numbers(list_ends(TopoDS::Edge(_edges.get(edge)))))
-      {
-        _edges_of_vertices.emplace_back(vertex, edge);
-      }
-    }
-    std::sort(_faces_of_edges.begin(), _faces_of_edges.end());
-    std::sort(_faces_of_vertices.begin(), _faces_of_vertices.end());
-    std::sort(_edges_of_vertices.begin(), _edges_of_vertices.end());
-  }
+             const std::optional<ChangedOrigins> &changed);
   [[nodiscard]] const BoundaryIndex &edges() const
   {
     return _edges;
@@ -213,16 +113,6 @@ public:
   }
 
 private:
-  template <typename List>
-  static BoundaryIndex make_index(ShapeIndex shapes, const ShapeIndex &faces,
-                                  const FaceOrigins &face_origins, const List &list,
-                                  const BoundaryOrigins::Pairs *changed)
-  {
-    BoundaryOrigins::Pairs origins =
-        changed == nullptr ? find_file_origins(faces, face_origins, shapes, list) : *changed;
-    return {std::move(shapes), std::move(origins)};
-  }
-
   BoundaryIndex _edges;
   BoundaryIndex _vertices;
   // Sorted pairs of an edge or a vertex and one of its faces, and of a vertex and one of its edges
@@ -244,16 +134,7 @@ public:
   {
   }
   // Several threads can call it.
-  [[nodiscard]] const Boundaries &get()
-  {
-    std::call_once(_once, [&] {
-      // Keep `_changed` until it succeeds: after an exception, the next call tries again.
-      _value = std::make_unique<const Boundaries>(_shape, *_faces, *_face_origins, _changed);
-      _changed.reset();
-      _is_ready = true;
-    });
-    return *_value;
-  }
+  [[nodiscard]] const Boundaries &get();
   [[nodiscard]] bool is_ready() const
   {
     return _is_ready;

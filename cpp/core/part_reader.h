@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/nameless_shapes.h"
 #include "model/model.h"
 #include "model/model_keys.h"
 #include "model/occt_handle.h"

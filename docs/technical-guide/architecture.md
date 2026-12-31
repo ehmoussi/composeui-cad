@@ -10,7 +10,8 @@ ComposeUI CAD has three layers. Each one works without those below it in this ta
 
 `_core` and `_viewer` are C++ extensions made with
 [nanobind](https://nanobind.readthedocs.io/). Both use Open CASCADE Technology (OCCT), the CAD
-library.
+library. Both also contain the code of `cpp/model/`: the model that `_core` creates and `_viewer`
+displays.
 
 ## The rules between the layers
 
