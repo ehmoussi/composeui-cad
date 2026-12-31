@@ -134,7 +134,10 @@ cpp/model/model_keys.h               # keys of the items of a model, and the ass
 cpp/model/model_edges.h              # edges and vertices, what they touch, and their origins
 cpp/model/part_faces.h               # numbers and colors of the faces of the parts
 cpp/model/occt_handle.h              # creates an OCCT object that a handle owns
-cpp/core/core.cpp                    # _core extension: models, without OpenGL
+cpp/core/core.cpp                    # _core extension: what Python sees of a model, without OpenGL
+cpp/core/item_bindings.h             # what the Python classes of the items have in common
+cpp/core/locked_operations.h         # reads a file, and runs one operation at a time
+cpp/core/missing_shapes.h            # counts what OCCT could not read in a file
 cpp/core/part_reader.h               # reads the parts and assemblies of a file: names, colors, keys
 cpp/core/part_writer.h               # writes a STEP or BREP file
 cpp/core/part_operations.h           # fuses, splits, and checks the parts of a model
