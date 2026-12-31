@@ -19,7 +19,10 @@ else()
 endif()
 
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
-nanobind_add_module(_core cpp/core/core.cpp)
+nanobind_add_module(_core
+    cpp/core/core.cpp
+    cpp/core/part_operations.cpp
+)
 target_link_libraries(_core PRIVATE
     TKernel
     TKBRep

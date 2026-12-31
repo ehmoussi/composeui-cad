@@ -141,7 +141,7 @@ cpp/core/locked_operations.h         # reads a file, and runs one operation at a
 cpp/core/missing_shapes.h            # counts what OCCT could not read in a file
 cpp/core/part_reader.h               # reads the parts and assemblies of a file: names, colors, keys
 cpp/core/part_writer.h               # writes a STEP or BREP file
-cpp/core/part_operations.h           # fuses, splits, and checks the parts of a model
+cpp/core/part_operations.h, .cpp     # fuses, splits, and checks the parts of a model
 cpp/core/part_measures.h             # measures areas, lengths, volumes, and distances
 cpp/core/model_items.h               # the parts, faces, edges, and other items that Python sees
 cpp/core/shape_geometry.h            # reads outlines, surfaces, and curves for Python

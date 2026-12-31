@@ -62,12 +62,12 @@ inline bool has_displayable_shape(const TopoDS_Shape &shape)
 
 inline CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups)
 {
-  return run_operation([&] { return PartOperation(model).fuse(groups); });
+  return run_operation([&] { return composeui_cad::fuse_parts(model, groups); });
 }
 
 inline CadModel split_parts(const CadModel &model)
 {
-  return run_operation([&] { return PartOperation(model).split(); });
+  return run_operation([&] { return composeui_cad::split_parts(model); });
 }
 
 inline std::vector<int> find_invalid_parts(const CadModel &model)
