@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -35,6 +36,8 @@
 #include <Message_Report.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_List.hxx>
+#include <NCollection_Map.hxx>
+#include <OSD_Parallel.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -677,23 +680,47 @@ private:
   std::map<std::size_t, std::vector<Draft>> _results;
 };
 
-// The numbers of the parts whose shape breaks a rule of OCCT, or is not precise
+// The shapes that break a rule of OCCT, or are not precise
+inline NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> find_invalid_shapes(
+    const ShapeIndex &shapes)
+{
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> invalid;
+  std::mutex mutex;
+  // Each thread checks whole shapes. The parallel mode of `BRepCheck_Analyzer` is not safe: its
+  // threads share the curve of an edge, which changes when they read it.
+  OSD_Parallel::ForEach(
+      shapes.begin(), shapes.end(),
+      [&](const TopoDS_Shape &shape) {
+        if (!BRepCheck_Analyzer(shape).IsValid() || is_imprecise(shape))
+        {
+          const std::scoped_lock lock(mutex);
+          invalid.Add(shape);
+        }
+      },
+      !can_use_threads(), shapes.Extent());
+  return invalid;
+}
+
+// The numbers of the parts whose shape is not valid
 inline std::vector<int> find_invalid_parts(const CadModel &model)
 {
-  // A part that the assembly repeats needs one check.
-  NCollection_DataMap<TopoDS_Shape, bool, TopTools_ShapeMapHasher> is_valid;
-  std::vector<int> numbers;
-  for (std::size_t index = 0; index < model.parts().size(); ++index)
+  // Without its place, a part that the assembly repeats needs one check.
+  const auto find_shape = [](const Part &part) { return part.shape.Located(TopLoc_Location()); };
+  ShapeIndex shapes;
+  for (const Part &part : model.parts())
   {
-    const TopoDS_Shape shape = model.parts().at(index).shape.Located(TopLoc_Location());
-    if (!is_valid.IsBound(shape))
+    shapes.Add(find_shape(part));
+  }
+  const auto invalid = find_invalid_shapes(shapes);
+  std::vector<int> numbers;
+  int number = 0;
+  for (const Part &part : model.parts())
+  {
+    if (invalid.Contains(find_shape(part)))
     {
-      is_valid.Bind(shape, BRepCheck_Analyzer(shape).IsValid() && !is_imprecise(shape));
+      numbers.push_back(number);
     }
-    if (!is_valid.Find(shape))
-    {
-      numbers.push_back(static_cast<int>(index));
-    }
+    ++number;
   }
   return numbers;
 }

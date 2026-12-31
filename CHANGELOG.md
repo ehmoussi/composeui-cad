@@ -19,6 +19,7 @@ until version 1.0.
 - **Surfaces and curves**: `Face.get_surface` and `Edge.get_curve` give the plane, the radius of a
   cylinder, the center of a circle, and others.
 - **Fuse, split, and check parts** with `fuse_parts`, `split_parts`, and `find_invalid_parts`.
+  They use several processors.
 - **Measure** with `measure_area`, `measure_length`, `measure_volume`, and `measure_distance`, which
   takes parts, faces, edges, and vertices.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.

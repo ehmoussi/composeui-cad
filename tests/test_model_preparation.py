@@ -396,7 +396,8 @@ def use_occt():
     fused = len(cad.fuse_parts(model, {"all": model.parts[:2]}).parts)
     split = len(cad.split_parts(model).parts)
     distance = cad.measure_distance(*model.parts[:2]).value
-    return fused, split, distance, len(cad.read_step(sys.argv[2]).parts)
+    invalid = len(cad.find_invalid_parts(model))
+    return fused, split, distance, invalid, len(cad.read_step(sys.argv[2]).parts)
 
 expected = use_occt()
 child = os.fork()
