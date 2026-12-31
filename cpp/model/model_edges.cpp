@@ -78,6 +78,25 @@ BoundaryIndex<ItemNumber> make_index(
 
 } // namespace
 
+template <typename ItemNumber>
+std::vector<ItemNumber> ItemShapes<ItemNumber>::find_numbers(const ShapeIndex &shapes) const
+{
+  std::vector<ItemNumber> numbers;
+  numbers.reserve(static_cast<std::size_t>(shapes.Extent()));
+  for (const TopoDS_Shape &shape : shapes)
+  {
+    if (const std::optional<ItemNumber> number = find(shape))
+    {
+      numbers.push_back(*number);
+    }
+  }
+  return numbers;
+}
+
+template class ItemShapes<FaceNumber>;
+template class ItemShapes<EdgeNumber>;
+template class ItemShapes<VertexNumber>;
+
 ShapeIndex list_edges(const TopoDS_Shape &shape)
 {
   ShapeIndex edges;
