@@ -142,15 +142,7 @@ private:
 
 // Find the edges and vertices of a model without the GIL: a large model has many, and another
 // thread can already be finding them.
-inline const Boundaries &load_boundaries(const CadModel &model)
-{
-  if (!model.has_boundaries())
-  {
-    const nanobind::gil_scoped_release release;
-    return model.boundaries();
-  }
-  return model.boundaries();
-}
+const Boundaries &load_boundaries(const CadModel &model);
 
 class EdgeItem : public ModelItem
 {

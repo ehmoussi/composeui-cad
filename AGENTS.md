@@ -136,18 +136,19 @@ cpp/model/model_edges.h, .cpp        # edges and vertices, and what they touch
 cpp/model/part_faces.h, .cpp         # colors of the faces, and helpers for the shapes of the parts
 cpp/model/occt_handle.h              # creates an OCCT object that a handle owns
 cpp/core/core.cpp                    # _core extension: what Python sees of a model, without OpenGL
-cpp/core/item_bindings.h             # what the Python classes of the items have in common
-cpp/core/locked_operations.h         # reads a file, and runs one operation at a time
-cpp/core/missing_shapes.h            # counts what OCCT could not read in a file
-cpp/core/part_reader.h               # reads the parts and assemblies of a file: names, colors, keys
-cpp/core/part_writer.h               # writes a STEP or BREP file
+cpp/core/item_bindings.h, .cpp       # what the Python classes of the items have in common
+cpp/core/locked_operations.h, .cpp   # reads a file, and runs one operation at a time
+cpp/core/nameless_shapes.h           # stops OCCT from giving names to the shapes for a time
+cpp/core/missing_shapes.h, .cpp      # counts what OCCT could not read in a file
+cpp/core/part_reader.h, .cpp         # reads the parts and assemblies of a file: names, colors, keys
+cpp/core/part_writer.h, .cpp         # writes a STEP or BREP file
 cpp/core/part_operations.h, .cpp     # fuses, splits, and checks the parts of a model
-cpp/core/part_measures.h             # measures areas, lengths, volumes, and distances
-cpp/core/model_items.h               # the parts, faces, edges, and other items that Python sees
-cpp/core/shape_geometry.h            # reads outlines, surfaces, and curves for Python
+cpp/core/part_measures.h, .cpp       # measures areas, lengths, volumes, and distances
+cpp/core/model_items.h, .cpp         # the parts, faces, edges, and other items that Python sees
+cpp/core/shape_geometry.h, .cpp      # reads outlines, surfaces, and curves for Python
 cpp/core/triangles.h                 # creates the triangles that the viewer displays
-cpp/core/occt_threads.h              # tells whether OCCT can use its threads, and lists them
-cpp/core/segfault_guard.h            # lets OCCT turn a crash into a failed shape
+cpp/core/occt_threads.h, .cpp        # tells whether OCCT can use its threads, and lists them
+cpp/core/segfault_guard.h, .cpp      # lets OCCT turn a crash into a failed shape
 cpp/viewer/viewer.cpp                # _viewer extension: what Python sees of the viewer
 cpp/viewer/native_viewer.h           # native viewer: display, camera, and picks, with OpenGL
 cpp/viewer/style.h                   # colors, edges, and groups of the displayed model
