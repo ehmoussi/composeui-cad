@@ -7,6 +7,7 @@ Checks: >-
   clang-analyzer-*,
   clang-diagnostic-*,
   concurrency-*,
+  custom-*,
   cppcoreguidelines-*,
   google-*,
   misc-*,
@@ -21,6 +22,24 @@ Checks: >-
   -cppcoreguidelines-avoid-c-arrays
 # Removed: `auto f() -> int` is a matter of taste, common compilers support `#pragma once`, and the
 # last three are other names of bugprone-reserved-identifier and modernize-avoid-c-arrays.
+
+# The checks of this project. clang-tidy runs them only with `--experimental-custom-checks`. The
+# first one does not report a loop without a size, such as one with an iterator of OCCT.
+CustomChecks:
+  - Name: index-search-loop
+    Query: |
+      match forStmt(hasCondition(hasDescendant(cxxMemberCallExpr(callee(cxxMethodDecl(hasAnyName("size", "Size", "Length", "Extent")))))), hasDescendant(ifStmt(hasThen(anyOf(returnStmt(has(cxxBoolLiteral())), compoundStmt(statementCountIs(1), has(returnStmt(has(cxxBoolLiteral()))))))))).bind("loop")
+    Diagnostic:
+      - BindName: loop
+        Message: Use std::any_of, std::all_of, or std::none_of for this search
+        Level: Warning
+  - Name: loop-over-a-copy
+    Query: |
+      match cxxForRangeStmt(hasRangeInit(expr(anyOf(materializeTemporaryExpr(), exprWithCleanups(has(materializeTemporaryExpr()))), ignoringImplicit(conditionalOperator())))).bind("loop")
+    Diagnostic:
+      - BindName: loop
+        Message: This loop copies the container that it reads
+        Level: Warning
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(cpp/[a-z]+|tests)/[^/]+\.h$'
 ExtraArgs:

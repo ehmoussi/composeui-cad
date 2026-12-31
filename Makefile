@@ -5,6 +5,8 @@ include occt.mk
 download-step-examples:
 	uv run python -m scripts.download_step_examples
 
+# --experimental-custom-checks enables the checks that .clang-tidy defines.
+CLANG_TIDY_ARGS = --quiet --experimental-custom-checks
 CPP_FILES = $(wildcard cpp/*/*.cpp cpp/*/*.h tests/*.c tests/*.cpp tests/*.h)
 
 .PHONY: format
@@ -26,9 +28,9 @@ check-cpp:
 		-DPython_EXECUTABLE="$$(uv run python -c 'import sys; print(sys.executable)')" \
 		-Dnanobind_DIR="$$(uv run python -m nanobind --cmake_dir)" \
 		-DOpenCASCADE_DIR="$(OCCT_INSTALL_PREFIX)/lib/cmake/opencascade"
-	uv run clang-tidy --quiet -p build/lint $(wildcard cpp/*/*.cpp)
-	uv run clang-tidy --quiet $(wildcard tests/*.c) -- -std=c17
-	uv run clang-tidy --quiet $(wildcard tests/*.cpp) -- \
+	uv run clang-tidy $(CLANG_TIDY_ARGS) -p build/lint $(wildcard cpp/*/*.cpp)
+	uv run clang-tidy $(CLANG_TIDY_ARGS) $(wildcard tests/*.c) -- -std=c17
+	uv run clang-tidy $(CLANG_TIDY_ARGS) $(wildcard tests/*.cpp) -- \
 		-std=c++17 -DOCCT_LIBRARY='"libTKV3d.so"'
 
 .PHONY: check_fix

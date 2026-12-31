@@ -218,9 +218,8 @@ private:
                                   const FaceOrigins &face_origins, const List &list,
                                   const BoundaryOrigins::Pairs *changed)
   {
-    BoundaryOrigins::Pairs origins = changed == nullptr
-                                         ? find_file_origins(faces, face_origins, shapes, list)
-                                         : *changed;
+    BoundaryOrigins::Pairs origins =
+        changed == nullptr ? find_file_origins(faces, face_origins, shapes, list) : *changed;
     return {std::move(shapes), std::move(origins)};
   }
 
@@ -249,8 +248,7 @@ public:
   {
     std::call_once(_once, [&] {
       // Keep `_changed` until it succeeds: after an exception, the next call tries again.
-      _value =
-          std::make_unique<const Boundaries>(_shape, *_faces, *_face_origins, _changed);
+      _value = std::make_unique<const Boundaries>(_shape, *_faces, *_face_origins, _changed);
       _changed.reset();
       _is_ready = true;
     });
