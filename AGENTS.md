@@ -97,10 +97,11 @@ these tools must stay the first.
 compares the instructions of the main operations. It marks a change of more than 3%, and a list of
 the edges whose work grows much faster than the model. Run it after a change that the `performance`
 skill covers. Correct each mark, or explain it in the pull request. It needs what `make test` needs
-on X11, and the counter of instructions of the processor. Without this counter,
-`make measure MEASURE_ARGS="--cachegrind"` uses Valgrind 3.22 or newer, for the operations without a
-display. Both versions use the installed OCCT, so it does not see a change of its patches or of its
-version. It does not see lost parallelism or the work of a graphics card either.
+on X11, and the counter of instructions of the processor. Without this counter, `make measure
+MEASURE_ARGS="--cachegrind"` uses Valgrind 3.22 or newer, for the operations without a display. Both
+versions use the installed OCCT, so it does not see a change of its patches or of its version. It
+does not see lost parallelism, the release of the models that an operation receives, or the work of
+a graphics card either.
 
 `make hooks` sets Git to use `.githooks/`: they refuse a commit on `main` and a commit message or a
 branch name that does not follow "Commits".

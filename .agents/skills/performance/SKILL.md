@@ -67,14 +67,15 @@ For each piece of code, ask how many times it runs and on how much data.
 
 Run `make measure` after each change that this skill covers. It compares the instructions of the
 main operations with those of the commit where the branch starts. Their number varies by about 1%,
-much less than a time. Correct each change of more than 3%, or explain it in the pull request. Less work can
-also be work that the change forgets.
+much less than a time. Correct each change of more than 3%, or explain it in the pull request. Less
+work can also be work that the change forgets.
 
 - Add an operation to `scripts/measured_geometry.py` or `scripts/measured_widget.py` when the change
   adds one that users wait for. `scripts/measured_widget.py` needs a display, so the CI does not run
   it.
-- Instructions do not show lost parallelism, waits, or the work of a graphics card. For these, use
-  the times below.
+- Instructions do not show lost parallelism, waits, or the work of a graphics card. The report does
+  not count the release of the models that an operation receives either. For these, use the times
+  below.
 
 ## Measure
 
