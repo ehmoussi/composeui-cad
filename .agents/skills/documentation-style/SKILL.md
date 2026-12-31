@@ -73,10 +73,10 @@ Keep these distinctions:
 - Software OpenGL and hardware rendering; X11 with EGL and native Wayland.
 - Downloading OCCT, installing it, linking it, and including it in a wheel.
 
-For substantive edits, check `src/composeui_cad/`, `cpp/core/core.cpp`, `cpp/viewer/viewer.cpp`,
-`CMakeLists.txt`, `pyproject.toml`, and `Makefile` as relevant. Verify an inherited
-Makefile target before you suggest it; `AGENTS.md` records the current limitations. If a claim looks
-wrong, check the code and say that you corrected a fact.
+For substantive edits, check `src/composeui_cad/`, `cpp/`, `CMakeLists.txt`, `pyproject.toml`, and
+`Makefile` as relevant. Verify an inherited Makefile target before you suggest it; `AGENTS.md`
+records the current limitations. If a claim looks wrong, check the code and say that you corrected a
+fact.
 
 ## Workflow
 

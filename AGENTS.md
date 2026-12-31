@@ -147,7 +147,10 @@ cpp/core/shape_geometry.h            # reads outlines, surfaces, and curves for 
 cpp/core/triangles.h                 # creates the triangles that the viewer displays
 cpp/core/occt_threads.h              # tells whether OCCT can use its threads, and lists them
 cpp/core/segfault_guard.h            # lets OCCT turn a crash into a failed shape
-cpp/viewer/viewer.cpp                # _viewer extension: native viewer, with OpenGL
+cpp/viewer/viewer.cpp                # _viewer extension: what Python sees of the viewer
+cpp/viewer/native_viewer.h           # native viewer: display, camera, and picks, with OpenGL
+cpp/viewer/style.h                   # colors, edges, and groups of the displayed model
+cpp/viewer/meshes.h                  # triangles of the faces shown, to fit, rotate, and pick
 cpp/viewer/gl_context.h              # borrows the current OpenGL context, with EGL or WGL
 cpp/viewer/gl_operation.h            # runs a native operation and restores the OpenGL context
 cpp/viewer/near_items.h              # finds the edges and vertices near a place of the screen
@@ -189,8 +192,8 @@ a feature.
   error without it. On Linux, OCCT chooses GLX or EGL when it is compiled, so link `_viewer` to an
   OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py` makes Qt use EGL. Qt reads
   this choice when it first needs OpenGL, so keep it at import.
-- **The native code does not depend on Qt or ComposeUI.** `cpp/viewer/viewer.cpp` works with the
-  current OpenGL context. A message that names a Qt setting belongs in the widget.
+- **The native code does not depend on Qt or ComposeUI.** The C++ class `Viewer` works
+  with the current OpenGL context. A message that names a Qt setting belongs in the widget.
 - **Geometry does not depend on the display.** `_core` and `import composeui_cad` must not load EGL,
   OpenGL, or `_viewer`, so that a program can read a file on a system without them. The viewer can
   depend on `_core`, never the reverse. In `cpp/`, `core/` and `viewer/` include `model/`, and never
