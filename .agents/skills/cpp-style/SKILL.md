@@ -82,9 +82,10 @@ Load the `state-machines` skill for the order of events and the locks of OCCT.
 ## Headers and sources
 
 - **A `.h` declares, and a `.cpp` contains the code.** This rule of the project is stricter than
-  SF.2. Templates, `constexpr` values, and functions of three statements at most stay in the header.
-  Most of the current code is still in headers. For new code, add a `.cpp` for its subject and name
-  it in `CMakeLists.txt`. A review reports only the new code in a header.
+  SF.2. Templates, `constexpr` values and functions, and functions of three statements at most,
+  without an `if`, a `switch`, a loop, or a `try`, can stay in the header. The check
+  `custom-code-in-a-header` of clang-tidy refuses the others. Name each new `.cpp` in
+  `CMakeLists.txt`.
 - **A `.cpp` includes its own `.h` (SF.5),** first: the compiler then checks that the header works
   alone (SF.11).
 - **Hide a function that only one `.cpp` uses in an unnamed namespace (SF.22),** never in a header

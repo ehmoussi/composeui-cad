@@ -40,6 +40,14 @@ CustomChecks:
       - BindName: loop
         Message: This loop copies the container that it reads
         Level: Warning
+  # A small function, a template, or a `constexpr` function can stay in a header.
+  - Name: code-in-a-header
+    Query: |
+      match functionDecl(isDefinition(), isExpansionInFileMatching("/cpp/[a-z]+/[^/]+[.]h$"), unless(isImplicit()), unless(isConstexpr()), unless(isTemplateInstantiation()), unless(hasAncestor(functionTemplateDecl())), unless(hasAncestor(classTemplateDecl())), unless(hasAncestor(classTemplateSpecializationDecl())), unless(hasAncestor(lambdaExpr())), hasBody(compoundStmt(anyOf(hasDescendant(stmt(anyOf(forStmt(), cxxForRangeStmt(), whileStmt(), doStmt(), ifStmt(), switchStmt(), cxxTryStmt()))), unless(anyOf(statementCountIs(0), statementCountIs(1), statementCountIs(2), statementCountIs(3))))))).bind("function")
+    Diagnostic:
+      - BindName: function
+        Message: Move the code of this function to a .cpp file
+        Level: Warning
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(cpp/[a-z]+|tests)/[^/]+\.h$'
 ExtraArgs:

@@ -60,10 +60,10 @@ found by CMake. Reinstall OCCT and rebuild the editable package after changing r
 the editable package depends on that installation remaining at the recorded path.
 
 `make check-cpp` configures the extensions in `build/lint`, so it requires the OCCT installation.
-clang-tidy reads the compiler options of `cpp/core/core.cpp` and `cpp/viewer/viewer.cpp` from there.
-The `Makefile` gives the options of the files in `tests/`. `.clang-tidy` also enables stricter
-compiler warnings, and has two checks of its own against loops that hide a standard algorithm or
-copy what they read.
+clang-tidy reads the compiler options of each `.cpp` file in `cpp/` from there. The `Makefile` gives
+the options of the files in `tests/`. `.clang-tidy` also enables stricter compiler warnings, and has
+three checks of its own: against loops that hide a standard algorithm, loops that copy what they
+read, and code in a header.
 
 `make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
 examples, the scripts, `docs/screenshots.py`, and the tests. Avoid `make clean` without inspecting
@@ -138,7 +138,7 @@ cpp/model/occt_handle.h              # creates an OCCT object that a handle owns
 cpp/core/core.cpp                    # _core extension: what Python sees of a model, without OpenGL
 cpp/core/item_bindings.h, .cpp       # what the Python classes of the items have in common
 cpp/core/locked_operations.h, .cpp   # reads a file, and runs one operation at a time
-cpp/core/nameless_shapes.h           # stops OCCT from giving names to the shapes for a time
+cpp/core/nameless_shapes.h           # stops OCCT from naming the shapes that have no name
 cpp/core/missing_shapes.h, .cpp      # counts what OCCT could not read in a file
 cpp/core/part_reader.h, .cpp         # reads the parts and assemblies of a file: names, colors, keys
 cpp/core/part_writer.h, .cpp         # writes a STEP or BREP file
@@ -150,7 +150,7 @@ cpp/core/triangles.h                 # creates the triangles that the viewer dis
 cpp/core/occt_threads.h, .cpp        # tells whether OCCT can use its threads, and lists them
 cpp/core/segfault_guard.h, .cpp      # lets OCCT turn a crash into a failed shape
 cpp/viewer/viewer.cpp                # _viewer extension: what Python sees of the viewer
-cpp/viewer/native_viewer.h, .cpp     # native viewer, with OpenGL: its life, and the display of a model
+cpp/viewer/native_viewer.h, .cpp     # native viewer, with OpenGL: its life, and what it displays
 cpp/viewer/viewer_camera.cpp         # its camera: fit, zoom, and rotation
 cpp/viewer/viewer_picks.cpp          # its picks: the face, edge, or vertex under the pointer
 cpp/viewer/style.h, .cpp             # colors, edges, and groups of the displayed model
@@ -248,8 +248,9 @@ a feature.
 - **A key identifies an object in its file, and an operation keeps it.** It holds the numbers of the
   STEP entities. Where they are missing or not enough, it adds a place in the file, never a number
   of the model, which an operation changes. A new operation gives each new part and face its
-  origins, from the history of OCCT. Keep numbers for each face, not a text: `model_keys.h` creates
-  the text when Python reads it. Users save keys, so a change of their format is a breaking change.
+  origins, from the history of OCCT. Keep numbers for each face, not a text: `make_face_key` and
+  `make_boundary_key` create it when Python reads it. Users save keys, so a change of their format
+  is a breaking change.
 - **A model finds its edges and vertices on their first use,** through `CadModel::boundaries()`. Do
   not use it while you read a file. The key of an edge or a vertex is the one of a face and its rank
   there in the file, or only a rank for one that is in no face. An operation follows them with the
