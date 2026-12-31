@@ -29,7 +29,8 @@ check-cpp:
 		-DPython_EXECUTABLE="$$(uv run python -c 'import sys; print(sys.executable)')" \
 		-Dnanobind_DIR="$$(uv run python -m nanobind --cmake_dir)" \
 		-DOpenCASCADE_DIR="$(OCCT_INSTALL_PREFIX)/lib/cmake/opencascade"
-	uv run clang-tidy $(CLANG_TIDY_ARGS) -p build/lint $(wildcard cpp/*/*.cpp)
+	printf '%s\n' $(wildcard cpp/*/*.cpp) | \
+		xargs -P 4 -n 1 uv run clang-tidy $(CLANG_TIDY_ARGS) -p build/lint
 	uv run clang-tidy $(CLANG_TIDY_ARGS) $(wildcard tests/*.c) -- -std=c17
 	uv run clang-tidy $(CLANG_TIDY_ARGS) $(wildcard tests/*.cpp) -- \
 		-std=c++17 -DOCCT_LIBRARY='"libTKV3d.so"'
