@@ -17,9 +17,18 @@ def test_context_restoration_reports_both_failures(tmp_path: Path) -> None:
     compiler = shutil.which("c++")
     assert compiler is not None
     source = Path(__file__).with_name("gl_operation_test.cpp")
+    root = source.parents[1]
     executable = tmp_path / "gl_operation_test"
-    subprocess.run(  # noqa: S603  # Compiler and source are fixed by the test.
-        [compiler, "-std=c++17", str(source), "-o", str(executable)],
+    subprocess.run(  # noqa: S603  # The test fixes the compiler and its arguments.
+        [
+            compiler,
+            "-std=c++17",
+            f"-I{root / 'cpp'}",
+            str(source),
+            str(root / "cpp" / "viewer" / "gl_operation.cpp"),
+            "-o",
+            str(executable),
+        ],
         check=True,
         timeout=60,
     )

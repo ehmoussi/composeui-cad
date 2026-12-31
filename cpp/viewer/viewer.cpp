@@ -7,10 +7,104 @@
 
 #include "viewer/native_viewer.h"
 
+#include "model/model.h"
+#include "viewer/gl_operation.h"
+#include "viewer/style.h"
+
+#include <array>
+#include <optional>
+#include <tuple>
+#include <utility>
+#include <vector>
+
 namespace nb = nanobind;
+using composeui_cad::CadModel;
+using composeui_cad::Color;
 using composeui_cad::context_is_current;
+using composeui_cad::FaceGroup;
+using composeui_cad::MarkGroup;
+using composeui_cad::Pick;
+using composeui_cad::Style;
+using composeui_cad::to_vector;
+using composeui_cad::Vector;
 using composeui_cad::Viewer;
 using composeui_cad::ViewerInvalidError;
+
+namespace
+{
+
+// The groups as Python gives them: faces, or edges and vertices, and their color
+using FaceTuple = std::tuple<std::vector<int>, Color>;
+using MarkTuple = std::tuple<std::vector<int>, std::vector<int>, Color>;
+
+template <typename Group, typename Tuple> std::vector<Group> to_groups(std::vector<Tuple> tuples)
+{
+  std::vector<Group> groups;
+  groups.reserve(tuples.size());
+  for (Tuple &tuple : tuples)
+  {
+    groups.push_back(
+        std::apply([](auto &...fields) { return Group{std::move(fields)...}; }, tuple));
+  }
+  return groups;
+}
+
+// The number of the item under the pointer, and its point there
+using PickTuple = std::pair<int, Vector>;
+
+std::optional<PickTuple> to_tuple(const std::optional<Pick> &pick)
+{
+  return pick ? std::optional(PickTuple(pick->number, to_vector(pick->point.XYZ()))) : std::nullopt;
+}
+
+std::optional<PickTuple> pick(Viewer &viewer, int x, int y)
+{
+  return to_tuple(viewer.pick(x, y));
+}
+
+std::optional<PickTuple> pick_edge(Viewer &viewer, const std::array<int, 2> &place, double reach)
+{
+  return to_tuple(viewer.pick_edge(place, reach));
+}
+
+std::optional<PickTuple> pick_vertex(Viewer &viewer, const std::array<int, 2> &place, double reach)
+{
+  return to_tuple(viewer.pick_vertex(place, reach));
+}
+
+void display(Viewer &viewer, const CadModel &model, std::optional<std::vector<FaceTuple>> groups,
+             std::optional<std::vector<MarkTuple>> marks)
+{
+  std::optional<std::vector<FaceGroup>> face_groups;
+  std::optional<std::vector<MarkGroup>> mark_groups;
+  if (groups)
+  {
+    face_groups = to_groups<FaceGroup>(std::move(*groups));
+  }
+  if (marks)
+  {
+    mark_groups = to_groups<MarkGroup>(std::move(*marks));
+  }
+  viewer.display(model, std::move(face_groups), std::move(mark_groups));
+}
+
+void set_style(Viewer &viewer, const Color &color, bool has_edges, double edge_width,
+               const Color &edge_color, std::vector<FaceTuple> groups, double other_opacity,
+               bool has_file_colors, std::vector<MarkTuple> marks)
+{
+  Style style;
+  style.color = color;
+  style.has_edges = has_edges;
+  style.edge_width = edge_width;
+  style.edge_color = edge_color;
+  style.groups = to_groups<FaceGroup>(std::move(groups));
+  style.other_opacity = other_opacity;
+  style.has_file_colors = has_file_colors;
+  style.marks = to_groups<MarkGroup>(std::move(marks));
+  viewer.set_style(std::move(style));
+}
+
+} // namespace
 
 // The macro and the class wrappers of nanobind generate code that these checks reject.
 // NOLINTBEGIN(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)
@@ -27,11 +121,11 @@ NB_MODULE(_viewer, m)
       .def("_close_on_context_destruction", &Viewer::close_on_context_destruction)
       .def("invalidate", &Viewer::invalidate)
       .def("close", &Viewer::close)
-      .def("display", &Viewer::display, nb::arg("model"), nb::arg("groups") = nb::none(),
+      .def("display", &display, nb::arg("model"), nb::arg("groups") = nb::none(),
            nb::arg("marks") = nb::none())
       .def("clear", &Viewer::clear)
       .def("set_background", &Viewer::set_background)
-      .def("set_style", &Viewer::set_style)
+      .def("set_style", &set_style)
       .def("start_rotation", &Viewer::start_rotation)
       .def("rotate", &Viewer::rotate)
       .def("zoom", &Viewer::zoom)
@@ -40,9 +134,9 @@ NB_MODULE(_viewer, m)
       .def("fit", &Viewer::fit)
       .def("set_camera", &Viewer::set_camera)
       .def("camera", &Viewer::camera)
-      .def("pick", &Viewer::pick)
-      .def("pick_edge", &Viewer::pick_edge)
-      .def("pick_vertex", &Viewer::pick_vertex)
+      .def("pick", &pick)
+      .def("pick_edge", &pick_edge)
+      .def("pick_vertex", &pick_vertex)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 

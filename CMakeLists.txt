@@ -67,7 +67,19 @@ target_link_libraries(_core PRIVATE
     TKV3d
 )
 
-nanobind_add_module(_viewer cpp/viewer/viewer.cpp)
+nanobind_add_module(_viewer
+    cpp/viewer/face_wall.cpp
+    cpp/viewer/gl_context.cpp
+    cpp/viewer/gl_operation.cpp
+    cpp/viewer/marked_shape.cpp
+    cpp/viewer/meshes.cpp
+    cpp/viewer/native_viewer.cpp
+    cpp/viewer/near_items.cpp
+    cpp/viewer/style.cpp
+    cpp/viewer/viewer.cpp
+    cpp/viewer/viewer_camera.cpp
+    cpp/viewer/viewer_picks.cpp
+)
 target_link_libraries(_viewer PRIVATE
     model
     TKernel
