@@ -1,6 +1,6 @@
 ---
 name: cpp-style
-description: Use before writing, changing, or reviewing C++ code of composeui-cad, in cpp/ or tests/, also for a small change. Apply the C++ Core Guidelines that a linter cannot judge: functions that do one thing, real types, standard algorithms, ownership, data shared between threads, and what belongs in a .h or a .cpp file.
+description: "Use before writing, changing, or reviewing C++ code of composeui-cad, in cpp/ or tests/, also for a small change. Apply the C++ Core Guidelines that a linter cannot judge: functions that do one thing, real types, standard algorithms, ownership, data shared between threads, and what belongs in a .h or a .cpp file. Also holds the rules of this package for the lock, the threads, and the crashes of OCCT, for reading a file, and for the edges and vertices of a model."
 ---
 
 # C++ Style
@@ -82,6 +82,24 @@ if (!BRepCheck_Analyzer(shape).IsValid() || is_imprecise(shape))
   with a `std::scoped_lock` (CP.20).
 
 Load the `state-machines` skill for the order of events and the locks of OCCT.
+
+## Rules of the native code
+
+- **`read_step`, operations, and measurements run without the GIL, one at a time.** Their C++ code
+  must not use a Python object. They take their common lock after they release the GIL, through
+  `run_operation` for an operation: the other order can block every thread.
+- **OCCT uses its own threads only through `can_use_threads`.** OCCT waits forever for a thread that
+  does not exist, in a process created with `fork` or when the system limits them. Give its result
+  to each parallel setting of OCCT.
+- **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
+  a lock would stay closed. `STEPControl_Reader::ReadFile` holds one and stays outside the guard.
+- **`PartReader` never converts a shape again, and never reads another file.** The conversion of the
+  shapes stays the one of `STEPControl_Reader`, so the numbers of the faces do not change. Names and
+  colors come after it, each protected on its own: a damaged color must not lose the shapes.
+- **A model finds its edges and vertices on their first use,** through `CadModel::boundaries()`. Do
+  not use it while you read a file. The key of an edge or a vertex is the one of a face and its rank
+  there in the file, or only a rank for one that is in no face. An operation follows them with the
+  history of OCCT, and never counts the ranks again. One that it creates has no key.
 
 ## Headers and sources
 

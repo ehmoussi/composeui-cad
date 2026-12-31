@@ -77,6 +77,8 @@ Write the table of the code in front of you: this one can be out of date.
 - **A callback must not keep its widget alive,** nor use a destroyed one. Hold a weak reference and
   check `isalive`.
 - **Catch only the failure that you mean.** Do not run a callback again because it raised.
+- **Operations and measurements share one lock, without the GIL.** See "Rules of the native code" in
+  the `cpp-style` skill, also for a change to Python threads.
 - **"No longer wanted" is not "stopped".** Dropping a result does not stop a thread. Establish who
   joins it. Do not wait for the main thread while you hold a lock or the GIL that it needs.
 
