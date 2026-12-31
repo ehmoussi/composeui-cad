@@ -344,15 +344,17 @@ change. Do not assume that a feature mentioned as a future example is already im
 
 ## Plan before you change the code
 
-- Before you change code, tests, or documentation, give the user a plan and wait for approval.
+- Before you change code, give the user a plan and wait for approval. A change to tests or
+  documentation alone needs none.
 - Start the plan with the problem as a user meets it: what they do, what they see, and why it is
   wrong. Then show the solution on the same example. For a bug, give the cause that you found.
 - Say what changes in the public API, which tests you add and what each one
   protects, and which documentation changes. Say what cannot be checked, such as hardware
   rendering or real pointer input. Compare the plan with the simplest option.
 - Explain a function, class, or file in one line before the plan relies on its name.
-- After approval, do all of the plan, tests and documentation included. Ask again only when the
-  work must leave the plan: another design, a breaking API change, or a test to delete.
+- After approval, do all of the plan. Never ask for permission to change tests or documentation:
+  write those that the change needs, also when the plan did not name them. Ask again only when the
+  work must leave the plan: another design, or a change of the public API that the plan did not name.
 - Before you report the work done, start subagents to review the whole diff: one for each skill
   that applies, except `documentation-style`, one for the documentation, and one for the checks. The
   one for the documentation searches the documents and docstrings for text that no longer matches

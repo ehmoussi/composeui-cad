@@ -88,4 +88,4 @@ fact.
 5. Run `git diff --check` for tracked changes; check new files for whitespace as well.
 6. Report checks performed and any that could not run. A documentation-only change needs
    `make docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of `README.md` or
-   `docs/getting-started.md`. It does not need the full `make test`. Commit only when the user asks.
+   `docs/getting-started.md`. It does not need the full `make test`.
