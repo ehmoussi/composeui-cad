@@ -112,8 +112,8 @@ inline void write_brep(const CadModel &model, const std::string &path)
 inline CadModel read_step(const std::string &path)
 {
   const std::scoped_lock lock(get_mutex());
-  PartReader part_reader;
-  STEPControl_Reader &reader = part_reader.shapes();
+  std::optional<PartReader> part_reader(std::in_place);
+  STEPControl_Reader &reader = part_reader->shapes();
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
   {
     const std::string message = "Failed to read the step file: " + path;
@@ -132,9 +132,12 @@ inline CadModel read_step(const std::string &path)
     throw nanobind::value_error(message.c_str());
   }
   MissingShapes missing_shapes = MissingShapeCounter(reader.WS()).count();
-  create_triangles(shape);
   const int undefined_references = count_undefined_references(reader);
-  return {shape, part_reader.read(shape), std::move(missing_shapes), undefined_references};
+  PartList parts = part_reader->read(shape);
+  // The data of the file use a lot of memory: release them before the triangles need more.
+  part_reader.reset();
+  create_triangles(shape);
+  return {shape, std::move(parts), std::move(missing_shapes), undefined_references};
 }
 
 } // namespace composeui_cad::locked
