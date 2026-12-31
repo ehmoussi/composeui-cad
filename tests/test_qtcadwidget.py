@@ -33,6 +33,7 @@ from tests.approx import approx
 from tests.images import count_red, find_top_dot
 from tests.mouse import move_mouse, project, rest_mouse
 from tests.native_context import NATIVE_CONTEXT, get_native_context
+from tests.preload import add_shim
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1730,7 +1731,7 @@ def test_native_redraw_restores_no_current_context(tmp_path: Path, *, restore_fa
             check=True,
             timeout=30,
         )
-        env["LD_PRELOAD"] = str(shim)
+        add_shim(env, shim)
     script = """
 import ctypes, sys
 sys.path.insert(0, sys.argv[1])
@@ -1999,7 +2000,7 @@ del native
 """
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     env = os.environ.copy()
-    env["LD_PRELOAD"] = str(shim)
+    add_shim(env, shim)
     result = subprocess.run(  # noqa: S603  # Isolate native quarantine and crash risks.
         [sys.executable, "-c", script, package_root],
         env=env,
@@ -2701,7 +2702,7 @@ first.close()
 second.close()
 """
     env = os.environ.copy()
-    env["LD_PRELOAD"] = str(shim)
+    add_shim(env, shim)
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     result = subprocess.run(  # noqa: S603  # Bound native crash and deadlock risks.
         [
@@ -2810,7 +2811,7 @@ app.processEvents()
 """
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     env = os.environ.copy()
-    env["LD_PRELOAD"] = str(shim)
+    add_shim(env, shim)
     result = subprocess.run(  # noqa: S603  # Run the native failure scenario in isolation.
         [sys.executable, "-c", script, package_root],
         env=env,

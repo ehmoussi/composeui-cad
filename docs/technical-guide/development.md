@@ -95,6 +95,31 @@ display servers with `sudo apt install xvfb xauth weston`.
 To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`. The Wayland suite
 always uses its own compositor. These tests do not check GPU acceleration or a real mouse.
 
+## Find memory errors
+
+```bash
+make test-memory-errors
+```
+
+A memory error in C++ often shows nothing where it happens: the program can crash later, somewhere
+else. `make test-memory-errors` builds the native extensions with three tools of GCC, then runs
+the tests on X11:
+
+- **AddressSanitizer** finds a use of memory outside an array, or after its release.
+- **UBSan** finds an invalid operation, such as an integer that overflows.
+- **The assertions of its C++ library** find an index outside a container, such as a `std::vector`.
+
+The first error stops the process, and the test fails. The output gives the error, the line of the
+code, and its callers. The CI of a pull request runs this command too.
+
+It needs GCC and what `make test` needs. It does not find:
+
+- an error inside OCCT, which is not built with these tools;
+- the line of a segmentation fault, which the tests must see as such. pytest gives the Python code
+  that caused it;
+- leaks: `tests/test_memory.py` looks for them in `make test`;
+- an error that only Wayland or Windows causes.
+
 ## Check the code
 
 `make check` checks the formatting, the lint rules, and the types of the Python code, then the

@@ -58,6 +58,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: make test
 
+  # the tests on X11, with C++ code that stops at its first memory error or invalid operation.
+  # This does not depend on the version of Python, so one is enough
+  memory-errors:
+    needs: occt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: make test-memory-errors
+
   # the wheels that a release publishes, for the oldest and the newest Python
   wheel:
     uses: ./.github/workflows/wheels.yml
@@ -108,7 +121,7 @@ jobs:
   required:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Checks started by hand' || 'Required checks' }}
     if: always()
-    needs: [occt, check, test, wheel, docs]
+    needs: [occt, check, test, memory-errors, wheel, docs]
     runs-on: ubuntu-24.04
     steps:
       - name: Verify the required jobs passed

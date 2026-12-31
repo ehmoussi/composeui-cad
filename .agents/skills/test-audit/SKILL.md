@@ -38,7 +38,8 @@ code before the fix, for the intended reason.
   suite, and `xcb_egl` from the widget module that the test imports. The Wayland suite has
   no `DISPLAY`: skip a case that needs X11.
 - **Native failure:** a small `LD_PRELOAD` shim that makes one real call fail, such as
-  `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`.
+  `tests/egl_failure_shim.c` or `tests/occt_display_failure_shim.cpp`. Load it with `add_shim` of
+  `tests/preload.py`, so that `make test-memory-errors` still works.
 - **Crash, deadlock, or destruction order:** a child process with a timeout. Assert on its return
   code, and show its output on failure.
 - **Windows:** `scripts/test_windows_wheel.py` lists the files that run there, on the wheel. Read the
@@ -114,8 +115,10 @@ bug. For a broad audit, report the evidence and get the user's approval before y
 2. Break the protected code temporarily and check that the test fails for the intended reason.
    Restore the code without discarding other work.
 3. For a timing test, delay the work or hold it with an event. The test must still pass.
-4. Run `make check` and `git diff --check`. `make check-python` is enough when no C or C++ changes.
-5. Run the full `make test` on the final code. Compare passed and skipped counts with the
+4. Run `make test-memory-errors` after a change of C++ code that uses pointers, indices, or
+   lifetimes.
+5. Run `make check` and `git diff --check`. `make check-python` is enough when no C or C++ changes.
+6. Run the full `make test` on the final code. Compare passed and skipped counts with the
    previous run, and explain a difference.
-6. Report the checks that ran and those that could not. Coverage is a signal, not proof of a
+7. Report the checks that ran and those that could not. Coverage is a signal, not proof of a
    useful assertion.
