@@ -145,18 +145,29 @@ inline std::string make_boundary_key(const FileStructure &file, const BoundaryOr
 std::optional<BoundaryOrigin> parse_boundary_key(const FileStructure &file, const std::string &key,
                                                  char mark);
 
-// The values of the pairs that have this first member, in a sorted list
+// A value that a search finds with its key. Several entries of a list can have the same key.
+template <typename Key, typename Value> struct Entry
+{
+  Key key;
+  Value value;
+
+  friend bool operator<(const Entry &first, const Entry &second)
+  {
+    return std::tie(first.key, first.value) < std::tie(second.key, second.value);
+  }
+};
+
+// The values of the entries that have this key, in a sorted list
 template <typename Key, typename Value>
-std::vector<Value> find_values(const std::vector<std::pair<Key, Value>> &pairs, const Key &key)
+std::vector<Value> find_values(const std::vector<Entry<Key, Value>> &entries, const Key &key)
 {
   std::vector<Value> values;
-  for (auto pair = std::lower_bound(pairs.begin(), pairs.end(), key,
-                                    [](const std::pair<Key, Value> &other, const Key &wanted) {
-                                      return other.first < wanted;
-                                    });
-       pair != pairs.end() && pair->first == key; ++pair)
+  for (auto entry = std::lower_bound(
+           entries.begin(), entries.end(), key,
+           [](const Entry<Key, Value> &other, const Key &wanted) { return other.key < wanted; });
+       entry != entries.end() && entry->key == key; ++entry)
   {
-    values.push_back(pair->second);
+    values.push_back(entry->value);
   }
   return values;
 }
@@ -166,17 +177,17 @@ std::vector<Value> find_values(const std::vector<std::pair<Key, Value>> &pairs, 
 template <typename Origin, typename ItemNumber> class OriginIndex
 {
 public:
-  using Pairs = std::vector<std::pair<Origin, ItemNumber>>;
+  using Entries = std::vector<Entry<Origin, ItemNumber>>;
 
-  OriginIndex(int size, Pairs pairs)
-      : _pairs(std::move(pairs)), _keys(static_cast<std::size_t>(size))
+  OriginIndex(int size, Entries entries)
+      : _entries(std::move(entries)), _keys(static_cast<std::size_t>(size))
   {
-    std::sort(_pairs.begin(), _pairs.end());
+    std::sort(_entries.begin(), _entries.end());
     // The smallest place gives the key: a face that comes from several has the key of the one whose
     // part is first in the file.
-    for (auto pair = _pairs.rbegin(); pair != _pairs.rend(); ++pair)
+    for (auto entry = _entries.rbegin(); entry != _entries.rend(); ++entry)
     {
-      _keys.at(pair->second.index()) = pair->first;
+      _keys.at(entry->value.index()) = entry->key;
     }
   }
   // What gives the key of an item
@@ -187,13 +198,13 @@ public:
   // The items that come from this place, in increasing order
   [[nodiscard]] std::vector<ItemNumber> find(const Origin &origin) const
   {
-    return find_values(_pairs, origin);
+    return find_values(_entries, origin);
   }
   // All the places of each item, which give the next model its keys
   [[nodiscard]] std::vector<std::vector<Origin>> list() const
   {
     std::vector<std::vector<Origin>> origins(_keys.size());
-    for (const auto &[origin, number] : _pairs)
+    for (const auto &[origin, number] : _entries)
     {
       origins.at(number.index()).push_back(origin);
     }
@@ -202,7 +213,7 @@ public:
 
 private:
   // Sorted, for the searches by key
-  Pairs _pairs;
+  Entries _entries;
   std::vector<std::optional<Origin>> _keys;
 };
 

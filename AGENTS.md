@@ -129,7 +129,7 @@ src/composeui_cad/__init__.py        # public Python API
 src/composeui_cad/_operations.py     # fuse, split, check, and write the parts of a model
 src/composeui_cad/_measures.py       # measure areas, lengths, volumes, and distances
 src/composeui_cad/_geometry.py       # values that describe surfaces and curves
-src/composeui_cad/_numbers.py        # types of the numbers that the native code receives
+src/composeui_cad/_numbers.py        # types of the numbers of the items, and colored groups for the viewer
 src/composeui_cad/viewer.py          # public API of the native viewer and its errors
 src/composeui_cad/_core.pyi          # type stub for the geometry extension
 src/composeui_cad/_viewer.pyi        # type stub for the viewer extension

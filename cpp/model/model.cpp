@@ -38,7 +38,7 @@ CadModel::CadModel(TopoDS_Shape shape, PartList list, MissingShapes missing_shap
       std::optional<PartNumber> &part = _part_of_face.at(face.index());
       if (part)
       {
-        _other_parts.emplace_back(face, number);
+        _other_parts.push_back({face, number});
       }
       else
       {
@@ -106,11 +106,11 @@ void CadModel::add_place(PartNumber number)
   }
   if (part.sources.empty())
   {
-    _parts_by_key.emplace_back(part.key, number);
+    _parts_by_key.push_back({part.key, number});
   }
   for (const FilePartNumber source : part.sources)
   {
-    _parts_by_key.emplace_back(source, number);
+    _parts_by_key.push_back({source, number});
   }
 }
 

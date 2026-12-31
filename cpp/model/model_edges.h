@@ -99,7 +99,7 @@ template <typename ItemNumber> class BoundaryIndex : public ItemShapes<ItemNumbe
 public:
   using Origins = OriginIndex<BoundaryOrigin, ItemNumber>;
 
-  BoundaryIndex(ItemShapes<ItemNumber> shapes, typename Origins::Pairs origins)
+  BoundaryIndex(ItemShapes<ItemNumber> shapes, typename Origins::Entries origins)
       : ItemShapes<ItemNumber>(std::move(shapes)), _origins(this->size(), std::move(origins))
   {
   }
@@ -119,8 +119,8 @@ using VertexIndex = BoundaryIndex<VertexNumber>;
 // What an operation knows of the edges and vertices of its new model
 struct ChangedOrigins
 {
-  EdgeOrigins::Pairs edges;
-  VertexOrigins::Pairs vertices;
+  EdgeOrigins::Entries edges;
+  VertexOrigins::Entries vertices;
 };
 
 // The edges and vertices of a model, and what they touch
@@ -158,9 +158,9 @@ private:
   EdgeIndex _edges;
   VertexIndex _vertices;
   // Sorted pairs of an edge or a vertex and one of its faces, and of a vertex and one of its edges
-  std::vector<std::pair<EdgeNumber, FaceNumber>> _faces_of_edges;
-  std::vector<std::pair<VertexNumber, FaceNumber>> _faces_of_vertices;
-  std::vector<std::pair<VertexNumber, EdgeNumber>> _edges_of_vertices;
+  std::vector<Entry<EdgeNumber, FaceNumber>> _faces_of_edges;
+  std::vector<Entry<VertexNumber, FaceNumber>> _faces_of_vertices;
+  std::vector<Entry<VertexNumber, EdgeNumber>> _edges_of_vertices;
 };
 
 // The edges and vertices of a model, which the first use lists. It has what it needs for that, so

@@ -37,7 +37,7 @@ void keep_first(std::optional<BoundaryOrigin> &place, const BoundaryOrigin &othe
 // The places of the edges, or of the vertices, in a model that comes directly from a file. Each one
 // takes its rank in the first of its faces. One that is in no face has its rank among these.
 template <typename ItemNumber, typename List>
-typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs find_file_origins(
+typename OriginIndex<BoundaryOrigin, ItemNumber>::Entries find_file_origins(
     const FaceShapes &faces, const FaceOrigins &face_origins, const ItemShapes<ItemNumber> &shapes,
     const List &list)
 {
@@ -55,7 +55,7 @@ typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs find_file_origins(
       }
     }
   }
-  typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs origins;
+  typename OriginIndex<BoundaryOrigin, ItemNumber>::Entries origins;
   origins.reserve(places.size());
   int free_rank = 0;
   for (const std::optional<BoundaryOrigin> &place : places)
@@ -69,7 +69,7 @@ typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs find_file_origins(
 template <typename ItemNumber, typename List>
 BoundaryIndex<ItemNumber> make_index(
     ItemShapes<ItemNumber> shapes, const FaceShapes &faces, const FaceOrigins &face_origins,
-    const List &list, const typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs *changed)
+    const List &list, const typename OriginIndex<BoundaryOrigin, ItemNumber>::Entries *changed)
 {
   auto origins =
       changed == nullptr ? find_file_origins(faces, face_origins, shapes, list) : *changed;

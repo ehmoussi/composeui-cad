@@ -40,7 +40,7 @@ namespace
 constexpr int SAMPLES = 4;
 
 // Where the lamp shines, seen from the camera: to the right, down, and forward.
-constexpr Vector LAMP = {0.4, -0.6, -1.0};
+constexpr gp_Vec LAMP(0.4, -0.6, -1.0);
 
 // Give a shape its colors and its marks. They show at its next computation.
 void set_look(MarkedShape &shape, const Scene &scene, const Style &style)
@@ -277,7 +277,7 @@ void Viewer::add_lights()
 {
   Handle(V3d_DirectionalLight) lamp = make_handle<V3d_DirectionalLight>();
   lamp->SetHeadlight(true);
-  lamp->SetDirection(to_vec(LAMP));
+  lamp->SetDirection(LAMP);
   _viewer->AddLight(lamp);
   _viewer->AddLight(make_handle<V3d_AmbientLight>());
   _viewer->SetLightOn();

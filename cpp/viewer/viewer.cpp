@@ -19,6 +19,10 @@
 #include <utility>
 #include <vector>
 
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
+#include <gp_XYZ.hxx>
+
 namespace nb = nanobind;
 using composeui_cad::CadModel;
 using composeui_cad::Color;
@@ -29,14 +33,44 @@ using composeui_cad::FaceNumber;
 using composeui_cad::MarkGroup;
 using composeui_cad::Pick;
 using composeui_cad::Style;
-using composeui_cad::to_vector;
-using composeui_cad::Vector;
 using composeui_cad::VertexNumber;
 using composeui_cad::Viewer;
 using composeui_cad::ViewerInvalidError;
 
 namespace
 {
+
+// A point or a direction in the space of the model, as Python gives and receives it
+using Vector = std::tuple<double, double, double>;
+
+// The position, the focal point, and the direction that is up on the screen
+using CameraTuple = std::tuple<Vector, Vector, Vector>;
+
+Vector to_tuple(const gp_XYZ &coordinates)
+{
+  return {coordinates.X(), coordinates.Y(), coordinates.Z()};
+}
+
+void fit(Viewer &viewer, const Vector &direction, const Vector &view_up)
+{
+  viewer.fit(std::make_from_tuple<gp_Vec>(direction), std::make_from_tuple<gp_Vec>(view_up));
+}
+
+void set_camera(Viewer &viewer, const CameraTuple &camera)
+{
+  const auto &[position, focal_point, view_up] = camera;
+  viewer.set_camera({
+      std::make_from_tuple<gp_Pnt>(position),
+      std::make_from_tuple<gp_Pnt>(focal_point),
+      std::make_from_tuple<gp_Vec>(view_up),
+  });
+}
+
+CameraTuple get_camera(Viewer &viewer)
+{
+  const auto [position, focal_point, view_up] = viewer.camera();
+  return {to_tuple(position.XYZ()), to_tuple(focal_point.XYZ()), to_tuple(view_up.XYZ())};
+}
 
 // The groups as Python gives them: faces, or edges and vertices, and their color
 using FaceTuple = std::tuple<std::vector<FaceNumber>, Color>;
@@ -60,7 +94,7 @@ template <typename ItemNumber> using PickTuple = std::pair<ItemNumber, Vector>;
 template <typename ItemNumber>
 std::optional<PickTuple<ItemNumber>> to_tuple(const std::optional<Pick<ItemNumber>> &pick)
 {
-  return pick ? std::optional(PickTuple<ItemNumber>(pick->number, to_vector(pick->point.XYZ())))
+  return pick ? std::optional(PickTuple<ItemNumber>(pick->number, to_tuple(pick->point.XYZ())))
               : std::nullopt;
 }
 
@@ -140,9 +174,9 @@ NB_MODULE(_viewer, m)
       .def("zoom", &Viewer::zoom)
       .def("pan", &Viewer::pan)
       .def("fit_all", &Viewer::fit_all)
-      .def("fit", &Viewer::fit)
-      .def("set_camera", &Viewer::set_camera)
-      .def("camera", &Viewer::camera)
+      .def("fit", &fit)
+      .def("set_camera", &set_camera)
+      .def("camera", &get_camera)
       .def("pick", &pick)
       .def("pick_edge", &pick_edge)
       .def("pick_vertex", &pick_vertex)

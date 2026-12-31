@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar, Union
 
 from composeui_cad import _core
-from composeui_cad._core import Edge, Face, Part, Vertex
+from composeui_cad._core import Edge, Face, ItemType, Part, Vertex
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -98,18 +98,18 @@ def measure_volume(part: Part) -> float | None:
 def _describe(
     item: _Measurable,
 ) -> (
-    tuple[Literal["part"], PartNumber]
-    | tuple[Literal["face"], FaceNumber]
-    | tuple[Literal["edge"], EdgeNumber]
-    | tuple[Literal["vertex"], VertexNumber]
+    tuple[Literal[ItemType.PART], PartNumber]
+    | tuple[Literal[ItemType.FACE], FaceNumber]
+    | tuple[Literal[ItemType.EDGE], EdgeNumber]
+    | tuple[Literal[ItemType.VERTEX], VertexNumber]
 ):
     if isinstance(item, Part):
-        return "part", item.index
+        return ItemType.PART, item.index
     if isinstance(item, Face):
-        return "face", item.index
+        return ItemType.FACE, item.index
     if isinstance(item, Edge):
-        return "edge", item.index
-    return "vertex", item.index
+        return ItemType.EDGE, item.index
+    return ItemType.VERTEX, item.index
 
 
 def measure_distance(
