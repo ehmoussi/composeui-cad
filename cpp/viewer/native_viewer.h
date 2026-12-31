@@ -61,13 +61,10 @@ using Camera = std::tuple<Vector, Vector, Vector>;
 
 // The sine of the angle below which two directions are parallel.
 inline constexpr double PARALLEL = 1e-6;
-// The angle that the camera sees from top to bottom, in degrees, and the least free space between a
-// fitted model and a side of the view: a tenth of the way from the center to that side. The meshes
-// of ComposeUI use the same values.
+// The angle that the camera sees from top to bottom, in degrees, as in the meshes of ComposeUI
 inline constexpr double VIEW_ANGLE = 30.0;
 inline constexpr double RADIAN = 57.29577951308232; // in degrees
 inline constexpr double HALF_TURN = 180.0 / RADIAN;
-inline constexpr double FIT_MARGIN = (1.0 / 0.9) - 1.0;
 
 // Where the lamp shines, seen from the camera: to the right, down, and forward.
 inline constexpr Vector LAMP = {0.4, -0.6, -1.0};
@@ -80,6 +77,11 @@ inline gp_Pnt to_point(const Vector &vector)
 inline gp_Vec to_vec(const Vector &vector)
 {
   return std::make_from_tuple<gp_Vec>(vector);
+}
+
+inline Vector to_vector(const gp_XYZ &coordinates)
+{
+  return {coordinates.X(), coordinates.Y(), coordinates.Z()};
 }
 
 class ViewerInvalidError : public std::runtime_error
@@ -96,6 +98,23 @@ struct ViewerResources
   Handle(Aspect_NeutralWindow) _window;
   Handle(AIS_InteractiveContext) _context;
   Handle(MarkedShape) _shape;
+};
+
+// What the viewer knows of the model that it displays, beside its shape
+struct Scene
+{
+  // By their numbers, from 1
+  std::shared_ptr<const FaceMap> faces = std::make_shared<const FaceMap>();
+  // While there is a shape
+  std::shared_ptr<LazyBoundaries> boundaries;
+  std::vector<FaceGroup> file_colors;
+  bool has_loose_parts = false;
+  // Once the user points at a face
+  bool is_pickable = false;
+  // The faces shown, once the user points at an edge or a vertex
+  std::optional<std::vector<FaceWall>> walls;
+  // Of the faces shown, once a fit or a rotation needs it
+  std::optional<gp_Pnt> gravity_center;
 };
 
 class Viewer : private ViewerResources
@@ -117,36 +136,10 @@ public:
         {
           throw nanobind::value_error("Viewer dimensions must be positive");
         }
-        _driver = make_handle<BorrowedContextDriver>();
-        // Qt shows the pixels as they are: OCCT must write the colors of the screen in them.
-        _driver->ChangeOptions().sRGBDisable = true;
-        if (!_driver->init(context))
-        {
-          throw std::runtime_error("Failed to initialize the OpenGL driver of OCCT");
-        }
-        _driver->SetBuffersNoSwap(true);
+        create_driver();
         _viewer = make_handle<V3d_Viewer>(_driver);
-        _view = _viewer->CreateView();
-        _view->SetImmediateUpdate(false);
-        _window = make_handle<Aspect_NeutralWindow>();
-        _window->SetNativeHandle(find_window(context));
-        _window->SetSize(width, height);
-        _window->SetVirtual(true);
-        {
-          const FramebufferGuard framebuffer_guard;
-          framebuffer_guard.bind_default();
-          _view->SetWindow(_window, context.get_handle());
-        }
-        set_view_angle();
-        _view->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
-        _view->ChangeRenderingParams().NbMsaaSamples = SAMPLES;
-        // The light turns with the camera, from above its left: each side of a box has its shade.
-        Handle(V3d_DirectionalLight) lamp = make_handle<V3d_DirectionalLight>();
-        lamp->SetHeadlight(true);
-        lamp->SetDirection(to_vec(LAMP));
-        _viewer->AddLight(lamp);
-        _viewer->AddLight(make_handle<V3d_AmbientLight>());
-        _viewer->SetLightOn();
+        create_view(width, height);
+        add_lights();
         _context = make_handle<AIS_InteractiveContext>(_viewer);
         _context->SetAutoActivateSelection(false);
       });
@@ -234,16 +227,6 @@ public:
   {
     run_operation(
         [&] {
-          Handle(MarkedShape) candidate = make_handle<MarkedShape>(model.shape());
-          std::shared_ptr<LazyBoundaries> boundaries = model.shared_boundaries();
-          std::shared_ptr<const FaceMap> faces = model.shared_faces();
-          // `_core` created the triangles. OCCT would check them again, and try again to create
-          // those that it could not.
-          candidate->Attributes()->SetAutoTriangulation(false);
-          // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for
-          // a relative one, before the first pick.
-          candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
-          std::vector<FaceGroup> file_colors = find_file_colors(model);
           Style style = _style;
           if (groups)
           {
@@ -253,52 +236,21 @@ public:
           {
             style.marks = std::move(*marks);
           }
-          apply_style(candidate, *faces, file_colors, style);
-          candidate->set_marks(make_marks(*boundaries, style));
-          try
-          {
-            _context->SetDisplayMode(candidate, AIS_Shaded, false);
-            _context->Display(candidate, false);
-          }
-          catch (...)
-          {
-            const auto preparation_error = std::current_exception();
-            try
-            {
-              _context->Remove(candidate, false);
-            }
-            catch (...)
-            {
-              _valid = false;
-              throw ViewerInvalidError(
-                  "Model preparation failed: " + exception_message(preparation_error) +
-                  "; candidate cleanup failed: " + exception_message(std::current_exception()));
-            }
-            std::rethrow_exception(preparation_error);
-          }
-          try
-          {
-            if (_shape)
-            {
-              _context->Remove(_shape, false);
-            }
-            _shape = std::move(candidate);
-            _style = std::move(style);
-            _faces = std::move(faces);
-            _boundaries = std::move(boundaries);
-            _walls.reset();
-            _file_colors = std::move(file_colors);
-            _has_loose_parts = has_loose_parts(model.shape());
-            _is_pickable = false;
-            _gravity_center.reset();
-            fit_shown();
-          }
-          catch (...)
-          {
-            _valid = false;
-            throw ViewerInvalidError("Model replacement failed: " +
-                                     exception_message(std::current_exception()));
-          }
+          Scene scene;
+          scene.faces = model.shared_faces();
+          scene.boundaries = model.shared_boundaries();
+          scene.file_colors = find_file_colors(model);
+          scene.has_loose_parts = has_loose_parts(model.shape());
+          Handle(MarkedShape) candidate = make_handle<MarkedShape>(model.shape());
+          // `_core` created the triangles. OCCT would check them again, and try again to create
+          // those that it could not.
+          candidate->Attributes()->SetAutoTriangulation(false);
+          // Nothing uses the deflection then. OCCT would compute the exact bounds of the model for
+          // a relative one, before the first pick.
+          candidate->Attributes()->SetTypeOfDeflection(Aspect_TOD_ABSOLUTE);
+          set_look(candidate, scene, style);
+          add_shape(candidate);
+          replace_shape(std::move(candidate), std::move(scene), std::move(style));
         },
         false);
   }
@@ -310,11 +262,7 @@ public:
       {
         _context->Remove(_shape, false);
         _shape.Nullify();
-        _faces = std::make_shared<const FaceMap>();
-        _boundaries.reset();
-        _walls.reset();
-        _file_colors.clear();
-        _gravity_center.reset();
+        _scene = {};
       }
     });
   }
@@ -329,7 +277,7 @@ public:
                  std::vector<MarkGroup> marks)
   {
     run_operation([&] {
-      const Style style = {
+      Style style = {
           color,         has_edges,       edge_width,       edge_color, std::move(groups),
           other_opacity, has_file_colors, std::move(marks),
       };
@@ -338,16 +286,15 @@ public:
         return; // A new display creates all the triangles and edges again.
       }
       const bool changes_hidden_faces = hides_faces(_style) || hides_faces(style);
-      _style = style;
+      _style = std::move(style);
       if (_shape)
       {
-        apply_style(_shape, *_faces, _file_colors, _style);
-        _shape->set_marks(make_marks(*_boundaries, _style));
+        set_look(_shape, _scene, _style);
         _context->RecomputePrsOnly(_shape, false);
         if (changes_hidden_faces)
         {
-          _gravity_center.reset();
-          _walls.reset();
+          _scene.gravity_center.reset();
+          _scene.walls.reset();
           _context->RecomputeSelectionOnly(_shape);
         }
       }
@@ -429,9 +376,7 @@ public:
       const gp_Pnt eye = camera->Eye();
       const gp_Pnt &center = camera->Center();
       const gp_Dir &view_up = camera->Up();
-      return {{eye.X(), eye.Y(), eye.Z()},
-              {center.X(), center.Y(), center.Z()},
-              {view_up.X(), view_up.Y(), view_up.Z()}};
+      return {to_vector(eye.XYZ()), to_vector(center.XYZ()), to_vector(view_up.XYZ())};
     });
   }
 
@@ -490,6 +435,102 @@ public:
   }
 
 private:
+  void create_driver()
+  {
+    _driver = make_handle<BorrowedContextDriver>();
+    // Qt shows the pixels as they are: OCCT must write the colors of the screen in them.
+    _driver->ChangeOptions().sRGBDisable = true;
+    if (!_driver->init(_owner))
+    {
+      throw std::runtime_error("Failed to initialize the OpenGL driver of OCCT");
+    }
+    _driver->SetBuffersNoSwap(true);
+  }
+
+  void create_view(int width, int height)
+  {
+    _view = _viewer->CreateView();
+    _view->SetImmediateUpdate(false);
+    _window = make_handle<Aspect_NeutralWindow>();
+    _window->SetNativeHandle(find_window(_owner));
+    _window->SetSize(width, height);
+    _window->SetVirtual(true);
+    {
+      const FramebufferGuard framebuffer_guard;
+      framebuffer_guard.bind_default();
+      _view->SetWindow(_window, _owner.get_handle());
+    }
+    set_view_angle();
+    _view->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
+    _view->ChangeRenderingParams().NbMsaaSamples = SAMPLES;
+  }
+
+  // The light turns with the camera, from above its left: each side of a box has its shade.
+  void add_lights()
+  {
+    Handle(V3d_DirectionalLight) lamp = make_handle<V3d_DirectionalLight>();
+    lamp->SetHeadlight(true);
+    lamp->SetDirection(to_vec(LAMP));
+    _viewer->AddLight(lamp);
+    _viewer->AddLight(make_handle<V3d_AmbientLight>());
+    _viewer->SetLightOn();
+  }
+
+  // Give a shape its colors and its marks. They show at its next computation.
+  static void set_look(const Handle(MarkedShape) & shape, const Scene &scene, const Style &style)
+  {
+    apply_style(shape, *scene.faces, scene.file_colors, style);
+    shape->set_marks(make_marks(*scene.boundaries, style));
+  }
+
+  // Display a shape beside the current one, or leave the display as it was.
+  void add_shape(const Handle(MarkedShape) & shape)
+  {
+    try
+    {
+      _context->SetDisplayMode(shape, AIS_Shaded, false);
+      _context->Display(shape, false);
+    }
+    catch (...)
+    {
+      const auto preparation_error = std::current_exception();
+      try
+      {
+        _context->Remove(shape, false);
+      }
+      catch (...)
+      {
+        _valid = false;
+        throw ViewerInvalidError(
+            "Model preparation failed: " + exception_message(preparation_error) +
+            "; candidate cleanup failed: " + exception_message(std::current_exception()));
+      }
+      std::rethrow_exception(preparation_error);
+    }
+  }
+
+  // Remove the current shape, and keep this one, which is already displayed.
+  void replace_shape(Handle(MarkedShape) shape, Scene scene, Style style)
+  {
+    try
+    {
+      if (_shape)
+      {
+        _context->Remove(_shape, false);
+      }
+      _shape = std::move(shape);
+      _scene = std::move(scene);
+      _style = std::move(style);
+      fit_shown();
+    }
+    catch (...)
+    {
+      _valid = false;
+      throw ViewerInvalidError("Model replacement failed: " +
+                               exception_message(std::current_exception()));
+    }
+  }
+
   // The context of the caller can be another one: run_viewer_operation gives it back.
   const Handle(OpenGl_Context) & make_context_current()
   {
@@ -526,79 +567,58 @@ private:
   // place, but can leave more space on one side.
   void fit_shown()
   {
-    const std::vector<Mesh> meshes = find_shown_meshes(*_faces, _style);
+    const std::vector<Mesh> meshes = find_shown_meshes(*_scene.faces, _style);
     const auto center = find_center(meshes);
     if (!center)
     {
       _view->FitAll(FIT_MARGIN);
       return;
     }
-    const Handle(Graphic3d_Camera) &camera = _view->Camera();
-    const gp_XYZ forward = camera->Direction().XYZ();
-    const gp_XYZ upward = camera->Up().XYZ();
-    const gp_XYZ right = forward.Crossed(upward);
-    const gp_XYZ view = camera->ViewDimensions(1.0) / 2.0; // at a distance of 1 from the eye
-    double distance = 0.0;
-    double front = 0.0;
-    double widest = 0.0;
-    const auto include = [&](const gp_XYZ &point) {
-      const gp_XYZ reach = point - center->XYZ();
-      const double nearer = -reach.Dot(forward);
-      const double sight =
-          std::max(std::abs(reach.Dot(right)) / view.X(), std::abs(reach.Dot(upward)) / view.Y());
-      distance = std::max(distance, nearer + (sight * (1.0 + FIT_MARGIN)));
-      front = std::max(front, nearer);
-      widest = std::max(widest, sight);
-    };
+    const CameraFrame frame = find_frame(*_view->Camera());
+    FitDistance distance(frame, *center);
     for (const Mesh &mesh : meshes)
     {
-      for (int number = 1; number <= count_nodes(mesh); ++number)
-      {
-        include(find_node(mesh, number));
-      }
+      distance.include(mesh);
     }
-    const auto include_all = [&](const std::vector<gp_Pnt> &points) {
-      for (const gp_Pnt &point : points)
-      {
-        include(point.XYZ());
-      }
-    };
     // A face can be hidden, and not its edge.
     for (const Mark &mark : _shape->marks())
     {
-      include_all(mark.points);
-      std::for_each(mark.lines.begin(), mark.lines.end(), include_all);
+      distance.include(mark.points);
+      for (const std::vector<gp_Pnt> &line : mark.lines)
+      {
+        distance.include(line);
+      }
     }
     // OCCT draws the edges of a face that it could not divide into triangles.
     const bool draws_other_parts =
-        _has_loose_parts || std::any_of(meshes.begin(), meshes.end(),
-                                        [](const Mesh &mesh) { return mesh.triangles.IsNull(); });
+        _scene.has_loose_parts || std::any_of(meshes.begin(), meshes.end(), [](const Mesh &mesh) {
+          return mesh.triangles.IsNull();
+        });
     if (draws_other_parts)
     {
       for (const gp_XYZ &corner : find_corners(_view->View()->MinMaxValues()))
       {
-        include(corner);
+        distance.include(corner);
       }
     }
-    // The end of a rod that points to the eye fits from very near, and would hide the model.
-    distance = std::max(distance, front + (widest * std::min(view.X(), view.Y())));
-    look(center->Translated(gp_Vec(forward) * -distance), *center, gp_Vec(upward));
+    look(center->Translated(gp_Vec(frame.forward) * -distance.get()), *center,
+         gp_Vec(frame.upward));
     _view->AutoZFit();
   }
 
   std::optional<gp_Pnt> find_center(const std::vector<Mesh> &meshes)
   {
-    if (!_gravity_center)
+    if (!_scene.gravity_center)
     {
-      _gravity_center = find_gravity_center(meshes);
+      _scene.gravity_center = find_gravity_center(meshes);
     }
-    return _gravity_center;
+    return _scene.gravity_center;
   }
 
   gp_Pnt find_pivot(int x, int y)
   {
-    const std::vector<Mesh> meshes = find_shown_meshes(*_faces, _style);
-    if (!is_whole(meshes, _view->Camera()))
+    const std::vector<Mesh> meshes = find_shown_meshes(*_scene.faces, _style);
+    if (!is_whole(meshes, *_view->Camera()))
     {
       if (const auto picked = find_pick(x, y))
       {
@@ -614,12 +634,12 @@ private:
     {
       return std::nullopt;
     }
-    if (!_is_pickable)
+    if (!_scene.is_pickable)
     {
       // Only for a user who points at the model: it takes time and memory for a large one.
       _context->SelectionManager()->Load(_shape); // `Display` leaves it to a selection mode.
       _context->Activate(_shape, AIS_Shape::SelectionMode(TopAbs_FACE));
-      _is_pickable = true;
+      _scene.is_pickable = true;
     }
     // A zoom moves the camera, but only a paint brings the depths that the selection sees up to
     // date.
@@ -632,13 +652,12 @@ private:
     }
     const Handle(StdSelect_BRepOwner) owner =
         Handle(StdSelect_BRepOwner)::DownCast(selector->Picked(1));
-    const int face = owner.IsNull() ? 0 : _faces->FindIndex(owner->Shape());
+    const int face = owner.IsNull() ? 0 : _scene.faces->FindIndex(owner->Shape());
     if (face == 0)
     {
       return std::nullopt;
     }
-    const gp_Pnt point = selector->PickedPoint(1);
-    return std::pair{face - 1, Vector{point.X(), point.Y(), point.Z()}};
+    return std::pair{face - 1, to_vector(selector->PickedPoint(1).XYZ())};
   }
 
   [[nodiscard]] Screen make_screen(const std::array<int, 2> &place) const
@@ -652,7 +671,7 @@ private:
   // Whether the style shows each face, by its number from 0
   [[nodiscard]] std::vector<bool> list_shown_faces() const
   {
-    const std::vector<std::size_t> group_of_face = find_groups(*_faces, _style);
+    const std::vector<std::size_t> group_of_face = find_groups(*_scene.faces, _style);
     std::vector<bool> shown(group_of_face.size(), true);
     if (hides_faces(_style))
     {
@@ -686,7 +705,7 @@ private:
   [[nodiscard]] std::vector<NearItem> find_near_edges(const std::array<int, 2> &place,
                                                       double reach) const
   {
-    const Boundaries &boundaries = _boundaries->get();
+    const Boundaries &boundaries = _scene.boundaries->get();
     const Screen screen = make_screen(place);
     const std::vector<bool> shown = list_shown_faces();
     const std::set<int> marked = list_marked<MARKED_EDGES>();
@@ -706,7 +725,7 @@ private:
   [[nodiscard]] std::vector<NearItem> find_near_vertices(const std::array<int, 2> &place,
                                                          double reach) const
   {
-    const Boundaries &boundaries = _boundaries->get();
+    const Boundaries &boundaries = _scene.boundaries->get();
     const Screen screen = make_screen(place);
     const std::vector<bool> shown = list_shown_faces();
     const std::set<int> marked = list_marked<MARKED_VERTICES>();
@@ -737,20 +756,20 @@ private:
     {
       return std::nullopt;
     }
-    return std::pair{item->number, Vector{item->point.X(), item->point.Y(), item->point.Z()}};
+    return std::pair{item->number, to_vector(item->point.XYZ())};
   }
 
   bool is_hidden(const Sight &sight)
   {
-    if (!_walls)
+    if (!_scene.walls)
     {
-      _walls.emplace();
-      for (const Mesh &mesh : find_shown_meshes(*_faces, _style))
+      _scene.walls.emplace();
+      for (const Mesh &mesh : find_shown_meshes(*_scene.faces, _style))
       {
-        _walls->emplace_back(mesh.triangles, mesh.location);
+        _scene.walls->emplace_back(mesh.triangles, mesh.location);
       }
     }
-    return std::any_of(_walls->begin(), _walls->end(),
+    return std::any_of(_scene.walls->begin(), _scene.walls->end(),
                        [&](const FaceWall &wall) { return wall.hides(sight); });
   }
 
@@ -821,20 +840,6 @@ private:
     }
   }
 
-  bool _valid = true;
-  Style _style;
-  // The faces of the shape by their numbers, from 1
-  std::shared_ptr<const FaceMap> _faces = std::make_shared<const FaceMap>();
-  // While there is a shape
-  std::shared_ptr<LazyBoundaries> _boundaries;
-  // The faces shown, once the user points at an edge or a vertex
-  std::optional<std::vector<FaceWall>> _walls;
-  std::vector<FaceGroup> _file_colors;
-  bool _has_loose_parts = false;
-  bool _is_pickable = false;
-  // Of the faces shown, once a fit or a rotation needs it
-  std::optional<gp_Pnt> _gravity_center;
-  std::optional<Rotation> _rotation;
   [[nodiscard]] bool has_owner_context() const
   {
     return _owner.is_current();
@@ -850,7 +855,11 @@ private:
     }
   }
 
+  bool _valid = true;
   GlContext _owner;
+  Style _style;
+  Scene _scene;
+  std::optional<Rotation> _rotation;
 };
 
 inline bool context_is_current()
