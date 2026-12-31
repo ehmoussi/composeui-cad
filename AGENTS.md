@@ -26,7 +26,7 @@ make check_fix            # ruff check --fix
 make lint                 # format, and fix Python lint
 make check                # check formatting, lint, and types without modifying files
 make check-python         # the same, for Python only
-make check-cpp            # check C and C++ formatting and lint: clang-format and clang-tidy
+make check-cpp            # check C and C++: clang-format, clang-tidy, and the NOLINT comments
 make typecheck            # mypy, Pyright, and Pyrefly
 make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
@@ -163,6 +163,7 @@ scripts/download_step_examples.py    # downloads and verifies the sample STEP fi
 scripts/check_wheel.py               # uses an installed wheel, without a display
 scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
 scripts/test_windows_wheel.py        # tests the installed package on Windows
+scripts/check_nolint.py              # refuses a NOLINT without a check or a reason
 scripts/measure.py                   # compares the work of two versions (`make measure`)
 scripts/measured_operations.py       # counts the instructions of operations
 scripts/measured_geometry.py         # the operations that need no display
@@ -265,6 +266,7 @@ Load the relevant skill before starting the work it covers:
   `AGENTS.md`, or repository skills.
 - `state-machines`: add, change, review, or debug order-dependent state, including native
   ownership and lifetimes, callbacks, threads, locks, files, and cleanup.
+- `cpp-style`: write, change, or review C++ code.
 - `test-audit`: write, change, review, or audit tests, including binding and packaging tests.
 - `performance`: change code whose cost grows with the model or runs at each frame or input
   event, or propose a speed-up.
@@ -302,8 +304,10 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Fix a lint error instead of adding `noqa`. A justified `noqa` gives its reason, for example
   `# noqa: BLE001  # Do not raise across a Qt callback.`
 - For C and C++, follow `.clang-format` and `.clang-tidy`, which enables whole families of checks.
-  Fix a finding instead of adding `NOLINT`. A justified `NOLINT` names the check and gives its
-  reason. Ask the user before you add one or remove a check from the configuration.
+  `.clang-tidy` also limits a function to 40 lines and to a cognitive complexity of 10. Fix a
+  finding instead of adding `NOLINT`. A justified `NOLINT` names the check and gives its reason, and
+  `scripts/check_nolint.py` refuses one that does not. Ask the user before you add one or remove a
+  check from the configuration.
 - Create an OCCT object that a `Handle` owns with `make_handle<T>(...)`, not with `new`.
 - Prefer a type that makes an invalid state impossible to a test that checks for it. For
   example, use one `Optional` object with required fields, not two `Optional` fields that must
