@@ -12,9 +12,9 @@ nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and 
 ## Setup and commands
 
 - Use `uv`; the project supports Python 3.9 and later, and `.python-version` pins 3.9.
-- A C++ compiler and the native build tools required by scikit-build-core and CMake are
-  needed to build the extensions. Build dependencies include nanobind and setuptools-scm.
 - Run Python tools through `uv run` rather than a global installation.
+- `docs/technical-guide/development.md` explains each command: what it needs, what it checks, and
+  what it does not see. It also describes the CI and the wheels.
 
 ```bash
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
@@ -39,173 +39,34 @@ uv run python -m examples.composeui_app  # a list of models in a ComposeUI appli
 make download-step-examples  # add sample STEP files to that list, in vendors/step-examples
 ```
 
-`make download-occt` leaves an existing unrecognized directory or an OCCT Git checkout at
-the wrong revision untouched. A matching Git checkout is accepted without archive hash
-verification. Downloaded OCCT sources are ignored by Git; do not edit or commit them as
-project code.
-
-`make build-occt` applies the patches in `patches/occt/` to these sources first. Ask the user before
-you add one. The license of OCCT requires a notice with the date in each changed file: put it in the
-patch, and name the file in `licenses/README.md`. Check each patch again when the version of OCCT
-changes.
-
-`make build-occt` requires CMake, a C++ compiler, and the dependencies required by OCCT's
-enabled modules. The default configuration requires Tcl, Tk, FreeType, and EGL development
-headers, among other platform dependencies. It builds an OCCT Release configuration that uses EGL
-(`USE_XLIB=OFF`) in `build/occt-egl`, without installing it or linking it to the native extensions.
-Pass additional CMake options with `OCCT_CMAKE_ARGS` and set `OCCT_BUILD_JOBS` to change the
-default of four parallel jobs. `make install-occt` also installs it, by default in
-`vendors/occt-egl-install`; set `OCCT_INSTALL_PREFIX` to change it. On Linux, OCCT's installed
-libraries use relative runtime paths. The editable extensions record the OCCT library directory
-found by CMake. Reinstall OCCT and rebuild the editable package after changing runtime paths;
-the editable package depends on that installation remaining at the recorded path.
-
-`make check-cpp` configures the extensions in `build/lint`, so it requires the OCCT installation.
-clang-tidy reads the compiler options of each `.cpp` file in `cpp/` from there. The `Makefile` gives
-the options of the files in `tests/`. `.clang-tidy` also enables stricter compiler warnings, and has
-checks of its own: against loops that hide a standard algorithm, loops that copy what they read,
-code in a header, numbers of items without their type, and pairs and tuples outside the bindings.
-
-`make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
-examples, the scripts, `docs/screenshots.py`, and the tests. Avoid `make clean` without inspecting
-it first: it removes build artifacts and searches the entire working tree, including downloaded
-dependencies.
-
-CMake adds `vendors/occt-egl-install` to `CMAKE_PREFIX_PATH`. The viewer cannot use an OCCT
-build with `USE_XLIB=ON`, which uses GLX.
-
-`make test` builds isolated extensions against the OCCT installation. It runs two suites, one after
-the other: all the tests under Xvfb, then the widget tests on native Wayland in a private headless
-Weston. Both use software OpenGL. pytest-xdist runs each suite on four processes. It then checks
-their combined Python coverage against the 100% threshold. It also fails, after the tests, when
-nanobind writes `leaked` at the end of a pytest process: a test that starts a child process checks
-its output itself. It requires the OCCT installation, `xvfb-run`, Xauth, Weston, and X11, GLX, and
-EGL support. To use an existing X11 display, run `make test TEST_RUNNER=`. To run a test on one
-process, for example to debug it, use `PYTEST_ARGS="-n 0"`. These tests do not verify hardware
-acceleration or real pointer input.
-
-`make test-memory-errors` runs the tests on X11, without `tests/test_memory.py`, with extensions
-built in `build/test-memory-errors` with AddressSanitizer, UBSan, and the assertions of libstdc++.
-The first use of memory outside an object or after its release, or the first invalid operation, such
-as an integer that overflows, stops the process and shows the line of the code. Run it after a
-change of C++ code that uses pointers, indices, or lifetimes. It needs GCC and what `make test`
-needs. It does not see an error inside OCCT or a leak of C++ memory, and a segmentation fault gives
-no line of C++. A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of
-these tools must stay the first.
-
-`make measure` builds the current sources and the commit of `main` where the branch starts, and
-compares the instructions of the main operations. It marks a change of more than 3%, and a list of
-the edges whose work grows much faster than the model. Run it after a change that the `performance`
-skill covers. Correct each mark, or explain it in the pull request. It needs what `make test` needs
-on X11, and the counter of instructions of the processor. Without this counter, `make measure
-MEASURE_ARGS="--cachegrind"` uses Valgrind 3.22 or newer, for the operations without a display. Both
-versions use the installed OCCT, so it does not see a change of its patches or of its version. It
-does not see lost parallelism, the release of the models that an operation receives, or the work of
-a graphics card either.
-
-`make hooks` sets Git to use `.githooks/`: they refuse a commit on `main` and a commit message or a
-branch name that does not follow "Commits".
-
-`.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
-`make typecheck`, `make test` on each Python from 3.9 to 3.14, `make test-memory-errors` on 3.9, the
-wheels of two Pythons, and the build of the documentation site. On a pull request, the job
-`measure` also runs `make measure` with Cachegrind, and writes its report in the summary of the run.
-It informs, and blocks nothing. A push to `main` also publishes the site on GitHub Pages. The job
-`occt` builds OCCT once, without its Draw module, and puts it in the cache. The key of this cache
-follows only `occt.mk` and `patches/occt/`, so keep there what changes the build of OCCT, and
-nothing else.
-`.github/workflows/pull-request.yml` checks the branch name and the commits.
-
-`.github/workflows/wheels.yml` builds the wheels, with a build of OCCT of their own, without
-FreeType. On Linux, it uses the `manylinux_2_28` image, then checks them in a small container. On
-Windows, `scripts/test_windows_wheel.py` tests the installed wheel with a software OpenGL. The
-options of OCCT for Windows are in this workflow, and the key of its cache contains them.
-`[tool.cibuildwheel]` in `pyproject.toml` has the options of the wheels. On Linux, their repair
-excludes the glvnd libraries (`libEGL`, `libOpenGL`, `libGLdispatch`): bundled copies crash on
-import with the system's `libGLX`. `.github/workflows/release.yml` publishes a version to PyPI from
-a tag. Never push a tag or start this workflow: the user releases.
+- Do not edit or commit the sources of OCCT in `vendors/`. `make build-occt` applies the patches of
+  `patches/occt/` to them. Ask the user before you add one.
+- Do not run `make clean` without reading it first: it removes build artifacts, and searches
+  the entire working tree, including the downloaded dependencies.
+- Never push a tag, and never start `.github/workflows/release.yml`: the user releases.
+- `build/`, `.venv/`, and `vendors/` hold local build or dependency artifacts, not sources to edit
+  for a feature.
 
 ## Project layout
 
-```text
-src/composeui_cad/__init__.py        # public Python API
-src/composeui_cad/_operations.py     # fuse, split, check, and write the parts of a model
-src/composeui_cad/_measures.py       # measure areas, lengths, volumes, and distances
-src/composeui_cad/_geometry.py       # values that describe surfaces and curves
-src/composeui_cad/_numbers.py        # types of the numbers of the items, and colored groups for the viewer
-src/composeui_cad/viewer.py          # public API of the native viewer and its errors
-src/composeui_cad/_core.pyi          # type stub for the geometry extension
-src/composeui_cad/_viewer.pyi        # type stub for the viewer extension
-src/composeui_cad/qtcadwidget.py     # Qt widget
-src/composeui_cad/_orientation_axes.py  # draws the axes in the corner of the widget
-src/composeui_cad/_up_axis.py        # turns the sides of a model that has another axis than z up
-src/composeui_cad/_qt_platform.py    # selects EGL on X11, and explains a missing context
-src/composeui_cad/app/view.py        # GeometryView, the view for ComposeUI, without a toolkit
-src/composeui_cad/app/_qgeometry.py  # Qt widget of the view: title, buttons, and QtCadWidget
-src/composeui_cad/app/qt.py          # its Qt renderer, which a `composeui.renderers` entry gives
-src/composeui_cad/py.typed           # marks the package as typed
-src/composeui_cad/_version.py        # generated by setuptools-scm
-cpp/model/model.h, .cpp              # model that _core creates and _viewer displays
-cpp/model/model_keys.h, .cpp         # keys of the items, their places in the file, the assemblies
-cpp/model/model_edges.h, .cpp        # edges and vertices, and what they touch
-cpp/model/number.h                   # numbers of the items, with one type for each type of item
-cpp/model/number_caster.h            # converts these numbers from and to a Python int
-cpp/model/part_faces.h, .cpp         # colors of the faces, and helpers for the shapes of the parts
-cpp/model/occt_handle.h              # creates an OCCT object that a handle owns
-cpp/core/core.cpp                    # _core extension: what Python sees of a model, without OpenGL
-cpp/core/item_bindings.h, .cpp       # what the Python classes of the items have in common
-cpp/core/locked_operations.h, .cpp   # reads a file, and runs one operation at a time
-cpp/core/nameless_shapes.h           # stops OCCT from naming the shapes that have no name
-cpp/core/missing_shapes.h, .cpp      # counts what OCCT could not read in a file
-cpp/core/part_reader.h, .cpp         # reads the parts and assemblies of a file: names, colors, keys
-cpp/core/part_writer.h, .cpp         # writes a STEP or BREP file
-cpp/core/part_operations.h, .cpp     # fuses, splits, and checks the parts of a model
-cpp/core/part_measures.h, .cpp       # measures areas, lengths, volumes, and distances
-cpp/core/model_items.h, .cpp         # the parts, faces, edges, and other items that Python sees
-cpp/core/shape_geometry.h, .cpp      # reads outlines, surfaces, and curves for Python
-cpp/core/triangles.h                 # creates the triangles that the viewer displays
-cpp/core/occt_threads.h, .cpp        # tells whether OCCT can use its threads, and lists them
-cpp/core/segfault_guard.h, .cpp      # lets OCCT turn a crash into a failed shape
-cpp/viewer/viewer.cpp                # _viewer extension: what Python sees of the viewer
-cpp/viewer/native_viewer.h, .cpp     # native viewer, with OpenGL: its life, and what it displays
-cpp/viewer/viewer_camera.cpp         # its camera: fit, zoom, and rotation
-cpp/viewer/viewer_picks.cpp          # its picks: the face, edge, or vertex under the pointer
-cpp/viewer/style.h, .cpp             # colors, edges, and groups of the displayed model
-cpp/viewer/meshes.h, .cpp            # triangles of the faces shown, to fit, rotate, and pick
-cpp/viewer/gl_context.h, .cpp        # borrows the current OpenGL context, with EGL or WGL
-cpp/viewer/gl_operation.h, .cpp      # runs a native operation and restores the OpenGL context
-cpp/viewer/near_items.h, .cpp        # finds the edges and vertices near a place of the screen
-cpp/viewer/face_wall.h, .cpp         # tells whether a face hides a point
-cpp/viewer/marked_shape.h, .cpp      # draws the edges and vertices of the groups
-examples/                            # Qt and ComposeUI examples, and the assembly that they show
-docs/                                # documentation site, with Sphinx, MyST, and Furo
-scripts/download_step_examples.py    # downloads and verifies the sample STEP files
-scripts/check_wheel.py               # uses an installed wheel, without a display
-scripts/test_backends.py             # builds the extensions, and runs the tests with them
-scripts/test_windows_wheel.py        # tests the installed package on Windows
-scripts/check_nolint.py              # refuses a NOLINT without a check or a reason
-scripts/measure.py                   # compares the work of two versions (`make measure`)
-scripts/measured_operations.py       # counts the instructions of operations
-scripts/measured_geometry.py         # the operations that need no display
-scripts/measured_widget.py           # the operations of the widget
-tests/                               # pytest suite, C and C++ test shims, STEP fixtures
-CMakeLists.txt                       # builds and installs _core and _viewer
-.clang-format, .clang-tidy           # C and C++ formatting and lint; tests/.clang-tidy relaxes it
-pyproject.toml                       # package, build, lint and development configuration
-LICENSE, licenses/                   # MIT license of the package, and the licenses of OCCT
-CHANGELOG.md, ROADMAP.md             # changes that users see, and what comes next
-.githooks/                           # checks of a commit (`make hooks`), which the CI also runs
-.github/                             # CI, and its shared setup in actions/setup
-patches/occt/                        # corrections of OCCT, which its build applies
-Makefile                             # development commands, and the download of STEP examples
-occt.mk                              # version and build of OCCT, which the Makefile includes
-.agents/skills/                      # focused workflows for coding agents
-.claude/skills                       # link to .agents/skills, where Claude Code reads them
-```
+"The files" in `docs/technical-guide/architecture.md` says what each file holds. Add a new file to
+it.
 
-`README.md` is the first page that a newcomer reads, and `docs/` is the user documentation.
-`build/`, `.venv/`, and `vendors/` are local build or dependency artifacts, not sources to edit for
-a feature.
+```text
+src/composeui_cad/          # Python API: models, operations, measures, and the Qt widget
+src/composeui_cad/app/      # GeometryView, the view for ComposeUI, and its Qt renderer
+src/composeui_cad/*.pyi     # type stubs of the two extensions
+cpp/model/                  # the model that _core creates and _viewer displays
+cpp/core/                   # _core extension: reads, changes, measures, and writes, without OpenGL
+cpp/viewer/                 # _viewer extension: the native viewer, with OpenGL
+examples/                   # Qt and ComposeUI examples, and the assembly that they show
+scripts/                    # builds for the tests, checks of the wheels, `make measure`
+tests/                      # pytest suite, C and C++ test shims, STEP fixtures
+docs/                       # documentation site, with Sphinx, MyST, and Furo
+patches/occt/               # corrections of OCCT, which its build applies
+CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
+.agents/skills/             # focused workflows for coding agents
+```
 
 ## Architecture rules
 

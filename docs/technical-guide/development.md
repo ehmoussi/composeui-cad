@@ -30,11 +30,16 @@ This downloads OCCT V8_0_1 if needed, builds it in `build/occt-egl`, and install
 - `OCCT_CMAKE_ARGS` gives more options to CMake, and `OCCT_INSTALL_PREFIX` changes the directory.
 - On Linux, the installed libraries use relative runtime paths to find one another.
   `OCCT_INSTALL_RPATH` can override those paths.
-- To build OCCT without installing it, run `make build-occt`.
+- To build OCCT without installing it, run `make build-occt`. To only get its sources, run
+  `make download-occt`. It checks the SHA-256 of the archive. It does not touch a directory of
+  `vendors/occt` that it does not know, nor a Git checkout at another revision. It accepts a
+  checkout at the right revision without this check.
 - The build first applies the patches in `patches/occt/`, with the command `patch`. One
   releases the messages of the syntax errors of a STEP file. The other releases the memory of an
   array that another one replaces, which the view does each time its size changes. With an OCCT that
   does not have both, `tests/test_memory.py` fails: run `make install-occt` again.
+- The license of OCCT requires a notice with the date in each changed file. Put it in the patch, and
+  name the file in `licenses/README.md`. Check each patch again when the version of OCCT changes.
 
 The native extensions use the OCCT installation in `vendors/occt-egl-install`. Install the project
 and its development dependencies:
@@ -44,7 +49,10 @@ uv sync --group dev
 make hooks
 ```
 
-`make hooks` makes Git check the branch and the message of each commit.
+`make hooks` makes Git check the branch and the message of each commit, and refuse one on `main`.
+
+After a change to a C++ file or to the runtime paths, run
+`uv sync --group dev --reinstall-package composeui-cad` before you use the editable package.
 
 ### Another installation of OCCT
 
@@ -63,8 +71,11 @@ portable distribution.
 `.github/workflows/wheels.yml` builds the wheels with [cibuildwheel](https://cibuildwheel.pypa.io/).
 Each wheel holds OCCT and its license. This build of OCCT has no FreeType, which OCCT uses only to
 draw text. The CI of a pull request builds the wheels of the oldest and the newest Python.
+`[tool.cibuildwheel]` in `pyproject.toml` has the options of the wheels. The options of OCCT for
+Windows are in the workflow, and the key of its cache contains them.
 
 - **On Linux,** the build uses the `manylinux_2_28` image: the wheels need glibc 2.28 or newer.
+  `scripts/check_wheel.py` then checks them in a small container.
 - **On Windows,** `scripts/test_windows_wheel.py` tests the wheel itself, because `make test` needs
   Linux. The runner has no graphics driver, so the script downloads Mesa, a software OpenGL, and
   gives it to Qt and to OCCT. The one of PySide6 is too old for OCCT. On a computer with a graphics
@@ -72,9 +83,9 @@ draw text. The CI of a pull request builds the wheels of the oldest and the newe
   some tests refuse.
 
 A wheel for Linux does not hold the libraries `libEGL.so.1`, `libGL.so.1`, `libOpenGL.so.0`, and
-`libGLdispatch.so.0`. The system must provide them, for example with the Ubuntu packages `libegl1`,
-`libgl1`, and `libopengl0`. Only the viewer and the Qt widget load them: the geometry works without
-them.
+`libGLdispatch.so.0`: bundled copies crash on import with the system's `libGLX`. The system must
+provide them, for example with the Ubuntu packages `libegl1`, `libgl1`, and `libopengl0`. Only the
+viewer and the Qt widget load them: the geometry works without them.
 
 ## Run the tests
 
@@ -89,14 +100,18 @@ make test
 - all the tests on X11;
 - the widget tests on native Wayland, in a private headless Weston compositor.
 
-It then checks their combined Python coverage. The run also fails when nanobind writes `leaked` at
-the end of a pytest process: something still keeps the objects that it lists, such as a model.
+It then checks that their combined Python coverage is 100%. The run also fails when nanobind writes
+`leaked` at the end of a pytest process: something still keeps the objects that it lists, such as a
+model. A test that starts a child process checks its output itself.
 
-It requires `xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. Some tests check that the
-widget rejects a GLX context. On Ubuntu, install the display servers with
-`sudo apt install xvfb xauth weston`. To use an existing X11 display instead of Xvfb, run
-`make test TEST_RUNNER=`. The Wayland suite always uses its own compositor. These tests do not check
-GPU acceleration or a real mouse.
+pytest-xdist runs each suite on four processes. To run a test on one process, for example to debug
+it, use `make test PYTEST_ARGS="-n 0"`.
+
+`make test` requires `xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. Some tests check that
+the widget rejects a GLX context. On Ubuntu, install the display servers with `sudo apt install xvfb
+xauth weston`. To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`. The
+Wayland suite always uses its own compositor. These tests do not check GPU acceleration or a real
+mouse.
 
 ## Find memory errors
 
@@ -113,9 +128,13 @@ the tests on X11:
 - **The assertions of its C++ library** find an index outside a container, such as a `std::vector`.
 
 The first error stops the process, and the test fails. The output gives the error, the line of the
-code, and its callers. The CI of a pull request runs this command too.
+code, and its callers. The command builds the extensions in `build/test-memory-errors`, and leaves
+out `tests/test_memory.py`. The CI of a pull request runs it too.
 
-It needs GCC and what `make test` needs. It does not find:
+A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of these tools must
+stay the first.
+
+`make test-memory-errors` needs GCC and what `make test` needs. It does not find:
 
 - an error inside OCCT, which is not built with these tools;
 - the line of a segmentation fault, which the tests must see as such. pytest gives the Python code
@@ -128,6 +147,13 @@ It needs GCC and what `make test` needs. It does not find:
 `make check` checks the formatting, the lint rules, and the types of the Python code, then the
 formatting and the lint rules of the C and C++ code. The C++ checks need the OCCT installation. To
 check only one language, run `make check-python` or `make check-cpp`. `make format` formats both.
+`make check_fix` corrects what Ruff can, and `make lint` does both.
+
+`make check-cpp` configures the extensions in `build/lint`. clang-tidy reads the compiler options of
+each `.cpp` file of `cpp/` from there. The `Makefile` gives the options of the files in `tests/`.
+`.clang-tidy` also enables stricter compiler warnings, and has checks of its own: against loops that
+hide a standard algorithm, loops that copy what they read, code in a header, numbers of items
+without their type, and pairs and tuples outside the bindings.
 
 The lint rules limit a C++ function to 40 lines and to a cognitive complexity of 10. They
 also refuse the code of a function in a header, except a template, a `constexpr` function, or a very
@@ -174,8 +200,21 @@ The API reference comes from the docstrings, so the build needs the installed ex
 
 ## Send a change
 
-Every change goes through a pull request. Its CI runs the checks and the full suite on each
-supported Python. A user-visible change adds a line to [the changelog](../../CHANGELOG.md).
+Every change goes through a pull request. A user-visible change adds a line to
+[the changelog](../../CHANGELOG.md).
+
+`.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04 except for the Windows wheels:
+
+- `make check` and `make typecheck`;
+- `make test` on each Python from 3.9 to 3.14, and `make test-memory-errors` on 3.9;
+- the wheels of two Pythons, and the build of the documentation site;
+- the job `measure`, on a pull request only: it informs, and blocks nothing.
+
+A push to `main` also publishes the site on GitHub Pages. The job `occt` builds OCCT once, without
+its Draw module, and puts it in the cache. The key of this cache follows only `occt.mk` and
+`patches/occt/`, so keep there what changes the build of OCCT, and nothing else.
+
+`.github/workflows/pull-request.yml` checks the branch name and the commits, as `make hooks` does.
 
 ## Release a version
 

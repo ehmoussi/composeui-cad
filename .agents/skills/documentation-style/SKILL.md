@@ -29,8 +29,8 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 - Run `make screenshots` after a change that shows in the images of `docs/images/`.
 - `README.md` is also the package's long description (`readme` in `pyproject.toml`). Write it for
   a reader who has not seen the code.
-- Keep one authoritative explanation per audience, and link to it. The commands are in both
-  `docs/technical-guide/development.md` and `AGENTS.md`: change both.
+- Keep one authoritative explanation, and link to it. `AGENTS.md` lists the commands, and
+  `docs/technical-guide/development.md` explains them: a new command goes in both.
 - Put agent rules in `AGENTS.md` or a skill, not in `README.md`.
 - Put a section where a reader who follows the document in order needs it, not always at the end.
 
@@ -74,8 +74,8 @@ Keep these distinctions:
 - Downloading OCCT, installing it, linking it, and including it in a wheel.
 
 For substantive edits, check `src/composeui_cad/`, `cpp/`, `CMakeLists.txt`, `pyproject.toml`, and
-`Makefile` as relevant. Verify an inherited Makefile target before you suggest it; `AGENTS.md`
-records the current limitations. If a claim looks wrong, check the code and say that you corrected a
+`Makefile` as relevant. Verify an inherited Makefile target before you suggest it;
+`docs/technical-guide/development.md` records the current limitations. If a claim looks wrong, check the code and say that you corrected a
 fact.
 
 ## Workflow
