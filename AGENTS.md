@@ -245,6 +245,9 @@ change. Do not assume that a feature mentioned as a future example is already im
   commit.
 - When a name or a behavior changes, search `README.md`, `docs/`, the docstrings, the `.pyi` files,
   this file, and `.agents/skills/` for it, and correct each place.
+- Keep this file short: each session reads it whole. Put a rule here only when most tasks need it,
+  and the others in the skill of their subject. `tests/test_agent_instructions.py` limits its
+  length.
 
 ## Commits
 
