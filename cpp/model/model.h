@@ -53,8 +53,8 @@ struct PartList
 {
   std::vector<Part> parts;
   std::shared_ptr<const FileStructure> file;
-  // For each face, by its number, those that it comes from
-  std::vector<std::pair<int, FaceOrigin>> face_origins;
+  // The places of the faces in the file. Each face has at least one.
+  FaceOrigins::Pairs face_origins;
   // Those of the edges and vertices, if an operation made the parts
   std::optional<ChangedOrigins> changed_origins;
 };
@@ -71,8 +71,12 @@ public:
       : _shape(std::move(shape)), _parts(std::move(list.parts)), _file(std::move(list.file)),
         _missing_shapes(std::move(missing_shapes)), _undefined_references(undefined_references),
         _faces(std::make_shared<const ShapeIndex>(list_shapes(_shape, TopAbs_FACE))),
+        _face_origins(
+            std::make_shared<const FaceOrigins>(_faces->Extent(), std::move(list.face_origins))),
         _part_of_face(static_cast<std::size_t>(_faces->Extent()), NO_PART),
-        _parts_of_assembly(_file->assemblies.size())
+        _parts_of_assembly(_file->assemblies.size()),
+        _boundaries(std::make_shared<LazyBoundaries>(_shape, _faces, _face_origins,
+                                                     std::move(list.changed_origins)))
   {
     for (std::size_t index = 0; index < _parts.size(); ++index)
     {
@@ -92,10 +96,6 @@ public:
     }
     std::sort(_other_parts.begin(), _other_parts.end());
     std::sort(_parts_by_key.begin(), _parts_by_key.end());
-    _face_keys =
-        std::make_shared<const std::vector<FaceOrigin>>(set_face_origins(list.face_origins));
-    _boundaries = std::make_shared<LazyBoundaries>(_shape, _faces, _face_keys,
-                                                   std::move(list.changed_origins));
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
@@ -166,7 +166,7 @@ public:
   }
   [[nodiscard]] std::string face_key(int face) const
   {
-    return make_face_key(*_file, _face_keys->at(static_cast<std::size_t>(face)));
+    return make_face_key(*_file, get_key_origin(*_face_origins, face));
   }
   // The parts that this one of the file became, in increasing order
   [[nodiscard]] std::vector<int> find_parts(const std::string &key) const
@@ -178,17 +178,12 @@ public:
   [[nodiscard]] std::vector<int> find_faces(const std::string &key) const
   {
     const std::optional<FaceOrigin> origin = parse_face_key(*_file, key);
-    return origin ? find_values(_faces_by_origin, *origin) : std::vector<int>();
+    return origin ? _face_origins->find(*origin) : std::vector<int>();
   }
-  // The origins of each face, by its number, which give the next model its keys
-  [[nodiscard]] std::vector<std::vector<FaceOrigin>> list_face_origins() const
+  // The places of the faces in the file
+  [[nodiscard]] const FaceOrigins &face_origins() const
   {
-    std::vector<std::vector<FaceOrigin>> origins(_face_keys->size());
-    for (const auto &[origin, face] : _faces_by_origin)
-    {
-      origins.at(static_cast<std::size_t>(face)).push_back(origin);
-    }
-    return origins;
+    return *_face_origins;
   }
   // The edges and vertices. The first call lists them: many programs never use them. Several
   // threads can call it.
@@ -256,41 +251,21 @@ private:
     }
   }
 
-  // The smallest origin gives the key: a face that comes from several has the key of the one
-  // whose part is first in the file.
-  std::vector<FaceOrigin> set_face_origins(const std::vector<std::pair<int, FaceOrigin>> &origins)
-  {
-    std::vector<FaceOrigin> keys(static_cast<std::size_t>(_faces->Extent()), FaceOrigin{0, 0, 0});
-    _faces_by_origin.reserve(origins.size());
-    for (const auto &[face, origin] : origins)
-    {
-      _faces_by_origin.emplace_back(origin, face);
-    }
-    std::sort(_faces_by_origin.begin(), _faces_by_origin.end());
-    for (auto pair = _faces_by_origin.rbegin(); pair != _faces_by_origin.rend(); ++pair)
-    {
-      keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
-    }
-    return keys;
-  }
-
   TopoDS_Shape _shape;
   std::vector<Part> _parts;
   std::shared_ptr<const FileStructure> _file;
   MissingShapes _missing_shapes;
   int _undefined_references;
   std::shared_ptr<const ShapeIndex> _faces;
+  std::shared_ptr<const FaceOrigins> _face_origins;
   // The first part of each face
   std::vector<int> _part_of_face;
   // The faces that several parts share, which are few, each with a part after the first one
   std::vector<std::pair<int, int>> _other_parts;
-  // What gives the key of each face
-  std::shared_ptr<const std::vector<FaceOrigin>> _face_keys;
   // The parts of each assembly, by its number
   std::vector<std::vector<int>> _parts_of_assembly;
-  // Sorted, for the searches by key: a part or a face can have several origins
+  // Sorted, for the searches by key: a part can come from several of the file
   std::vector<std::pair<int, int>> _parts_by_key;
-  std::vector<std::pair<FaceOrigin, int>> _faces_by_origin;
   std::shared_ptr<LazyBoundaries> _boundaries;
 };
 

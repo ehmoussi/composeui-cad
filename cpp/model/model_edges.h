@@ -68,24 +68,13 @@ inline ShapeIndex list_ends(const TopoDS_Edge &edge)
   return ends;
 }
 
-// The places in the file of edges or vertices, by their number in the model from 0. One that two
-// others became has several. One that an operation created has none.
-using BoundaryOrigins = std::vector<std::pair<BoundaryOrigin, int>>;
-
 // All the edges of a model, or all its vertices
 class BoundaryIndex
 {
 public:
-  BoundaryIndex(ShapeIndex shapes, BoundaryOrigins origins)
-      : _shapes(std::move(shapes)), _origins(std::move(origins)),
-        _keys(static_cast<std::size_t>(_shapes.Extent()))
+  BoundaryIndex(ShapeIndex shapes, BoundaryOrigins::Pairs origins)
+      : _shapes(std::move(shapes)), _origins(_shapes.Extent(), std::move(origins))
   {
-    std::sort(_origins.begin(), _origins.end());
-    // The smallest origin gives the key, as for a face.
-    for (auto pair = _origins.rbegin(); pair != _origins.rend(); ++pair)
-    {
-      _keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
-    }
   }
   [[nodiscard]] int size() const
   {
@@ -113,44 +102,31 @@ public:
     }
     return numbers;
   }
-  [[nodiscard]] const std::optional<BoundaryOrigin> &key(int number) const
+  [[nodiscard]] const BoundaryOrigins &origins() const
   {
-    return _keys.at(static_cast<std::size_t>(number));
-  }
-  [[nodiscard]] std::vector<int> find(const BoundaryOrigin &origin) const
-  {
-    return find_values(_origins, origin);
-  }
-  [[nodiscard]] std::vector<std::vector<BoundaryOrigin>> list_origins() const
-  {
-    std::vector<std::vector<BoundaryOrigin>> origins(_keys.size());
-    for (const auto &[origin, number] : _origins)
-    {
-      origins.at(static_cast<std::size_t>(number)).push_back(origin);
-    }
-    return origins;
+    return _origins;
   }
 
 private:
   ShapeIndex _shapes;
   BoundaryOrigins _origins;
-  std::vector<std::optional<BoundaryOrigin>> _keys;
 };
 
 // The places of the edges, or of the vertices, in a model that comes directly from a file. Each one
 // takes its rank in the first of its faces. One that is in no face has its rank among these.
 template <typename List>
-BoundaryOrigins find_file_origins(const ShapeIndex &faces, const std::vector<FaceOrigin> &face_keys,
-                                  const ShapeIndex &shapes, const List &list)
+BoundaryOrigins::Pairs find_file_origins(const ShapeIndex &faces, const FaceOrigins &face_origins,
+                                         const ShapeIndex &shapes, const List &list)
 {
   std::vector<std::optional<BoundaryOrigin>> places(static_cast<std::size_t>(shapes.Extent()));
-  for (int face = 1; face <= faces.Extent(); ++face)
+  for (int face = 0; face < faces.Extent(); ++face)
   {
+    const FaceOrigin &face_key = get_key_origin(face_origins, face);
     int rank = 0;
-    for (const TopoDS_Shape &shape : list(faces(face)))
+    for (const TopoDS_Shape &shape : list(faces(face + 1)))
     {
       ++rank;
-      const BoundaryOrigin origin{face_keys.at(static_cast<std::size_t>(face) - 1), rank};
+      const BoundaryOrigin origin{face_key, rank};
       std::optional<BoundaryOrigin> &place =
           places.at(static_cast<std::size_t>(shapes.FindIndex(shape)) - 1);
       if (!place || origin < *place)
@@ -159,7 +135,7 @@ BoundaryOrigins find_file_origins(const ShapeIndex &faces, const std::vector<Fac
       }
     }
   }
-  BoundaryOrigins origins;
+  BoundaryOrigins::Pairs origins;
   origins.reserve(places.size());
   int free_rank = 0;
   for (std::size_t number = 0; number < places.size(); ++number)
@@ -174,8 +150,8 @@ BoundaryOrigins find_file_origins(const ShapeIndex &faces, const std::vector<Fac
 // What an operation knows of the edges and vertices of its new model
 struct ChangedOrigins
 {
-  BoundaryOrigins edges;
-  BoundaryOrigins vertices;
+  BoundaryOrigins::Pairs edges;
+  BoundaryOrigins::Pairs vertices;
 };
 
 // The edges and vertices of a model, and what they touch
@@ -184,11 +160,11 @@ class Boundaries
 public:
   // `changed` is for a model that an operation made: the ranks in its faces are not those of the
   // file.
-  Boundaries(const TopoDS_Shape &shape, const ShapeIndex &faces,
-             const std::vector<FaceOrigin> &face_keys, const std::optional<ChangedOrigins> &changed)
-      : _edges(make_index(list_edges(shape), faces, face_keys, list_edges,
+  Boundaries(const TopoDS_Shape &shape, const ShapeIndex &faces, const FaceOrigins &face_origins,
+             const std::optional<ChangedOrigins> &changed)
+      : _edges(make_index(list_edges(shape), faces, face_origins, list_edges,
                           changed ? &changed->edges : nullptr)),
-        _vertices(make_index(list_vertices(shape), faces, face_keys, list_vertices,
+        _vertices(make_index(list_vertices(shape), faces, face_origins, list_vertices,
                              changed ? &changed->vertices : nullptr))
   {
     for (int face = 0; face < faces.Extent(); ++face)
@@ -239,11 +215,12 @@ public:
 private:
   template <typename List>
   static BoundaryIndex make_index(ShapeIndex shapes, const ShapeIndex &faces,
-                                  const std::vector<FaceOrigin> &face_keys, const List &list,
-                                  const BoundaryOrigins *changed)
+                                  const FaceOrigins &face_origins, const List &list,
+                                  const BoundaryOrigins::Pairs *changed)
   {
-    BoundaryOrigins origins =
-        changed == nullptr ? find_file_origins(faces, face_keys, shapes, list) : *changed;
+    BoundaryOrigins::Pairs origins = changed == nullptr
+                                         ? find_file_origins(faces, face_origins, shapes, list)
+                                         : *changed;
     return {std::move(shapes), std::move(origins)};
   }
 
@@ -261,9 +238,9 @@ class LazyBoundaries
 {
 public:
   LazyBoundaries(TopoDS_Shape shape, std::shared_ptr<const ShapeIndex> faces,
-                 std::shared_ptr<const std::vector<FaceOrigin>> face_keys,
+                 std::shared_ptr<const FaceOrigins> face_origins,
                  std::optional<ChangedOrigins> changed)
-      : _shape(std::move(shape)), _faces(std::move(faces)), _face_keys(std::move(face_keys)),
+      : _shape(std::move(shape)), _faces(std::move(faces)), _face_origins(std::move(face_origins)),
         _changed(std::move(changed))
   {
   }
@@ -271,7 +248,9 @@ public:
   [[nodiscard]] const Boundaries &get()
   {
     std::call_once(_once, [&] {
-      _value = std::make_unique<const Boundaries>(_shape, *_faces, *_face_keys, _changed);
+      // Keep `_changed` until it succeeds: after an exception, the next call tries again.
+      _value =
+          std::make_unique<const Boundaries>(_shape, *_faces, *_face_origins, _changed);
       _changed.reset();
       _is_ready = true;
     });
@@ -285,7 +264,7 @@ public:
 private:
   TopoDS_Shape _shape;
   std::shared_ptr<const ShapeIndex> _faces;
-  std::shared_ptr<const std::vector<FaceOrigin>> _face_keys;
+  std::shared_ptr<const FaceOrigins> _face_origins;
   std::optional<ChangedOrigins> _changed;
   std::once_flag _once;
   std::atomic<bool> _is_ready = false;

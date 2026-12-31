@@ -80,11 +80,11 @@ public:
       : _missing_shapes(model.missing_shapes()),
         _undefined_references(model.undefined_references()), _file(model.file())
   {
-    const std::vector<std::vector<FaceOrigin>> origins = model.list_face_origins();
+    const std::vector<std::vector<FaceOrigin>> origins = model.face_origins().list();
     const std::vector<std::vector<BoundaryOrigin>> edge_origins =
-        model.boundaries().edges().list_origins();
+        model.boundaries().edges().origins().list();
     const std::vector<std::vector<BoundaryOrigin>> vertex_origins =
-        model.boundaries().vertices().list_origins();
+        model.boundaries().vertices().origins().list();
     const ShapeIndex &faces = model.faces();
     const std::vector<TopoDS_Shape> shapes = copy_shapes(model.parts(), faces.Extent());
     for (std::size_t index = 0; index < shapes.size(); ++index)
@@ -575,18 +575,19 @@ private:
     draft.part.key = sources.front();
   }
 
-  // The origins of these edges or vertices of the new model
-  static BoundaryOrigins collect_origins(const ShapeIndex &shapes,
-                                         const OriginMap<BoundaryOrigin> &origins)
+  // The origins of these faces, edges, or vertices of the new model
+  template <typename Origin>
+  static typename OriginIndex<Origin>::Pairs collect_origins(const ShapeIndex &shapes,
+                                                             const OriginMap<Origin> &origins)
   {
-    BoundaryOrigins result;
+    typename OriginIndex<Origin>::Pairs result;
     result.reserve(static_cast<std::size_t>(shapes.Extent()));
     int number = 0;
     for (const TopoDS_Shape &shape : shapes)
     {
-      if (const std::vector<BoundaryOrigin> *own = origins.Seek(shape); own != nullptr)
+      if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
       {
-        for (const BoundaryOrigin &origin : *own)
+        for (const Origin &origin : *own)
         {
           result.emplace_back(origin, number);
         }
@@ -640,24 +641,16 @@ private:
       _built_from.push_back(std::move(draft.numbers));
       parts.push_back(std::move(draft.part));
     }
-    std::vector<std::pair<int, FaceOrigin>> origins;
-    origins.reserve(static_cast<std::size_t>(faces.Extent()));
-    for (int face = 1; face <= faces.Extent(); ++face)
-    {
-      for (const FaceOrigin &origin : _origins.Find(faces(face)))
-      {
-        origins.emplace_back(face - 1, origin);
-      }
-    }
     ChangedOrigins changed{
         collect_origins(list_edges(shape), _edge_origins),
         collect_origins(list_vertices(shape), _vertex_origins),
     };
     create_triangles(shape);
-    return {shape,
-            {std::move(parts), std::move(_file), std::move(origins), std::move(changed)},
-            std::move(_missing_shapes),
-            _undefined_references};
+    return {
+        shape,
+        {std::move(parts), std::move(_file), collect_origins(faces, _origins), std::move(changed)},
+        std::move(_missing_shapes),
+        _undefined_references};
   }
 
   MissingShapes _missing_shapes;
