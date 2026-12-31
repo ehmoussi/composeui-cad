@@ -2,6 +2,7 @@
 
 #include "model/model.h"
 
+#include <algorithm>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -46,49 +47,37 @@ inline bool is_boundary_complete(const Handle(StepShape_FaceBound) & boundary)
   {
     return true; // A vertex loop or a polygon.
   }
-  if (loop->EdgeList().IsNull() || loop->NbEdgeList() == 0)
-  {
-    return false;
-  }
-  for (int index = 1; index <= loop->NbEdgeList(); ++index)
-  {
-    const Handle(StepShape_OrientedEdge) edge = loop->EdgeListValue(index);
-    if (edge.IsNull() || edge->EdgeElement().IsNull())
-    {
-      return false;
-    }
-  }
-  return true;
+  const auto edges = loop->EdgeList();
+  return !edges.IsNull() && !edges->IsEmpty() &&
+         std::all_of(edges->begin(), edges->end(), [](const Handle(StepShape_OrientedEdge) &edge) {
+           return !edge.IsNull() && !edge->EdgeElement().IsNull();
+         });
 }
 
 // OCCT keeps a face without its boundary and gives it the limits of its surface.
 inline int count_missing_boundaries(const Handle(StepShape_Face) & face)
 {
-  if (face->Bounds().IsNull() || face->NbBounds() == 0)
+  const auto boundaries = face->Bounds();
+  if (boundaries.IsNull() || boundaries->IsEmpty())
   {
     return 1;
   }
-  int count = 0;
-  for (int index = 1; index <= face->NbBounds(); ++index)
-  {
-    count += is_boundary_complete(face->BoundsValue(index)) ? 0 : 1;
-  }
-  return count;
+  return static_cast<int>(std::count_if(
+      boundaries->begin(), boundaries->end(),
+      [](const Handle(StepShape_FaceBound) &boundary) { return !is_boundary_complete(boundary); }));
 }
 
 // A shell can refer to a face that the file does not define.
 inline int count_undefined_faces(const Handle(StepShape_ConnectedFaceSet) & shell)
 {
-  if (shell->CfsFaces().IsNull())
+  const auto faces = shell->CfsFaces();
+  if (faces.IsNull())
   {
     return 0;
   }
-  int count = 0;
-  for (int index = 1; index <= shell->NbCfsFaces(); ++index)
-  {
-    count += shell->CfsFacesValue(index).IsNull() ? 1 : 0;
-  }
-  return count;
+  return static_cast<int>(
+      std::count_if(faces->begin(), faces->end(),
+                    [](const Handle(StepShape_Face) &face) { return face.IsNull(); }));
 }
 
 inline bool has_result(const Handle(Transfer_TransientProcess) & process,

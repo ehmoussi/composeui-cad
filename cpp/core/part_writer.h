@@ -10,7 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
+#include <tuple>
 #include <vector>
 
 #include <BRepBuilderAPI_Copy.hxx>
@@ -83,7 +83,16 @@ private:
   using Path = std::vector<std::string>;
   // What can differ between two parts that have the same shape: the name, and the color of each
   // face
-  using Look = std::pair<std::string, std::vector<std::optional<FileColor>>>;
+  struct Look
+  {
+    std::string name;
+    std::vector<std::optional<FileColor>> face_colors;
+
+    friend bool operator<(const Look &first, const Look &second)
+    {
+      return std::tie(first.name, first.face_colors) < std::tie(second.name, second.face_colors);
+    }
+  };
 
   static void set_name(const TDF_Label &label, const std::string &name)
   {
@@ -127,7 +136,7 @@ private:
     Look look{part.name.value_or(""), {}};
     for (const TopoDS_Shape &face : list_shapes(part.shape, TopAbs_FACE))
     {
-      look.second.push_back(find_color(part, faces.FindIndex(face) - 1));
+      look.face_colors.push_back(find_color(part, faces.FindIndex(face) - 1));
     }
     const TopLoc_Location &place = part.shape.Location();
     const TopoDS_Shape shape = part.shape.Located(TopLoc_Location());
@@ -139,18 +148,13 @@ private:
       return;
     }
     set_name(_shapes->AddComponent(find_assembly(path), find_product(shape, look), place),
-             look.first);
+             look.name);
   }
 
   // Parts with the same shape and the same look are one product, which the file has once.
   TDF_Label find_product(const TopoDS_Shape &shape, const Look &look)
   {
-    if (!_products.IsBound(shape))
-    {
-      _products.Bind(shape, {});
-    }
-    std::map<Look, TDF_Label> &products = _products.ChangeFind(shape);
-    const auto [product, is_new] = products.try_emplace(look);
+    const auto [product, is_new] = _products.TryBound(shape, {}).try_emplace(look);
     if (is_new)
     {
       // OCCT can change a surface that it writes. It would also mix the colors of two products that
@@ -165,8 +169,8 @@ private:
   {
     const TDF_Label product = _shapes->AddShape(shape, false);
     _written_shapes.push_back(shape);
-    set_name(product, look.first);
-    const auto &colors = look.second;
+    set_name(product, look.name);
+    const auto &colors = look.face_colors;
     const std::optional<FileColor> first = colors.empty() ? std::nullopt : colors.front();
     if (std::all_of(colors.begin(), colors.end(),
                     [&](const auto &color) { return color == first; }))
