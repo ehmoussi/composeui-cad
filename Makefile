@@ -69,6 +69,13 @@ test:
 	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
 		uv run python scripts/test_backends.py --occt "$(OCCT_INSTALL_PREFIX)" $(PYTEST_ARGS)
 
+# the tests on X11, with C++ code that stops at its first memory error or invalid operation
+.PHONY: test-memory-errors
+test-memory-errors:
+	$(TEST_RUNNER) env QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+		uv run python scripts/test_backends.py --occt "$(OCCT_INSTALL_PREFIX)" --sanitize \
+		$(PYTEST_ARGS)
+
 # compares the instructions of the main operations with those of the commit where the branch starts
 MEASURE_ARGS ?=
 

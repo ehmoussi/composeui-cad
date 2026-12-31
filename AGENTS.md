@@ -28,6 +28,7 @@ make check                # check formatting, lint, and types without modifying 
 make check-python         # the same, for Python only
 make check-cpp            # check C and C++: clang-format, clang-tidy, and the NOLINT comments
 make typecheck            # mypy, Pyright, and Pyrefly
+make test-memory-errors   # run the tests on X11 with C++ code that finds its memory errors
 make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
 make docs                 # build the documentation site in docs/_build/html
@@ -81,6 +82,15 @@ their combined Python coverage against the 100% threshold. It requires the OCCT 
 test TEST_RUNNER=`. To run a test on one process, for example to debug it, use `PYTEST_ARGS="-n 0"`.
 These tests do not verify hardware acceleration or real pointer input.
 
+`make test-memory-errors` runs the tests on X11, without `tests/test_memory.py`, with extensions
+built in `build/test-memory-errors` with AddressSanitizer, UBSan, and the assertions of libstdc++.
+The first use of memory outside an object or after its release, or the first invalid operation, such
+as an integer that overflows, stops the process and shows the line of the code. Run it after a
+change of C++ code that uses pointers, indices, or lifetimes. It needs GCC and what `make test`
+needs. It does not see an error inside OCCT or a leak, and a segmentation fault gives no line of
+C++. A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of these tools
+must stay the first.
+
 `make measure` builds the current sources and the commit of `main` where the branch starts, and
 compares the instructions of the main operations. It marks a change of more than 3%, and a list of
 the edges whose work grows much faster than the model. Run it after a change that the `performance`
@@ -94,12 +104,13 @@ version. It does not see lost parallelism or the work of a graphics card either.
 branch name that does not follow "Commits".
 
 `.github/workflows/ci.yml` runs on each pull request, on Ubuntu 24.04: `make check` and
-`make typecheck`, `make test` on each Python from 3.9 to 3.14, the wheels of two Pythons, and the
-build of the documentation site. On a pull request, the job `measure` also runs `make measure` with
-Cachegrind, and writes its report in the summary of the run. It informs, and blocks nothing. A push
-to `main` also publishes the site on GitHub Pages. The job `occt` builds OCCT once, without its Draw
-module, and puts it in the cache. The key of this cache follows only `occt.mk` and `patches/occt/`,
-so keep there what changes the build of OCCT, and nothing else.
+`make typecheck`, `make test` on each Python from 3.9 to 3.14, `make test-memory-errors` on 3.9, the
+wheels of two Pythons, and the build of the documentation site. On a pull request, the job
+`measure` also runs `make measure` with Cachegrind, and writes its report in the summary of the run.
+It informs, and blocks nothing. A push to `main` also publishes the site on GitHub Pages. The job
+`occt` builds OCCT once, without its Draw module, and puts it in the cache. The key of this cache
+follows only `occt.mk` and `patches/occt/`, so keep there what changes the build of OCCT, and
+nothing else.
 `.github/workflows/pull-request.yml` checks the branch name and the commits.
 
 `.github/workflows/wheels.yml` builds the wheels, with a build of OCCT of their own, without
@@ -164,7 +175,7 @@ examples/                            # Qt and ComposeUI examples, and the assemb
 docs/                                # documentation site, with Sphinx, MyST, and Furo
 scripts/download_step_examples.py    # downloads and verifies the sample STEP files
 scripts/check_wheel.py               # uses an installed wheel, without a display
-scripts/test_backends.py             # builds the extensions and runs the tests (`make test`)
+scripts/test_backends.py             # builds the extensions, and runs the tests with them
 scripts/test_windows_wheel.py        # tests the installed package on Windows
 scripts/check_nolint.py              # refuses a NOLINT without a check or a reason
 scripts/measure.py                   # compares the work of two versions (`make measure`)

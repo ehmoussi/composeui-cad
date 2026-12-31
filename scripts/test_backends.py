@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -12,7 +13,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -27,6 +28,21 @@ WAYLAND_TESTS = [
     "tests/test_picking.py",
 ]
 WESTON_TIMEOUT = 10
+# AddressSanitizer finds a use of memory outside an object or after its release, UBSan an invalid
+# operation, and the assertions of libstdc++ an index outside a container. All of them stop the
+# process at the first error.
+SANITIZER_FLAGS = (
+    "-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+    " -D_GLIBCXX_ASSERTIONS"
+)
+SANITIZER_ENV = {
+    # - handle_segv: the tests check what a crash does to the process, so it must stay a SIGSEGV.
+    # - handle_abort: show the callers of an assertion, also when pytest has its own handler.
+    # - detect_leaks: Python and Qt keep memory until the end. tests/test_memory.py finds our leaks.
+    "ASAN_OPTIONS": "handle_segv=0:handle_abort=2:detect_leaks=0",
+    "UBSAN_OPTIONS": "print_stacktrace=1",
+}
+SANITIZER_REPORT = re.compile("ERROR: AddressSanitizer|: runtime error: ")
 # Several processes run each suite. All of them load this plugin.
 WORKERS = 4
 PLUGIN_NAME = "check_staged_package"
@@ -51,13 +67,18 @@ sys.meta_path[:] = [
 """
 
 
-def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
+def run(
+    command: list[str], *, env: dict[str, str] | None = None, stderr: TextIO | None = None
+) -> None:
     """Run a command from the root of the repository, and stop if it fails."""
-    subprocess.run(command, cwd=ROOT, env=env, check=True)  # noqa: S603
+    subprocess.run(command, cwd=ROOT, env=env, stderr=stderr, check=True)  # noqa: S603
 
 
-def build_extensions(prefix: Path, root: Path = ROOT) -> list[Path]:
-    """Build the native extensions of a source tree against OCCT, and give their files."""
+def build_extensions(prefix: Path, root: Path = ROOT, *, sanitize: bool = False) -> list[Path]:
+    """Build the native extensions of a source tree against OCCT, and give their files.
+
+    With ``sanitize``, they check their own memory, and need ``find_sanitizers`` to load.
+    """
     config = prefix.resolve() / "lib/cmake/opencascade"
     if not (config / "OpenCASCADEConfig.cmake").is_file():
         msg = f"OCCT CMake package not found in {config}"
@@ -65,7 +86,13 @@ def build_extensions(prefix: Path, root: Path = ROOT) -> list[Path]:
     nanobind_dir = subprocess.check_output(
         [sys.executable, "-m", "nanobind", "--cmake_dir"], text=True
     ).strip()
-    build = root / "build/test-egl"
+    build = root / ("build/test-memory-errors" if sanitize else "build/test-egl")
+    options = ["-DCMAKE_BUILD_TYPE=Release"]
+    if sanitize:
+        options = [
+            "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+            f"-DCMAKE_CXX_FLAGS={SANITIZER_FLAGS}",
+        ]
     run(
         [
             "cmake",
@@ -77,7 +104,7 @@ def build_extensions(prefix: Path, root: Path = ROOT) -> list[Path]:
             f"-DPython_EXECUTABLE={sys.executable}",
             f"-Dnanobind_DIR={nanobind_dir}",
             f"-DOpenCASCADE_DIR={config}",
-            "-DCMAKE_BUILD_TYPE=Release",
+            *options,
         ]
     )
     run(["cmake", "--build", str(build), "--config", "Release", "--parallel", "4"])
@@ -89,6 +116,26 @@ def build_extensions(prefix: Path, root: Path = ROOT) -> list[Path]:
             raise RuntimeError(msg)
         extensions.append(found[0])
     return extensions
+
+
+def find_sanitizers() -> str:
+    """Give the libraries that a process must load first to use the checked extensions."""
+    compiler = shutil.which("c++")
+    if compiler is None:
+        msg = "A C++ compiler is required"
+        raise FileNotFoundError(msg)
+    paths: list[str] = []
+    # AddressSanitizer looks for the exceptions of libstdc++ when it starts, before Python loads it.
+    for name in ("libasan.so", "libubsan.so", "libstdc++.so.6"):
+        path = subprocess.check_output(  # noqa: S603  # The arguments are fixed.
+            [compiler, f"-print-file-name={name}"], text=True
+        ).strip()
+        # The compiler gives the name alone when it does not have the library.
+        if not Path(path).is_absolute():
+            msg = f"{compiler} does not have {name}. The check of the memory needs GCC"
+            raise FileNotFoundError(msg)
+        paths.append(path)
+    return " ".join(paths)
 
 
 def stage_package(directory: Path, extensions: list[Path], root: Path = ROOT) -> None:
@@ -161,8 +208,13 @@ def wayland_compositor(weston: str) -> Generator[dict[str, str]]:
                 process.wait()
 
 
-def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -> None:
-    """Run pytest on several processes, and add to the coverage."""
+def run_tests(
+    targets: list[str],
+    pytest_args: list[str],
+    env: dict[str, str],
+    stderr: TextIO | None = None,
+) -> None:
+    """Run pytest on several processes, and add to the coverage unless ``--no-cov`` is given."""
     run(
         [
             sys.executable,
@@ -179,22 +231,47 @@ def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -
             *pytest_args,
         ],
         env=env,
+        stderr=stderr,
     )
+
+
+def run_sanitized_tests(pytest_args: list[str], env: dict[str, str], log: Path) -> None:
+    """Run the tests with the checked extensions, and fail if one of them reports an error."""
+    arguments = [
+        "--no-cov",
+        # An error stops the process: pytest would lose its report if it captured it.
+        "--capture=sys",
+        # AddressSanitizer replaces malloc, so the count of the kept memory is always 0.
+        "--ignore=tests/test_memory.py",
+        *pytest_args,
+    ]
+    try:
+        with log.open("w", encoding="utf-8") as stderr:
+            run_tests(["tests"], arguments, {**env, **SANITIZER_ENV}, stderr)
+    finally:
+        reports = log.read_text(encoding="utf-8", errors="replace")
+        sys.stderr.write(reports)
+    # pytest ignores how its processes end, once their tests have passed.
+    if SANITIZER_REPORT.search(reports):
+        msg = "The tests passed, but a process reported an error when it ended"
+        raise RuntimeError(msg)
 
 
 def main() -> None:
     """Build the extensions, run the tests, and report their coverage.
 
-    All the tests run on X11, then the tests of the widgets on Wayland.
+    All the tests run on X11, then the tests of the widgets on Wayland. With ``--sanitize``, the
+    extensions check their own memory, and the tests run on X11 only, without the coverage.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--occt", required=True, type=Path)
+    parser.add_argument("--sanitize", action="store_true")
     args, pytest_args = parser.parse_known_args()
-    weston = find_weston()
+    weston = None if args.sanitize else find_weston()
     # Python skips cleanup on SIGTERM by default, which would leave Weston running.
     signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
 
-    extensions = build_extensions(args.occt)
+    extensions = build_extensions(args.occt, sanitize=args.sanitize)
     with tempfile.TemporaryDirectory(prefix="composeui-cad-tests-") as temporary:
         temp = Path(temporary)
         package_root = temp / "package"
@@ -208,6 +285,10 @@ def main() -> None:
         }
         # The widget module must select EGL by itself.
         env.pop("QT_XCB_GL_INTEGRATION", None)
+        if weston is None:  # with --sanitize
+            env["LD_PRELOAD"] = find_sanitizers()
+            run_sanitized_tests(pytest_args, env, temp / "errors.log")
+            return
         run_tests(["tests"], pytest_args, env)
         with wayland_compositor(weston) as compositor:
             wayland_env = {**env, **compositor, "QT_QPA_PLATFORM": "wayland"}

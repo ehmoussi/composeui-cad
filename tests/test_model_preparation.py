@@ -15,6 +15,7 @@ import pytest
 
 import composeui_cad
 from composeui_cad import _core
+from tests.preload import add_shim
 
 DATA = Path(__file__).parent / "data" / "step"
 # Import the installed package, not the editable one that a finder can add.
@@ -60,7 +61,7 @@ def _run_with_shim(tmp_path: Path, script: str, *arguments: str, crashes: bool =
         timeout=30,
     )
     env = os.environ.copy()
-    env["LD_PRELOAD"] = str(shim)
+    add_shim(env, shim)
     package_root = str(Path(composeui_cad.__file__).absolute().parent.parent)
     result = subprocess.run(  # noqa: S603  # Isolate the native code.
         [sys.executable, "-c", FIND_PACKAGE + script, package_root, *arguments],
