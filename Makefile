@@ -24,6 +24,7 @@ check-python: mypy
 # clang-tidy reads the compiler options of the extensions from the CMake configuration.
 check-cpp:
 	uv run clang-format --dry-run --Werror $(CPP_FILES)
+	uv run python -m scripts.check_nolint $(CPP_FILES)
 	cmake -S . -B build/lint -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSKBUILD_PROJECT_NAME=composeui_cad \
 		-DPython_EXECUTABLE="$$(uv run python -c 'import sys; print(sys.executable)')" \
 		-Dnanobind_DIR="$$(uv run python -m nanobind --cmake_dir)" \
