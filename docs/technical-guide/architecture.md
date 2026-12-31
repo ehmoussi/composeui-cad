@@ -17,7 +17,7 @@ displays.
 
 - **The geometry does not load a display library.** A script on a server can read a file.
 - **The native code knows neither Qt nor ComposeUI.** The viewer draws in the current OpenGL
-  context. Only `cpp/viewer/gl_context.h` knows EGL and WGL.
+  context. Only `gl_context.h` and `gl_context.cpp`, in `cpp/viewer/`, know EGL and WGL.
 - **`import composeui_cad` stays light.** A name that needs Qt, ComposeUI, or OpenGL loads it on its
   first use.
 - **An operation gives a new model.** It works on a copy of the shapes, because another thread can

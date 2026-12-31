@@ -13,21 +13,7 @@ public:
   using std::runtime_error::runtime_error;
 };
 
-inline std::string exception_message(const std::exception_ptr &error)
-{
-  try
-  {
-    std::rethrow_exception(error);
-  }
-  catch (const std::exception &exception)
-  {
-    return exception.what();
-  }
-  catch (...)
-  {
-    return "unknown exception";
-  }
-}
+std::string exception_message(const std::exception_ptr &error);
 
 template <typename Restore>
 void gl_finish_operation(const std::exception_ptr &operation_error, Restore &&restore)

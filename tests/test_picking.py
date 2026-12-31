@@ -432,6 +432,31 @@ def test_groups_color_edges_and_vertices(qtbot: QtBot, box: cad.CadModel) -> Non
     assert window.color(side) == GREEN
 
 
+def test_each_change_of_a_group_shows(qtbot: QtBot, box: cad.CadModel) -> None:
+    # The viewer ignores a style that is the same as the previous one.
+    window = _Window(qtbot, box)
+    window.widget.set_camera(*ABOVE)
+    side, corner, middle = (10, -20, 0), (20, 20, 0), (10, 10, 0)
+    edge = _find_edge(box, (-20, -20, 0), (20, -20, 0))
+    (vertex,) = [vertex for vertex in box.list_vertices() if vertex.get_point() == corner]
+    face = window.click(middle).item
+    assert isinstance(face, cad.Face)
+
+    window.widget.set_groups([cad.FaceGroup([face], RED, RED)])
+    red = window.color(middle)
+    window.widget.set_groups([cad.FaceGroup([face], GREEN, GREEN)])
+    assert window.color(middle) != red
+
+    window.widget.set_groups([cad.FaceGroup([], RED, RED, vertices=[vertex])])
+    assert window.color(side) != RED
+    window.widget.set_groups([cad.FaceGroup([], RED, RED, [edge], [vertex])])
+    assert window.color(side) == RED
+    window.widget.set_groups([cad.FaceGroup([], RED, RED, [edge])])
+    assert window.color(corner) != RED
+    window.widget.set_groups([cad.FaceGroup([], GREEN, GREEN, [edge])])
+    assert window.color(side) == GREEN
+
+
 def test_groups_ignore_the_edges_of_another_model(qtbot: QtBot, box: cad.CadModel) -> None:
     window = _Window(qtbot, box)
     window.widget.set_camera(*ABOVE)

@@ -150,14 +150,16 @@ cpp/core/triangles.h                 # creates the triangles that the viewer dis
 cpp/core/occt_threads.h, .cpp        # tells whether OCCT can use its threads, and lists them
 cpp/core/segfault_guard.h, .cpp      # lets OCCT turn a crash into a failed shape
 cpp/viewer/viewer.cpp                # _viewer extension: what Python sees of the viewer
-cpp/viewer/native_viewer.h           # native viewer: display, camera, and picks, with OpenGL
-cpp/viewer/style.h                   # colors, edges, and groups of the displayed model
-cpp/viewer/meshes.h                  # triangles of the faces shown, to fit, rotate, and pick
-cpp/viewer/gl_context.h              # borrows the current OpenGL context, with EGL or WGL
-cpp/viewer/gl_operation.h            # runs a native operation and restores the OpenGL context
-cpp/viewer/near_items.h              # finds the edges and vertices near a place of the screen
-cpp/viewer/face_wall.h               # tells whether a face hides a point
-cpp/viewer/marked_shape.h            # draws the edges and vertices of the groups
+cpp/viewer/native_viewer.h, .cpp     # native viewer, with OpenGL: its life, and the display of a model
+cpp/viewer/viewer_camera.cpp         # its camera: fit, zoom, and rotation
+cpp/viewer/viewer_picks.cpp          # its picks: the face, edge, or vertex under the pointer
+cpp/viewer/style.h, .cpp             # colors, edges, and groups of the displayed model
+cpp/viewer/meshes.h, .cpp            # triangles of the faces shown, to fit, rotate, and pick
+cpp/viewer/gl_context.h, .cpp        # borrows the current OpenGL context, with EGL or WGL
+cpp/viewer/gl_operation.h, .cpp      # runs a native operation and restores the OpenGL context
+cpp/viewer/near_items.h, .cpp        # finds the edges and vertices near a place of the screen
+cpp/viewer/face_wall.h, .cpp         # tells whether a face hides a point
+cpp/viewer/marked_shape.h, .cpp      # draws the edges and vertices of the groups
 examples/                            # Qt and ComposeUI examples, and the assembly that they show
 docs/                                # documentation site, with Sphinx, MyST, and Furo
 scripts/download_step_examples.py    # downloads and verifies the sample STEP files
@@ -191,10 +193,10 @@ a feature.
 ## Architecture rules
 
 - **The viewer uses EGL on Linux,** on Wayland and on X11, **and WGL on Windows.** Only
-  `cpp/viewer/gl_context.h` knows them. Import `_viewer` only in `viewer.py`, which gives a clear
-  error without it. On Linux, OCCT chooses GLX or EGL when it is compiled, so link `_viewer` to an
-  OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py` makes Qt use EGL. Qt reads
-  this choice when it first needs OpenGL, so keep it at import.
+  `cpp/viewer/gl_context.h` and its `.cpp` know them. Import `_viewer` only in `viewer.py`, which
+  gives a clear error without it. On Linux, OCCT chooses GLX or EGL when it is compiled, so link
+  `_viewer` to an OCCT build with `USE_XLIB=OFF`. On X11, importing `qtcadwidget.py` makes Qt use
+  EGL. Qt reads this choice when it first needs OpenGL, so keep it at import.
 - **The native code does not depend on Qt or ComposeUI.** The C++ class `Viewer` works
   with the current OpenGL context. A message that names a Qt setting belongs in the widget.
 - **Geometry does not depend on the display.** `_core` and `import composeui_cad` must not load EGL,
