@@ -4,8 +4,8 @@ ComposeUI CAD has three layers. Each one works without those below it in this ta
 
 | Layer | Code | Needs |
 | --- | --- | --- |
-| Geometry | `_core`, in `cpp/core/core.cpp`, and `composeui_cad` | OCCT |
-| Viewer | `_viewer`, in `cpp/viewer/viewer.cpp`, and `QtCadWidget` | OCCT, EGL on Linux or WGL on Windows, Qt for the widget |
+| Geometry | `_core`, in `cpp/core/`, and `composeui_cad` | OCCT |
+| Viewer | `_viewer`, in `cpp/viewer/`, and `QtCadWidget` | OCCT, EGL on Linux or WGL on Windows, Qt for the widget |
 | App | `composeui_cad.app`, with `GeometryView` | ComposeUI, and Qt to show the view |
 
 `_core` and `_viewer` are C++ extensions made with
