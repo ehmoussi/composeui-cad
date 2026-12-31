@@ -90,6 +90,10 @@ Load the `state-machines` skill for the order of events and the locks of OCCT.
   without an `if`, a `switch`, a loop, or a `try`, can stay in the header. The check
   `custom-code-in-a-header` of clang-tidy refuses the others. Name each new `.cpp` in
   `CMakeLists.txt`.
+- **Compile a template in the `.cpp` of `model` when `model` and an extension both use it and its
+  work grows with the model.** Declare each type with `extern template` in the `.h`, as `ItemShapes`
+  does. CMake compiles `model` for speed, and nanobind compiles `_core` and `_viewer` for size: the
+  linker keeps only one copy, maybe the slow one. Other templates can stay in the header.
 - **A `.cpp` includes its own `.h` (SF.5),** first: the compiler then checks that the header works
   alone (SF.11).
 - **Hide a function that only one `.cpp` uses in an unnamed namespace (SF.22),** never in a header

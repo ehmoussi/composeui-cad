@@ -69,19 +69,7 @@ public:
     return index == 0 ? std::nullopt : std::optional(ItemNumber(index - 1));
   }
   // The numbers of those of these shapes that are in the model, in the same order
-  [[nodiscard]] std::vector<ItemNumber> find_numbers(const ShapeIndex &shapes) const
-  {
-    std::vector<ItemNumber> numbers;
-    numbers.reserve(static_cast<std::size_t>(shapes.Extent()));
-    for (const TopoDS_Shape &shape : shapes)
-    {
-      if (const std::optional<ItemNumber> number = find(shape))
-      {
-        numbers.push_back(*number);
-      }
-    }
-    return numbers;
-  }
+  [[nodiscard]] std::vector<ItemNumber> find_numbers(const ShapeIndex &shapes) const;
   [[nodiscard]] const ShapeIndex &shapes() const
   {
     return _shapes;
@@ -90,6 +78,12 @@ public:
 private:
   ShapeIndex _shapes;
 };
+
+// Only model_edges.cpp compiles these. nanobind compiles its extensions for their size, and the
+// linker could keep their slower copy.
+extern template class ItemShapes<FaceNumber>;
+extern template class ItemShapes<EdgeNumber>;
+extern template class ItemShapes<VertexNumber>;
 
 using FaceShapes = ItemShapes<FaceNumber>;
 
