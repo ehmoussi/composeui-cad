@@ -83,7 +83,7 @@ public:
   // faces whose part cannot be read are in a last part, without a name.
   PartList read(const TopoDS_Shape &shape)
   {
-    TopExp::MapShapes(shape, TopAbs_FACE, _faces);
+    _faces = list_shapes(shape, TopAbs_FACE);
     const NamelessShapes nameless_shapes;
     run_protected([&] { find_entities(); });
     Document document;
@@ -147,49 +147,63 @@ private:
     }
   }
 
-  // OCCT's own steps, as in `STEPCAFControl_Reader::Transfer`
-  void fill(const Handle(TDocStd_Document) & document)
+  // Call `visit` with the results of the conversion and each entity of the file.
+  template <typename Visit> void visit_entities(const Visit &visit)
   {
     const Handle(XSControl_WorkSession) session = shapes().WS();
+    const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
+    const Handle(Interface_InterfaceModel) entities = session->Model();
+    for (int index = 1; index <= entities->NbEntities(); ++index)
+    {
+      visit(process, entities->Value(index));
+    }
+  }
+
+  // Find the shapes that are a part or an assembly, and not only a group of shapes in a part.
+  void find_products(ShapeSet &products, Definitions &definitions)
+  {
     ShapeSet components;
     for (int index = 1; index <= shapes().NbShapes(); ++index)
     {
       add_components(shapes().Shape(index), components);
     }
-    // The components that are a part or an assembly, and not only a group of shapes in a part
-    ShapeSet products;
-    Definitions definitions;
-    // Without a file, OCCT reads the product from this one.
-    const NCollection_DataMap<Handle(StepBasic_ProductDefinition),
-                              Handle(STEPCAFControl_ExternFile)>
-        other_files;
-    const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
-    const Handle(Interface_InterfaceModel) entities = session->Model();
-    for (int index = 1; index <= entities->NbEntities(); ++index)
-    {
-      const Handle(Standard_Transient) entity = entities->Value(index);
+    visit_entities([&](const Handle(Transfer_TransientProcess) &process,
+                       const Handle(Standard_Transient) &entity) {
       const auto definition = Handle(StepBasic_ProductDefinition)::DownCast(entity);
       if (definition.IsNull() && !entity->IsKind(STANDARD_TYPE(StepShape_ShapeRepresentation)))
       {
-        continue;
+        return;
       }
       const TopoDS_Shape shape = TransferBRep::ShapeResult(process, entity);
       if (shape.IsNull() || !components.Contains(shape))
       {
-        continue;
+        return;
       }
       products.Add(shape);
       if (!definition.IsNull())
       {
         definitions.Bind(shape, definition);
       }
-    }
+    });
+  }
+
+  // OCCT's own steps, as in `STEPCAFControl_Reader::Transfer`
+  void fill(const Handle(TDocStd_Document) & document)
+  {
+    ShapeSet products;
+    Definitions definitions;
+    find_products(products, definitions);
+    // Without a file, OCCT reads the product from this one.
+    const NCollection_DataMap<Handle(StepBasic_ProductDefinition),
+                              Handle(STEPCAFControl_ExternFile)>
+        other_files;
     const Handle(XCAFDoc_ShapeTool) shape_tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
     for (int index = 1; index <= shapes().NbShapes(); ++index)
     {
       AddShape(shapes().Shape(index), shape_tool, products, definitions, other_files);
     }
     run_protected([&] { find_label_entities(definitions); });
+    const Handle(XSControl_WorkSession) session = shapes().WS();
     // A wrong color must not lose the names.
     run_protected([&] { ReadColors(session, document); });
     run_protected([&] { ReadNames(session, document, other_files); });
@@ -204,35 +218,38 @@ private:
   // Find the entity of each face and solid. An assembly can repeat them at several places.
   void find_entities()
   {
-    const Handle(XSControl_WorkSession) session = shapes().WS();
-    const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
-    const Handle(Interface_InterfaceModel) entities = session->Model();
-    for (int index = 1; index <= entities->NbEntities(); ++index)
-    {
-      const Handle(Standard_Transient) entity = entities->Value(index);
+    visit_entities([&](const Handle(Transfer_TransientProcess) &process,
+                       const Handle(Standard_Transient) &entity) {
       const bool is_face = entity->IsKind(STANDARD_TYPE(StepShape_Face)) ||
                            entity->IsKind(STANDARD_TYPE(StepVisual_TessellatedFace));
       if (!is_face && !entity->IsKind(STANDARD_TYPE(StepShape_SolidModel)))
       {
-        continue;
+        return;
       }
       const TopoDS_Shape result = TransferBRep::ShapeResult(process, entity);
       if (result.IsNull())
       {
-        continue;
+        return;
       }
       // OCCT can cut a face or a solid.
       for (const TopoDS_Shape &shape : list_shapes(result, is_face ? TopAbs_FACE : TopAbs_SOLID))
       {
         _entities.TryBind(shape.Located(TopLoc_Location()), find_number(entity));
       }
-    }
+    });
   }
 
-  [[nodiscard]] int find_entity(const TopoDS_Shape &shape) const
+  // The number of the entity of this item, or 0
+  template <typename Entities, typename Item>
+  static int find_entity(const Entities &entities, const Item &item)
   {
-    const int *entity = _entities.Seek(shape.Located(TopLoc_Location()));
+    const int *entity = entities.Seek(item);
     return entity == nullptr ? 0 : *entity;
+  }
+
+  [[nodiscard]] int find_shape_entity(const TopoDS_Shape &shape) const
+  {
+    return find_entity(_entities, shape.Located(TopLoc_Location()));
   }
 
   // Find the entity of each product and of each use of a component in an assembly. A file places a
@@ -247,39 +264,42 @@ private:
       }
     }
     Assemblies assemblies;
-    const Handle(XSControl_WorkSession) session = shapes().WS();
-    const Handle(Transfer_TransientProcess) process = session->TransferReader()->TransientProcess();
-    const Handle(Interface_InterfaceModel) entities = session->Model();
-    for (int index = 1; index <= entities->NbEntities(); ++index)
-    {
-      const Handle(Standard_Transient) entity = entities->Value(index);
+    visit_entities([&](const Handle(Transfer_TransientProcess) &process,
+                       const Handle(Standard_Transient) &entity) {
       if (const auto use = Handle(StepRepr_NextAssemblyUsageOccurrence)::DownCast(entity);
           !use.IsNull() && !use->RelatingProductDefinition().IsNull())
       {
         add_use(TransferBRep::ShapeResult(process, use->RelatingProductDefinition()),
                 TransferBRep::ShapeResult(process, use), find_number(use), assemblies);
       }
-      const auto shape = Handle(StepShape_ShapeRepresentation)::DownCast(entity);
-      if (shape.IsNull() || shape->Items().IsNull())
+      else if (const auto shape = Handle(StepShape_ShapeRepresentation)::DownCast(entity);
+               !shape.IsNull() && !shape->Items().IsNull())
       {
-        continue;
+        add_mapped_items(process, shape, assemblies);
       }
-      const TopoDS_Shape result = TransferBRep::ShapeResult(process, shape);
-      if (result.IsNull())
+    });
+  }
+
+  // Find the entities of the components that this shape of an assembly places with a mapped item.
+  void add_mapped_items(const Handle(Transfer_TransientProcess) & process,
+                        const Handle(StepShape_ShapeRepresentation) & assembly,
+                        Assemblies &assemblies)
+  {
+    const TopoDS_Shape result = TransferBRep::ShapeResult(process, assembly);
+    if (result.IsNull())
+    {
+      return;
+    }
+    if (const TDF_Label *label = GetShapeLabelMap().Seek(result); label != nullptr)
+    {
+      _label_entities.TryBind(*label, find_number(assembly)); // Without a product
+    }
+    for (int item = 1; item <= assembly->NbItems(); ++item)
+    {
+      if (const auto use = Handle(StepRepr_MappedItem)::DownCast(assembly->ItemsValue(item));
+          !use.IsNull())
       {
-        continue;
-      }
-      if (const TDF_Label *label = GetShapeLabelMap().Seek(result); label != nullptr)
-      {
-        _label_entities.TryBind(*label, find_number(shape)); // Without a product
-      }
-      for (int item = 1; item <= shape->NbItems(); ++item)
-      {
-        if (const auto use = Handle(StepRepr_MappedItem)::DownCast(shape->ItemsValue(item));
-            !use.IsNull())
-        {
-          add_use(result, TransferBRep::ShapeResult(process, use), find_number(use), assemblies);
-        }
+        add_use(result, TransferBRep::ShapeResult(process, use), find_number(use), assemblies);
       }
     }
   }
@@ -315,11 +335,7 @@ private:
     for (TopoDS_Iterator child(assembly); child.More() && index <= labels.Length();
          child.Next(), ++index)
     {
-      if (!components.IsBound(child.Value()))
-      {
-        components.Bind(child.Value(), {});
-      }
-      components.ChangeFind(child.Value()).push_back(labels.Value(index));
+      components.TryBound(child.Value(), {}).push_back(labels.Value(index));
     }
     return components;
   }
@@ -328,17 +344,17 @@ private:
   // use, take the one of what it places, with its place in the assembly.
   [[nodiscard]] std::string make_step(const XCAFPrs_DocumentNode &node) const
   {
-    if (const int entity = find_label_entity(node.Label); entity != 0)
+    if (const int entity = find_entity(_label_entities, node.Label); entity != 0)
     {
       return make_key_step(entity, 0);
     }
-    return make_key_step(find_label_entity(node.RefLabel), node.Label.Tag());
+    return make_key_step(find_entity(_label_entities, node.RefLabel), node.Label.Tag());
   }
 
-  [[nodiscard]] int find_label_entity(const TDF_Label &label) const
+  // The start of the keys of what is directly in an assembly, or in none
+  static std::string make_key_start(const FileStructure &file, const std::optional<int> &assembly)
   {
-    const int *entity = _label_entities.Seek(label);
-    return entity == nullptr ? 0 : *entity;
+    return assembly ? file.assembly_keys.get(*assembly) + "/" : std::string();
   }
 
   Document read_document()
@@ -371,8 +387,7 @@ private:
       const int number = place->second;
       if (is_new)
       {
-        const std::string above = parent ? file.assembly_keys.get(*parent) + "/" : std::string();
-        file.assembly_keys.add(above + make_step(node));
+        file.assembly_keys.add(make_key_start(file, parent) + make_step(node));
         (parent ? file.assemblies.at(static_cast<std::size_t>(*parent)).assemblies
                 : file.top_assemblies)
             .push_back(number);
@@ -444,10 +459,8 @@ private:
   // The numbers of the faces of a shape, from 0
   [[nodiscard]] std::vector<int> find_faces(const TopoDS_Shape &shape) const
   {
-    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
-    TopExp::MapShapes(shape, TopAbs_FACE, faces);
     std::vector<int> numbers;
-    for (const TopoDS_Shape &face : faces)
+    for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
     {
       if (const int index = _faces.FindIndex(face); index > 0)
       {
@@ -496,18 +509,6 @@ private:
     return colors;
   }
 
-  // A part with several solids gives one part for each of them, and one for its other faces.
-  static std::vector<TopoDS_Shape> find_solids(const TopoDS_Shape &shape)
-  {
-    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> solids;
-    TopExp::MapShapes(shape, TopAbs_SOLID, solids);
-    if (solids.Extent() < 2)
-    {
-      return {};
-    }
-    return {solids.begin(), solids.end()};
-  }
-
   void add_parts(const XCAFPrs_DocumentExplorer &explorer, const std::optional<int> &assembly,
                  Document &document)
   {
@@ -527,26 +528,31 @@ private:
     }
     const std::vector<int> faces = find_faces(shape);
     const FaceColors colors = read_colors(node, faces);
-    const std::string above =
-        assembly ? document.file.assembly_keys.get(*assembly) + "/" : std::string();
-    const std::string key = above + make_step(node);
-    const std::vector<TopoDS_Shape> solids = find_solids(shape);
+    const std::string key = make_key_start(document.file, assembly) + make_step(node);
+    const ShapeIndex solids = list_shapes(shape, TopAbs_SOLID);
+    if (solids.Extent() < 2)
+    {
+      add_part(part, key, shape, faces, colors, document);
+      return;
+    }
+    // Each solid gives a part, and the other faces give one more.
+    const std::string key_start = key + "/";
     int rank = 0;
     for (const TopoDS_Shape &solid : solids)
     {
       ++rank;
-      const int entity = find_entity(solid);
-      std::string solid_key = key + "/";
-      solid_key += make_key_step(entity, entity == 0 ? rank : 0);
+      const int entity = find_shape_entity(solid);
+      const std::string solid_key = key_start + make_key_step(entity, entity == 0 ? rank : 0);
       add_part(part, solid_key, solid, find_faces(solid), colors, document);
     }
-    if (solids.empty())
+    add_part_of_faces(part, key, faces, colors, document);
+  }
+
+  void mark_used(const std::vector<int> &faces)
+  {
+    for (const int face : faces)
     {
-      add_part(part, key, shape, faces, colors, document);
-    }
-    else
-    {
-      add_part_of_faces(part, key, faces, colors, document);
+      _is_used.at(static_cast<std::size_t>(face)) = true;
     }
   }
 
@@ -558,10 +564,7 @@ private:
       return;
     }
     _is_used.resize(static_cast<std::size_t>(_faces.Extent()));
-    for (const int face : faces)
-    {
-      _is_used.at(static_cast<std::size_t>(face)) = true;
-    }
+    mark_used(faces);
     std::sort(faces.begin(), faces.end());
     part.faces = std::move(faces);
     part.shape = shape;
@@ -593,10 +596,7 @@ private:
     _is_used.assign(static_cast<std::size_t>(_faces.Extent()), false);
     for (const Part &part : document.parts)
     {
-      for (const int face : part.faces)
-      {
-        _is_used.at(static_cast<std::size_t>(face)) = true;
-      }
+      mark_used(part.faces);
     }
     std::vector<int> all(static_cast<std::size_t>(_faces.Extent()));
     std::iota(all.begin(), all.end(), 0);
@@ -613,7 +613,7 @@ private:
       std::map<int, int> counts;
       for (const int face : part.faces)
       {
-        const int entity = find_entity(_faces(face + 1));
+        const int entity = find_shape_entity(_faces(face + 1));
         const int rank = ++counts[entity];
         origins.push_back({{part.key, entity, entity != 0 && rank == 1 ? 0 : rank}, face});
       }
@@ -621,7 +621,7 @@ private:
     return origins;
   }
 
-  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> _faces;
+  ShapeIndex _faces;
   std::vector<bool> _is_used;
   // The number in the file of the faces and solids, without their place in the model
   NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> _entities;
