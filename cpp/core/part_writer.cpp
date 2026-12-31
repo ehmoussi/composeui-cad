@@ -214,14 +214,14 @@ private:
   void set_face_colors(const TDF_Label &product, const TopoDS_Shape &shape,
                        const std::vector<std::optional<FileColor>> &colors)
   {
-    const ShapeIndex faces = list_shapes(shape, TopAbs_FACE);
-    for (int face = 1; face <= faces.Extent(); ++face)
+    std::size_t place = 0;
+    for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
     {
-      if (const auto &color = colors.at(static_cast<std::size_t>(face) - 1); color)
+      if (const auto &color = colors.at(place); color)
       {
-        _colors->SetColor(_shapes->AddSubShape(product, faces(face)), to_color(*color),
-                          XCAFDoc_ColorSurf);
+        _colors->SetColor(_shapes->AddSubShape(product, face), to_color(*color), XCAFDoc_ColorSurf);
       }
+      ++place;
     }
   }
 

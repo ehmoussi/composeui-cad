@@ -26,10 +26,12 @@ has it. Correct it if your change touches it, or report it.
 ## Types say what the values mean
 
 - **Use `bool`, an `enum class`, or a small `struct`, not a number or a text with a hidden meaning
-  (I.4, Enum.3).** A `std::pair` whose fields need a comment is a `struct`.
+  (I.4, Enum.3).** Write a `struct`, not a `std::pair` or a `std::tuple`: clang-tidy refuses
+  these types outside `core.cpp` and `viewer.cpp`, which give tuples to Python.
 - **Use `std::optional` for a missing value,** not -1 or an empty text.
 - **Give a number of an item its type,** such as `FaceNumber` (I.4). For a list by number, use
-  `number.index()`, and for the shapes of a model, `ItemShapes`.
+  `number.index()`, and for the shapes of a model, `ItemShapes`. clang-tidy refuses an `int` named
+  `face` or `edge`.
 - **Convert at the boundary** a form that OCCT or Python imposes: in the function that calls OCCT,
   or in the binding. The rest of the code uses the real type.
 - **Go over the items, not their places (ES.71).** Many conversions of an index show such a loop.
