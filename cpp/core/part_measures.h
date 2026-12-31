@@ -163,12 +163,13 @@ inline Distance measure_distance(const CadModel &model, const Measured &first,
   check_surfaces(shape);
   check_surfaces(other);
   // An edge of a face does not need its curve: the face has its surface.
-  for (const Measured &item : {first, second})
+  if (first.first == "edge")
   {
-    if (item.first == "edge")
-    {
-      check_curve(find_shape(model, item));
-    }
+    check_curve(shape);
+  }
+  if (second.first == "edge")
+  {
+    check_curve(other);
   }
   // For a part, compare the faces: for solids, OCCT would search each vertex of one inside the
   // other, which takes most of the time.

@@ -230,14 +230,14 @@ public:
     {
       return false;
     }
-    for (std::size_t place = 0; place < _size; ++place)
+    if (_numbers != nullptr && other._numbers != nullptr)
     {
-      if (number(place) != other.number(place))
-      {
-        return false;
-      }
+      return *_numbers == *other._numbers;
     }
-    return true;
+    // One of them has all the items. The numbers increase, so the last one tells about the others.
+    const std::vector<int> *numbers = _numbers != nullptr ? _numbers : other._numbers;
+    return numbers == nullptr || numbers->empty() ||
+           static_cast<std::size_t>(numbers->back()) == _size - 1;
   }
   [[nodiscard]] std::size_t hash() const
   {
