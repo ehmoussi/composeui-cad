@@ -101,6 +101,9 @@ always uses its own compositor. These tests do not check GPU acceleration or a r
 formatting and the lint rules of the C and C++ code. The C++ checks need the OCCT installation. To
 check only one language, run `make check-python` or `make check-cpp`. `make format` formats both.
 
+The lint rules limit a C++ function to 40 lines and to a cognitive complexity of 10. A `NOLINT` must
+name its checks and give its reason.
+
 `make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
 examples, the scripts, `docs/screenshots.py`, and the tests.
 
