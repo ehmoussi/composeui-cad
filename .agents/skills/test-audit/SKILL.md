@@ -97,7 +97,7 @@ in a comment.
 ## Audit existing tests
 
 Read the full test, its production owner, callers, neighboring tests, and history before you
-propose a removal. For each candidate, record:
+remove it. For each candidate, record:
 
 - its name and location, and the failure that it can detect;
 - the stronger test that remains, or why none is needed;
@@ -107,7 +107,7 @@ propose a removal. For each candidate, record:
 Keep a test of an independent contract or a credible regression even if it is slow or looks like
 another one. Keep tests of public API, errors, object lifetime, context restoration, Python 3.9
 compatibility, and packaging. If a test fails before your change, treat it as a possible product
-bug. For a broad audit, report the evidence and get the user's approval before you delete.
+bug. For a broad audit, report the evidence of each test that you delete.
 
 ## Validation
 
