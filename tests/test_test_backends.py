@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 
 from composeui_cad import _core, _viewer
-from scripts.test_backends import find_weston, stage_package, wayland_compositor
+from scripts.test_backends import find_weston, run_tests, stage_package, wayland_compositor
+
+STEP_FILE = Path(__file__).parent / "data" / "step" / "screw.step"
 
 
 def test_staged_package_is_used_by_child_process(tmp_path: Path) -> None:
@@ -76,3 +78,41 @@ def test_weston_stops_when_the_tests_fail() -> None:
     # The connection ends only when the compositor's process does.
     with clients[0] as client:
         assert client.recv(1) == b""
+
+
+def _run_last_test(directory: Path, *lines: str) -> None:
+    """Run a test that reads a model, in its own pytest, on one process."""
+    test = directory / "test_last.py"
+    body = "\n    ".join([f"model = read_step({str(STEP_FILE)!r})", *lines])
+    test.write_text(
+        f"""
+import ctypes
+from composeui_cad import QtCadWidget, read_step
+
+def test_last(qtbot):
+    {body}
+""",
+        encoding="utf-8",
+    )
+    # pytest-xdist would take this pytest for a process of the suite.
+    env = {name: value for name, value in os.environ.items() if "PYTEST" not in name}
+    run_tests([str(test)], ["--no-cov", "--numprocesses=1"], env)
+
+
+def test_leak_after_the_tests_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(RuntimeError, match="reported a leak"):
+        _run_last_test(tmp_path, "ctypes.pythonapi.Py_IncRef(ctypes.py_object(model))")
+    assert "CadModel" in capsys.readouterr().err
+
+
+def test_widget_of_the_last_test_is_not_a_leak(tmp_path: Path) -> None:
+    _run_last_test(
+        tmp_path,
+        "widget = QtCadWidget()",
+        "qtbot.addWidget(widget)",
+        "widget.set_model(model)",
+        # The signal keeps the widget after the test, until Qt deletes it.
+        "widget.clicked.connect(lambda: widget)",
+    )

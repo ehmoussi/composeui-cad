@@ -42,13 +42,16 @@ SANITIZER_ENV = {
     "ASAN_OPTIONS": "handle_segv=0:handle_abort=2:detect_leaks=0",
     "UBSAN_OPTIONS": "print_stacktrace=1",
 }
-SANITIZER_REPORT = re.compile("ERROR: AddressSanitizer|: runtime error: ")
+# What a process can write when it ends, after the report of pytest. nanobind lists the objects of
+# the extensions that are still there.
+ERROR_REPORT = re.compile("ERROR: AddressSanitizer|: runtime error: |nanobind: leaked")
 # Several processes run each suite. All of them load this plugin.
 WORKERS = 4
 PLUGIN_NAME = "check_staged_package"
 PLUGIN = """
 import os
 import pytest
+from qtpy.QtCore import QCoreApplication, QEvent
 
 @pytest.fixture(scope="session", autouse=True)
 def check_package_and_platform(qapp):
@@ -57,6 +60,10 @@ def check_package_and_platform(qapp):
         path = extension.__file__
         assert path.startswith(os.environ["CAD_TEST_PACKAGE"]), path
     assert qapp.platformName() == os.environ["QT_QPA_PLATFORM"], qapp.platformName()
+    yield
+    # pytest-qt deletes the widgets of a test in the event loop of a later one. After the last test,
+    # its widgets would keep their models until the process ends.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 """
 SITE_CUSTOMIZE = """
 import sys
@@ -208,35 +215,40 @@ def wayland_compositor(weston: str) -> Generator[dict[str, str]]:
                 process.wait()
 
 
-def run_tests(
-    targets: list[str],
-    pytest_args: list[str],
-    env: dict[str, str],
-    stderr: TextIO | None = None,
-) -> None:
-    """Run pytest on several processes, and add to the coverage unless ``--no-cov`` is given."""
-    run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            *targets,
-            "-p",
-            PLUGIN_NAME,
-            f"--numprocesses={WORKERS}",
-            "--cov=src",
-            "--cov-append",
-            "--cov-report=",
-            "--cov-fail-under=0",
-            *pytest_args,
-        ],
-        env=env,
-        stderr=stderr,
-    )
+def run_tests(targets: list[str], pytest_args: list[str], env: dict[str, str]) -> None:
+    """Run pytest on several processes, and add to the coverage unless ``--no-cov`` is given.
+
+    Fail also if a process reports a leak or a memory error when it ends.
+    """
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        *targets,
+        "-p",
+        PLUGIN_NAME,
+        f"--numprocesses={WORKERS}",
+        "--cov=src",
+        "--cov-append",
+        "--cov-report=",
+        "--cov-fail-under=0",
+        *pytest_args,
+    ]
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as log:
+        try:
+            run(command, env=env, stderr=log)
+        finally:
+            log.seek(0)
+            reports = log.read()
+            sys.stderr.write(reports)
+    # pytest ignores how its processes end, once their tests have passed.
+    if ERROR_REPORT.search(reports):
+        msg = "The tests passed, but a process reported a leak or an error when it ended"
+        raise RuntimeError(msg)
 
 
-def run_sanitized_tests(pytest_args: list[str], env: dict[str, str], log: Path) -> None:
-    """Run the tests with the checked extensions, and fail if one of them reports an error."""
+def run_sanitized_tests(pytest_args: list[str], env: dict[str, str]) -> None:
+    """Run the tests with the checked extensions."""
     arguments = [
         "--no-cov",
         # An error stops the process: pytest would lose its report if it captured it.
@@ -245,16 +257,7 @@ def run_sanitized_tests(pytest_args: list[str], env: dict[str, str], log: Path) 
         "--ignore=tests/test_memory.py",
         *pytest_args,
     ]
-    try:
-        with log.open("w", encoding="utf-8") as stderr:
-            run_tests(["tests"], arguments, {**env, **SANITIZER_ENV}, stderr)
-    finally:
-        reports = log.read_text(encoding="utf-8", errors="replace")
-        sys.stderr.write(reports)
-    # pytest ignores how its processes end, once their tests have passed.
-    if SANITIZER_REPORT.search(reports):
-        msg = "The tests passed, but a process reported an error when it ended"
-        raise RuntimeError(msg)
+    run_tests(["tests"], arguments, {**env, **SANITIZER_ENV})
 
 
 def main() -> None:
@@ -287,7 +290,7 @@ def main() -> None:
         env.pop("QT_XCB_GL_INTEGRATION", None)
         if weston is None:  # with --sanitize
             env["LD_PRELOAD"] = find_sanitizers()
-            run_sanitized_tests(pytest_args, env, temp / "errors.log")
+            run_sanitized_tests(pytest_args, env)
             return
         run_tests(["tests"], pytest_args, env)
         with wayland_compositor(weston) as compositor:
