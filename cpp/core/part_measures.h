@@ -1,9 +1,9 @@
 #pragma once
 
-#include "model.h"
-#include "model_edges.h"
-#include "occt_threads.h"
-#include "part_faces.h"
+#include "core/occt_threads.h"
+#include "model/model.h"
+#include "model/model_edges.h"
+#include "model/part_faces.h"
 
 #include <algorithm>
 #include <array>

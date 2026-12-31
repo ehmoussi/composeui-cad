@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef _WIN32
-#include "occt_threads.h"
+#include "core/occt_threads.h"
 
 #include <algorithm>
 #include <vector>

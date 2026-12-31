@@ -1,9 +1,9 @@
 #pragma once
 
-#include "model.h"
-#include "model_keys.h"
-#include "occt_handle.h"
-#include "part_faces.h"
+#include "model/model.h"
+#include "model/model_keys.h"
+#include "model/occt_handle.h"
+#include "model/part_faces.h"
 
 #include <algorithm>
 #include <array>

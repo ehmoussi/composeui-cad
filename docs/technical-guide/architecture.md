@@ -4,8 +4,8 @@ ComposeUI CAD has three layers. Each one works without those below it in this ta
 
 | Layer | Code | Needs |
 | --- | --- | --- |
-| Geometry | `_core`, in `src/core.cpp`, and `composeui_cad` | OCCT |
-| Viewer | `_viewer`, in `src/viewer.cpp`, and `QtCadWidget` | OCCT, EGL on Linux or WGL on Windows, Qt for the widget |
+| Geometry | `_core`, in `cpp/core/core.cpp`, and `composeui_cad` | OCCT |
+| Viewer | `_viewer`, in `cpp/viewer/viewer.cpp`, and `QtCadWidget` | OCCT, EGL on Linux or WGL on Windows, Qt for the widget |
 | App | `composeui_cad.app`, with `GeometryView` | ComposeUI, and Qt to show the view |
 
 `_core` and `_viewer` are C++ extensions made with
@@ -16,7 +16,7 @@ library.
 
 - **The geometry does not load a display library.** A script on a server can read a file.
 - **The native code knows neither Qt nor ComposeUI.** The viewer draws in the current OpenGL
-  context. Only `src/gl_context.h` knows EGL and WGL.
+  context. Only `cpp/viewer/gl_context.h` knows EGL and WGL.
 - **`import composeui_cad` stays light.** A name that needs Qt, ComposeUI, or OpenGL loads it on its
   first use.
 - **An operation gives a new model.** It works on a copy of the shapes, because another thread can

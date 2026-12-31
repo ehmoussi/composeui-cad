@@ -1,7 +1,7 @@
 #pragma once
 
-#include "model_edges.h"
-#include "model_keys.h"
+#include "model/model_edges.h"
+#include "model/model_keys.h"
 
 #include <algorithm>
 #include <array>

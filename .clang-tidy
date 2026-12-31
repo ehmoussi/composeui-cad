@@ -22,7 +22,7 @@ Checks: >-
 # Removed: `auto f() -> int` is a matter of taste, common compilers support `#pragma once`, and the
 # last three are other names of bugprone-reserved-identifier and modernize-avoid-c-arrays.
 WarningsAsErrors: '*'
-HeaderFilterRegex: '/(src|tests)/[^/]+\.h$'
+HeaderFilterRegex: '/(cpp/[a-z]+|tests)/[^/]+\.h$'
 ExtraArgs:
   - -Wall
   - -Wextra

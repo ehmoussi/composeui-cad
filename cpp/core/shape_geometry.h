@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model_edges.h"
+#include "model/model_edges.h"
 
 #include <array>
 #include <cmath>

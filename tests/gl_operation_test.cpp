@@ -1,4 +1,4 @@
-#include "../src/gl_operation.h"
+#include "../cpp/viewer/gl_operation.h"
 
 #include <cassert>
 #include <exception>

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "model.h"
-#include "model_edges.h"
-#include "model_keys.h"
-#include "part_faces.h"
-#include "shape_geometry.h"
+#include "core/shape_geometry.h"
+#include "model/model.h"
+#include "model/model_edges.h"
+#include "model/model_keys.h"
+#include "model/part_faces.h"
 
 #include <algorithm>
 #include <cstddef>
