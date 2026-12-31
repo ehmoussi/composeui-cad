@@ -45,26 +45,30 @@ using composeui_cad::VertexItem;
 
 // The macro and the class wrappers of nanobind generate code that these checks reject.
 // NOLINTBEGIN(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)
-NB_MODULE(_core, m)
+namespace
 {
-  m.doc() = "Geometry of composeui-cad, without OpenGL";
 
-  // OCCT describes each file that it writes on the standard output. Keep its warnings and errors.
+// OCCT describes each file that it writes on the standard output. Keep its warnings and errors.
+void silence_occt()
+{
   for (const Handle(Message_Printer) &printer : Message::DefaultMessenger()->Printers())
   {
     printer->SetTraceLevel(Message_Warning);
   }
+}
 
+void bind_sequences(nb::module_ &m)
+{
   bind_sequence<PartItem>(m, "PartSequence");
   bind_sequence<FaceItem>(m, "FaceSequence");
   bind_sequence<EdgeItem>(m, "EdgeSequence");
   bind_sequence<VertexItem>(m, "VertexSequence");
   bind_sequence<AssemblyItem>(m, "AssemblySequence");
+}
 
-  bind_item<PartItem>(m, "Part", R"pbdoc(
-      A part of a model. Two objects are equal if they are the same part of the same model.
-  )pbdoc")
-      .def("__repr__",
+void bind_part_identity(nb::class_<PartItem> &part)
+{
+  part.def("__repr__",
            [](const nb::object &self) {
              return nb::str("Part(name={!r}, path={!r}, color={!r}, {} faces)")
                  .format(self.attr("name"), self.attr("path"), self.attr("color"),
@@ -90,13 +94,16 @@ NB_MODULE(_core, m)
       takes the one of the assembly above it. ``None`` if none of them has a name. A part that
       ``fuse_parts`` made has the name of its group.
   )pbdoc")
-      .def_prop_ro(
-          "path", [](const PartItem &item) { return to_tuple(item.part().path); }, R"pbdoc(
+      .def_prop_ro("path", [](const PartItem &item) { return to_tuple(item.part().path); }, R"pbdoc(
       The names of the assemblies that contain the part, from the whole model. It omits those without
       a name, and the one whose name the part takes. It is empty for a part that ``fuse_parts``
       made.
-  )pbdoc")
-      .def_prop_ro(
+  )pbdoc");
+}
+
+void bind_part_content(nb::class_<PartItem> &part)
+{
+  part.def_prop_ro(
           "assembly",
           [](const PartItem &item) -> std::optional<AssemblyItem> {
             const std::optional<int> number = item.part().assembly;
@@ -133,8 +140,12 @@ NB_MODULE(_core, m)
           "color", [](const PartItem &item) { return to_text(item.part().color); }, R"pbdoc(
       The color of most of its faces in the file, as ``#rrggbb``, or ``None``. ``Face.color`` gives
       the one of each face.
-  )pbdoc")
-      .def(
+  )pbdoc");
+}
+
+void bind_part_boundaries(nb::class_<PartItem> &part)
+{
+  part.def(
           "list_edges",
           [](const PartItem &item) {
             return make_boundary_items<EdgeItem>(item,
@@ -152,11 +163,21 @@ NB_MODULE(_core, m)
           R"pbdoc(
       List its vertices, each once.
   )pbdoc");
+}
 
-  bind_item<FaceItem>(m, "Face", R"pbdoc(
-      A face of a model. Two objects are equal if they are the same face of the same model.
-  )pbdoc")
-      .def("__repr__",
+void bind_part(nb::module_ &m)
+{
+  auto part = bind_item<PartItem>(m, "Part", R"pbdoc(
+      A part of a model. Two objects are equal if they are the same part of the same model.
+  )pbdoc");
+  bind_part_identity(part);
+  bind_part_content(part);
+  bind_part_boundaries(part);
+}
+
+void bind_face_identity(nb::class_<FaceItem> &face)
+{
+  face.def("__repr__",
            [](const FaceItem &item) { return nb::str("Face(index={})").format(item.index()); })
       .def_prop_ro(
           "index", [](const FaceItem &item) { return item.index(); }, R"pbdoc(
@@ -185,8 +206,12 @@ NB_MODULE(_core, m)
           R"pbdoc(
       List the parts that have the face. It is one part, or several that share the face after
       ``split_parts``.
-  )pbdoc")
-      .def("list_loops", &list_loops, R"pbdoc(
+  )pbdoc");
+}
+
+void bind_face_geometry(nb::class_<FaceItem> &face)
+{
+  face.def("list_loops", &list_loops, R"pbdoc(
       List the outlines of the face. The first one is the outer one. Each other one goes around a
       hole, or is the other end of a face that goes all around, such as the side of a tube. A face
       that has no outline gives an empty tuple.
@@ -218,7 +243,19 @@ NB_MODULE(_core, m)
       ``Torus``, or ``OtherSurface``. It is at the place of the face in the model, in millimeters.
       Some programs write a simple surface as a free-form one, which gives an ``OtherSurface``.
   )pbdoc");
+}
 
+void bind_face(nb::module_ &m)
+{
+  auto face = bind_item<FaceItem>(m, "Face", R"pbdoc(
+      A face of a model. Two objects are equal if they are the same face of the same model.
+  )pbdoc");
+  bind_face_identity(face);
+  bind_face_geometry(face);
+}
+
+void bind_loop(nb::module_ &m)
+{
   bind_item<LoopItem>(m, "Loop", R"pbdoc(
       An outline of a face: the outer one, or the one of a hole. Two objects are equal if they are
       the same outline of the same face. It has no key: find its face, or its edges.
@@ -249,12 +286,11 @@ NB_MODULE(_core, m)
       List its edges, in the order of the outline. An edge comes once, also the one that closes the
       side of a cylinder, which the outline follows twice.
   )pbdoc");
+}
 
-  bind_item<EdgeItem>(m, "Edge", R"pbdoc(
-      An edge of a model: the curve where faces meet, or where a surface ends. Two objects are equal
-      if they are the same edge of the same model.
-  )pbdoc")
-      .def("__repr__",
+void bind_edge_identity(nb::class_<EdgeItem> &edge)
+{
+  edge.def("__repr__",
            [](const EdgeItem &item) { return nb::str("Edge(index={})").format(item.index()); })
       .def_prop_ro(
           "index", [](const EdgeItem &item) { return item.index(); }, R"pbdoc(
@@ -285,8 +321,12 @@ NB_MODULE(_core, m)
           },
           R"pbdoc(
       List the parts whose faces have the edge.
-  )pbdoc")
-      .def(
+  )pbdoc");
+}
+
+void bind_edge_geometry(nb::class_<EdgeItem> &edge)
+{
+  edge.def(
           "list_vertices",
           [](const EdgeItem &item) {
             return make_boundary_items<VertexItem>(
@@ -305,11 +345,21 @@ NB_MODULE(_core, m)
       It is at the place of the edge in the model, in millimeters. The edge can be only a part of
       it: ``list_vertices`` gives its ends, and ``measure_length`` its length.
   )pbdoc");
+}
 
-  bind_item<VertexItem>(m, "Vertex", R"pbdoc(
-      A vertex of a model: a point where edges end. Two objects are equal if they are the same
-      vertex of the same model.
-  )pbdoc")
+void bind_edge(nb::module_ &m)
+{
+  auto edge = bind_item<EdgeItem>(m, "Edge", R"pbdoc(
+      An edge of a model: the curve where faces meet, or where a surface ends. Two objects are equal
+      if they are the same edge of the same model.
+  )pbdoc");
+  bind_edge_identity(edge);
+  bind_edge_geometry(edge);
+}
+
+void bind_vertex_identity(nb::class_<VertexItem> &vertex)
+{
+  vertex
       .def("__repr__",
            [](const VertexItem &item) { return nb::str("Vertex(index={})").format(item.index()); })
       .def_prop_ro(
@@ -320,7 +370,12 @@ NB_MODULE(_core, m)
       .def_prop_ro("key", &find_key<VertexItem>, R"pbdoc(
       A text that identifies the vertex in its file, to save, or ``None``. It works as ``Edge.key``,
       with ``CadModel.find_vertices``.
-  )pbdoc")
+  )pbdoc");
+}
+
+void bind_vertex_geometry(nb::class_<VertexItem> &vertex)
+{
+  vertex
       .def(
           "list_edges",
           [](const VertexItem &item) {
@@ -346,11 +401,21 @@ NB_MODULE(_core, m)
           R"pbdoc(
       Return its place in the model: x, y, and z, in millimeters.
   )pbdoc");
+}
 
-  bind_item<AssemblyItem>(m, "Assembly", R"pbdoc(
-      An assembly of a model: a group of parts and of other assemblies, which the file defines. Two
-      objects are equal if they are the same assembly of the same model.
-  )pbdoc")
+void bind_vertex(nb::module_ &m)
+{
+  auto vertex = bind_item<VertexItem>(m, "Vertex", R"pbdoc(
+      A vertex of a model: a point where edges end. Two objects are equal if they are the same
+      vertex of the same model.
+  )pbdoc");
+  bind_vertex_identity(vertex);
+  bind_vertex_geometry(vertex);
+}
+
+void bind_assembly_identity(nb::class_<AssemblyItem> &assembly)
+{
+  assembly
       .def("__repr__",
            [](const nb::object &self) {
              return nb::str("Assembly(name={!r}, {} assemblies, {} parts)")
@@ -374,7 +439,12 @@ NB_MODULE(_core, m)
           },
           R"pbdoc(
       The assembly that contains this one, or ``None`` for one of ``CadModel.assemblies``.
-  )pbdoc")
+  )pbdoc");
+}
+
+void bind_assembly_content(nb::class_<AssemblyItem> &assembly)
+{
+  assembly
       .def_prop_ro(
           "assemblies",
           [](const AssemblyItem &item) {
@@ -404,8 +474,21 @@ NB_MODULE(_core, m)
       List the parts in this assembly and in those that it contains, in the order of
       ``CadModel.parts``.
   )pbdoc");
+}
 
-  nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable())
+void bind_assembly(nb::module_ &m)
+{
+  auto assembly = bind_item<AssemblyItem>(m, "Assembly", R"pbdoc(
+      An assembly of a model: a group of parts and of other assemblies, which the file defines. Two
+      objects are equal if they are the same assembly of the same model.
+  )pbdoc");
+  bind_assembly_identity(assembly);
+  bind_assembly_content(assembly);
+}
+
+void bind_model_content(nb::class_<CadModel> &model)
+{
+  model
       // Python cannot change a model, so a copy can be the same object. ComposeUI copies the
       // default values of a view.
       .def("__copy__", [](const nb::object &self) { return self; })
@@ -440,7 +523,12 @@ NB_MODULE(_core, m)
           R"pbdoc(
       The assemblies that no other one contains, in the order of the file. Many files have one.
       It is empty if the file has no assembly, which is common for a single part.
-  )pbdoc")
+  )pbdoc");
+}
+
+void bind_model_search(nb::class_<CadModel> &model)
+{
+  model
       .def(
           "find_parts",
           [](const nb::object &self, const std::string &key) {
@@ -475,7 +563,12 @@ NB_MODULE(_core, m)
           nb::arg("key"), R"pbdoc(
       Find an assembly of the file from its ``Assembly.key``. The result has one assembly, or none
       if the key is unknown. The key must come from the same file, as in ``find_parts``.
-  )pbdoc")
+  )pbdoc");
+}
+
+void bind_model_boundaries(nb::class_<CadModel> &model)
+{
+  model
       .def("list_edges", &list_all<EdgeItem>, R"pbdoc(
       List the edges of the model, each once. The result is a sequence that creates each ``Edge``
       when it is read. The first call for an edge or a vertex of a model takes a little longer: it
@@ -489,7 +582,12 @@ NB_MODULE(_core, m)
   )pbdoc")
       .def("find_vertices", &find_by_key<VertexItem>, nb::arg("key"), R"pbdoc(
       Find what a vertex of the file became, from its ``Vertex.key``. It works as ``find_faces``.
-  )pbdoc")
+  )pbdoc");
+}
+
+void bind_model_losses(nb::class_<CadModel> &model)
+{
+  model
       .def_prop_ro("missing_shapes", &CadModel::missing_shapes, R"pbdoc(
       The number of missing shapes, by type: ``"boundary"``, ``"edge"``, ``"face"``, ``"solid"``, or
       ``"surface"``. A type without a missing shape has no key. Other losses can go unreported.
@@ -497,7 +595,19 @@ NB_MODULE(_core, m)
       .def_prop_ro("undefined_references", &CadModel::undefined_references, R"pbdoc(
       The number of references in the file to an entity that the file does not define.
   )pbdoc");
+}
 
+void bind_model(const nb::module_ &m)
+{
+  auto model = nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable());
+  bind_model_content(model);
+  bind_model_search(model);
+  bind_model_boundaries(model);
+  bind_model_losses(model);
+}
+
+void bind_operations(nb::module_ &m)
+{
   m.def("fuse_parts", &locked::fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &locked::split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,
@@ -511,5 +621,22 @@ NB_MODULE(_core, m)
   m.def("read_step", &locked::read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(
       Read a STEP file.
   )pbdoc");
+}
+
+} // namespace
+
+NB_MODULE(_core, m)
+{
+  m.doc() = "Geometry of composeui-cad, without OpenGL";
+  silence_occt();
+  bind_sequences(m);
+  bind_part(m);
+  bind_face(m);
+  bind_loop(m);
+  bind_edge(m);
+  bind_vertex(m);
+  bind_assembly(m);
+  bind_model(m);
+  bind_operations(m);
 }
 // NOLINTEND(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)

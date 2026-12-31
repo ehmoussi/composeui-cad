@@ -209,12 +209,51 @@ inline void apply_style(const Handle(AIS_ColoredShape) & shape, const FaceMap &f
   }
 }
 
+// Take a number that the model has and that no other group took. A group can name items that this
+// model does not have.
+inline bool take(const BoundaryIndex &index, int number, std::set<int> &taken)
+{
+  return index.has(number) && taken.insert(number).second;
+}
+
+inline std::vector<std::vector<gp_Pnt>> list_lines(const BoundaryIndex &index,
+                                                   const std::vector<int> &edges,
+                                                   std::set<int> &taken)
+{
+  std::vector<std::vector<gp_Pnt>> lines;
+  for (const int edge : edges)
+  {
+    if (take(index, edge, taken))
+    {
+      lines.push_back(list_points(TopoDS::Edge(index.get(edge))));
+    }
+  }
+  lines.erase(std::remove_if(lines.begin(), lines.end(),
+                             [](const std::vector<gp_Pnt> &line) { return line.empty(); }),
+              lines.end());
+  return lines;
+}
+
+inline std::vector<gp_Pnt> list_places(const BoundaryIndex &index, const std::vector<int> &vertices,
+                                       std::set<int> &taken)
+{
+  std::vector<gp_Pnt> places;
+  for (const int vertex : vertices)
+  {
+    if (take(index, vertex, taken))
+    {
+      places.push_back(BRep_Tool::Pnt(TopoDS::Vertex(index.get(vertex))));
+    }
+  }
+  return places;
+}
+
 // What the groups draw over the faces. The last group of an edge or a vertex wins.
 inline std::vector<Mark> make_marks(LazyBoundaries &lazy, const Style &style)
 {
   std::vector<Mark> marks;
-  std::set<int> marked_edges;
-  std::set<int> marked_vertices;
+  std::set<int> taken_edges;
+  std::set<int> taken_vertices;
   for (auto group = style.marks.rbegin(); group != style.marks.rend(); ++group)
   {
     const auto &[edges, vertices, color] = *group;
@@ -224,25 +263,8 @@ inline std::vector<Mark> make_marks(LazyBoundaries &lazy, const Style &style)
     mark.color = to_occt_color(color);
     mark.line_width = style.edge_width * MARK_WIDTH_SHARE;
     mark.point_size = style.edge_width * MARK_SIZE_SHARE;
-    for (const int edge : edges)
-    {
-      // A group can name items that this model does not have.
-      if (!boundaries.edges().has(edge) || !marked_edges.insert(edge).second)
-      {
-        continue;
-      }
-      if (auto line = list_points(TopoDS::Edge(boundaries.edges().get(edge))); !line.empty())
-      {
-        mark.lines.push_back(std::move(line));
-      }
-    }
-    for (const int vertex : vertices)
-    {
-      if (boundaries.vertices().has(vertex) && marked_vertices.insert(vertex).second)
-      {
-        mark.points.push_back(BRep_Tool::Pnt(TopoDS::Vertex(boundaries.vertices().get(vertex))));
-      }
-    }
+    mark.lines = list_lines(boundaries.edges(), edges, taken_edges);
+    mark.points = list_places(boundaries.vertices(), vertices, taken_vertices);
     marks.push_back(std::move(mark));
   }
   std::reverse(marks.begin(), marks.end()); // The last group is drawn over the others.

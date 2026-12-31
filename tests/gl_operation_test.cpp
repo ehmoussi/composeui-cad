@@ -9,14 +9,18 @@
 namespace
 {
 
-void test_gl_run_operation()
+void test_result_of_an_operation()
 {
   int restores = 0;
   constexpr int expected = 42;
   const int result = gl_run_operation([] { return expected; }, [&] { ++restores; });
   assert(result == expected);
   assert(restores == 1);
+}
 
+void test_failed_operation()
+{
+  int restores = 0;
   try
   {
     gl_run_operation([] { throw std::logic_error("operation error"); }, [&] { ++restores; });
@@ -26,8 +30,12 @@ void test_gl_run_operation()
   {
     assert(std::string(error.what()) == "operation error");
   }
-  assert(restores == 2);
+  assert(restores == 1);
+}
 
+void test_failed_restoration()
+{
+  int restores = 0;
   try
   {
     gl_run_operation([] {},
@@ -41,8 +49,12 @@ void test_gl_run_operation()
   {
     assert(std::string(error.what()) == "restore error");
   }
-  assert(restores == 3);
+  assert(restores == 1);
+}
 
+void test_failed_operation_and_restoration()
+{
+  int restores = 0;
   try
   {
     gl_run_operation([] { throw std::logic_error("operation error"); },
@@ -58,7 +70,7 @@ void test_gl_run_operation()
     assert(message.find("operation error") != std::string::npos);
     assert(message.find("restore error") != std::string::npos);
   }
-  assert(restores == 4);
+  assert(restores == 1);
 }
 
 } // namespace
@@ -67,7 +79,10 @@ int main()
 {
   try
   {
-    test_gl_run_operation();
+    test_result_of_an_operation();
+    test_failed_operation();
+    test_failed_restoration();
+    test_failed_operation_and_restoration();
   }
   catch (const std::exception &error)
   {

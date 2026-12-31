@@ -154,6 +154,44 @@ inline const TopoDS_Shape &find_shape(const CadModel &model, const Measured &ite
   return model.parts().at(static_cast<std::size_t>(number)).shape;
 }
 
+// An edge of a face does not need its curve: the face has its surface.
+inline void check_edge(const TopoDS_Shape &shape, const Measured &item)
+{
+  if (item.first == "edge")
+  {
+    check_curve(shape);
+  }
+}
+
+// For a part, compare the faces: for solids, OCCT would search each vertex of one inside the other,
+// which takes most of the time.
+inline TopoDS_Shape find_boundary(const TopoDS_Shape &shape, const Measured &item)
+{
+  return item.first == "part" ? find_faces(shape) : shape;
+}
+
+// The nearest points of two shapes
+struct NearestPoints
+{
+  gp_Pnt start;
+  gp_Pnt end;
+  double distance = 0.0;
+};
+
+inline NearestPoints find_nearest_points(const std::array<TopoDS_Shape, 2> &shapes)
+{
+  BRepExtrema_DistShapeShape search;
+  search.SetFlag(Extrema_ExtFlag_MIN);
+  search.SetMultiThread(can_use_threads());
+  search.LoadS1(shapes.front());
+  search.LoadS2(shapes.back());
+  if (!search.Perform() || search.NbSolution() == 0)
+  {
+    throw std::runtime_error("OCCT cannot find the distance between these shapes");
+  }
+  return {search.PointOnShape1(1), search.PointOnShape2(1), search.Value()};
+}
+
 // The distance is 0 if the shapes touch, overlap, or if one is inside a part.
 inline Distance measure_distance(const CadModel &model, const Measured &first,
                                  const Measured &second)
@@ -162,32 +200,10 @@ inline Distance measure_distance(const CadModel &model, const Measured &first,
   const TopoDS_Shape &other = find_shape(model, second);
   check_surfaces(shape);
   check_surfaces(other);
-  // An edge of a face does not need its curve: the face has its surface.
-  if (first.first == "edge")
-  {
-    check_curve(shape);
-  }
-  if (second.first == "edge")
-  {
-    check_curve(other);
-  }
-  // For a part, compare the faces: for solids, OCCT would search each vertex of one inside the
-  // other, which takes most of the time.
-  const auto find_boundary = [](const Measured &item, const TopoDS_Shape &whole) {
-    return item.first == "part" ? find_faces(whole) : whole;
-  };
-  BRepExtrema_DistShapeShape search;
-  search.SetFlag(Extrema_ExtFlag_MIN);
-  search.SetMultiThread(can_use_threads());
-  search.LoadS1(find_boundary(first, shape));
-  search.LoadS2(find_boundary(second, other));
-  if (!search.Perform() || search.NbSolution() == 0)
-  {
-    throw std::runtime_error("OCCT cannot find the distance between these shapes");
-  }
-  gp_Pnt start = search.PointOnShape1(1);
-  gp_Pnt end = search.PointOnShape2(1);
-  double distance = search.Value();
+  check_edge(shape, first);
+  check_edge(other, second);
+  auto [start, end, distance] =
+      find_nearest_points({find_boundary(shape, first), find_boundary(other, second)});
   if (distance <= Precision::Confusion())
   {
     distance = 0.0;
