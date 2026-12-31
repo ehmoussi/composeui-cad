@@ -48,6 +48,34 @@
 namespace composeui_cad
 {
 
+// Joins places into sets. The name of a set is its first place.
+class PlaceSets
+{
+public:
+  explicit PlaceSets(std::size_t size) : _set_of(size)
+  {
+    std::iota(_set_of.begin(), _set_of.end(), std::size_t{0});
+  }
+
+  [[nodiscard]] std::size_t find(std::size_t place) const
+  {
+    return _set_of.at(place);
+  }
+
+  void join(std::size_t place, std::size_t other)
+  {
+    const auto [first, second] = std::minmax({find(place), find(other)});
+    if (first != second)
+    {
+      std::replace(_set_of.begin(), _set_of.end(), second, first);
+    }
+  }
+
+private:
+  // By place
+  std::vector<std::size_t> _set_of;
+};
+
 // The name of a group and the numbers of its parts
 using PartGroup = std::pair<std::string, std::vector<int>>;
 
@@ -351,6 +379,20 @@ private:
     return images;
   }
 
+  // The faces of what a solid became
+  static ShapeIndex list_result_faces(BOPAlgo_Builder &builder, const TopoDS_Shape &solid)
+  {
+    ShapeIndex faces;
+    for (const TopoDS_Shape &piece : find_images(builder, solid))
+    {
+      for (const TopoDS_Shape &face : list_shapes(piece, TopAbs_FACE))
+      {
+        faces.Add(face);
+      }
+    }
+    return faces;
+  }
+
   // Give the origins of the faces, edges, and vertices of this part to what they became, and add
   // the colors of its faces to `colors`.
   void follow_part(BOPAlgo_Builder &builder, std::size_t number, ShapeColors &colors)
@@ -415,32 +457,19 @@ private:
   {
     BOPAlgo_Builder builder;
     cut(builder, intersections, numbers);
-    // The set of each part, by its place in `numbers`: the place of the first part in it
-    std::vector<std::size_t> set_of(numbers.size());
-    std::iota(set_of.begin(), set_of.end(), std::size_t{0});
+    PlaceSets sets(numbers.size());
     NCollection_DataMap<TopoDS_Shape, std::size_t, TopTools_ShapeMapHasher> owner_of_face;
     for (std::size_t place = 0; place < numbers.size(); ++place)
     {
-      for (const TopoDS_Shape &piece : find_images(builder, find_solid(numbers.at(place))))
+      for (const TopoDS_Shape &face : list_result_faces(builder, find_solid(numbers.at(place))))
       {
-        for (const TopoDS_Shape &face : list_shapes(piece, TopAbs_FACE))
-        {
-          if (const std::size_t *owner = owner_of_face.Seek(face); owner != nullptr)
-          {
-            const auto [first, second] = std::minmax({set_of.at(*owner), set_of.at(place)});
-            std::replace(set_of.begin(), set_of.end(), second, first);
-          }
-          else
-          {
-            owner_of_face.Bind(face, place);
-          }
-        }
+        sets.join(owner_of_face.TryBound(face, place), place);
       }
     }
     std::map<std::size_t, std::vector<std::size_t>> connected;
     for (std::size_t place = 0; place < numbers.size(); ++place)
     {
-      connected[set_of.at(place)].push_back(numbers.at(place));
+      connected[sets.find(place)].push_back(numbers.at(place));
     }
     return connected;
   }
@@ -513,6 +542,23 @@ private:
     _results.at(first).push_back(std::move(merged));
   }
 
+  // A piece of a part, with the colors of its faces among these ones
+  static Draft make_piece(const Draft &whole, const TopoDS_Shape &shape, const ShapeColors &colors)
+  {
+    Draft piece;
+    piece.part = whole.part;
+    piece.numbers = whole.numbers;
+    piece.part.shape = shape;
+    for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
+    {
+      if (const std::optional<FileColor> *color = colors.Seek(face); color != nullptr)
+      {
+        piece.colors.Bind(face, *color);
+      }
+    }
+    return piece;
+  }
+
   void split_solids(const std::vector<std::size_t> &numbers)
   {
     BOPAlgo_PaveFiller intersections;
@@ -537,18 +583,7 @@ private:
           continue;
         }
         places.Bind(shape, {number, pieces.size()});
-        Draft piece;
-        piece.part = draft.part;
-        piece.numbers = draft.numbers;
-        piece.part.shape = shape;
-        for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
-        {
-          if (const std::optional<FileColor> *color = colors.Seek(face); color != nullptr)
-          {
-            piece.colors.Bind(face, *color);
-          }
-        }
-        pieces.push_back(std::move(piece));
+        pieces.push_back(make_piece(draft, shape, colors));
       }
     }
   }

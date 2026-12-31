@@ -124,38 +124,11 @@ public:
   {
     try
     {
-      run_viewer_operation([&] {
-        const GlContext context = GlContext::get_current();
-        if (!context.exists())
-        {
-          throw std::runtime_error("A current OpenGL context is required");
-        }
-        _owner = context;
-
-        if (width <= 0 || height <= 0)
-        {
-          throw nanobind::value_error("Viewer dimensions must be positive");
-        }
-        create_driver();
-        _viewer = make_handle<V3d_Viewer>(_driver);
-        create_view(width, height);
-        add_lights();
-        _context = make_handle<AIS_InteractiveContext>(_viewer);
-        _context->SetAutoActivateSelection(false);
-      });
+      run_viewer_operation([&] { create(width, height); });
     }
     catch (...)
     {
-      gl_finish_operation(std::current_exception(), [&] {
-        if (!_driver.IsNull() && !has_owner_context())
-        {
-          quarantine_if_unsafe();
-        }
-        else
-        {
-          close();
-        }
-      });
+      gl_finish_operation(std::current_exception(), [&] { release(); });
     }
   }
 
@@ -435,6 +408,39 @@ public:
   }
 
 private:
+  void create(int width, int height)
+  {
+    const GlContext context = GlContext::get_current();
+    if (!context.exists())
+    {
+      throw std::runtime_error("A current OpenGL context is required");
+    }
+    _owner = context;
+    if (width <= 0 || height <= 0)
+    {
+      throw nanobind::value_error("Viewer dimensions must be positive");
+    }
+    create_driver();
+    _viewer = make_handle<V3d_Viewer>(_driver);
+    create_view(width, height);
+    add_lights();
+    _context = make_handle<AIS_InteractiveContext>(_viewer);
+    _context->SetAutoActivateSelection(false);
+  }
+
+  // Release what a failed creation left. It needs the owning context.
+  void release()
+  {
+    if (!_driver.IsNull() && !has_owner_context())
+    {
+      quarantine_if_unsafe();
+    }
+    else
+    {
+      close();
+    }
+  }
+
   void create_driver()
   {
     _driver = make_handle<BorrowedContextDriver>();

@@ -215,24 +215,32 @@ private:
     return model.IsNull() ? 0 : model->IdentLabel(entity);
   }
 
+  // What an entity describes, if it is a face or a solid
+  static std::optional<TopAbs_ShapeEnum> find_type(const Handle(Standard_Transient) & entity)
+  {
+    if (entity->IsKind(STANDARD_TYPE(StepShape_Face)) ||
+        entity->IsKind(STANDARD_TYPE(StepVisual_TessellatedFace)))
+    {
+      return TopAbs_FACE;
+    }
+    return entity->IsKind(STANDARD_TYPE(StepShape_SolidModel)) ? std::optional(TopAbs_SOLID)
+                                                               : std::nullopt;
+  }
+
   // Find the entity of each face and solid. An assembly can repeat them at several places.
   void find_entities()
   {
     visit_entities([&](const Handle(Transfer_TransientProcess) &process,
                        const Handle(Standard_Transient) &entity) {
-      const bool is_face = entity->IsKind(STANDARD_TYPE(StepShape_Face)) ||
-                           entity->IsKind(STANDARD_TYPE(StepVisual_TessellatedFace));
-      if (!is_face && !entity->IsKind(STANDARD_TYPE(StepShape_SolidModel)))
-      {
-        return;
-      }
-      const TopoDS_Shape result = TransferBRep::ShapeResult(process, entity);
+      const std::optional<TopAbs_ShapeEnum> type = find_type(entity);
+      const TopoDS_Shape result =
+          type ? TransferBRep::ShapeResult(process, entity) : TopoDS_Shape();
       if (result.IsNull())
       {
         return;
       }
       // OCCT can cut a face or a solid.
-      for (const TopoDS_Shape &shape : list_shapes(result, is_face ? TopAbs_FACE : TopAbs_SOLID))
+      for (const TopoDS_Shape &shape : list_shapes(result, *type))
       {
         _entities.TryBind(shape.Located(TopLoc_Location()), find_number(entity));
       }

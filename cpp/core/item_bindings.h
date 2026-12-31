@@ -126,6 +126,40 @@ nanobind::class_<Item> bind_item(nanobind::module_ &m, const char *name, const c
   )pbdoc");
 }
 
+// A negative index counts from the end, as in Python.
+template <typename Item> Item get_item(const ItemSequence<Item> &items, std::ptrdiff_t index)
+{
+  const auto size = static_cast<std::ptrdiff_t>(items.size());
+  if (index < -size || index >= size)
+  {
+    throw nanobind::index_error("There is no item at this index");
+  }
+  return items.get(static_cast<std::size_t>(index < 0 ? index + size : index));
+}
+
+template <typename Item>
+nanobind::tuple get_slice(const ItemSequence<Item> &items, const nanobind::slice &slice)
+{
+  const auto [start, stop, step, length] = slice.compute(items.size());
+  nanobind::list result;
+  for (std::size_t count = 0; count < length; ++count)
+  {
+    const auto place = start + static_cast<std::ptrdiff_t>(count) * step;
+    result.append(items.get(static_cast<std::size_t>(place)));
+  }
+  return nanobind::tuple(result);
+}
+
+template <typename Item> std::size_t find_place(const ItemSequence<Item> &items, const Item &item)
+{
+  const std::optional<std::size_t> place = items.find(item);
+  if (!place)
+  {
+    throw nanobind::value_error("The item is not here");
+  }
+  return *place;
+}
+
 // The methods of `collections.abc.Sequence`. Python iterates with `__getitem__` and its error.
 template <typename Item> void bind_sequence(nanobind::module_ &m, const char *name)
 {
@@ -141,26 +175,8 @@ template <typename Item> void bind_sequence(nanobind::module_ &m, const char *na
           nanobind::is_operator())
       .def("__hash__", &Items::hash)
       .def("__len__", &Items::size)
-      .def("__getitem__",
-           [](const Items &items, std::ptrdiff_t place) {
-             const auto size = static_cast<std::ptrdiff_t>(items.size());
-             if (place < -size || place >= size)
-             {
-               throw nanobind::index_error("There is no item at this index");
-             }
-             return items.get(static_cast<std::size_t>(place < 0 ? place + size : place));
-           })
-      .def("__getitem__",
-           [](const Items &items, const nanobind::slice &slice) {
-             const auto [start, stop, step, length] = slice.compute(items.size());
-             nanobind::list result;
-             for (std::size_t count = 0; count < length; ++count)
-             {
-               const auto place = start + static_cast<std::ptrdiff_t>(count) * step;
-               result.append(items.get(static_cast<std::size_t>(place)));
-             }
-             return nanobind::tuple(result);
-           })
+      .def("__getitem__", &get_item<Item>)
+      .def("__getitem__", &get_slice<Item>)
       .def(
           "__contains__",
           [](const Items &items, const nanobind::handle &other) {
@@ -169,14 +185,7 @@ template <typename Item> void bind_sequence(nanobind::module_ &m, const char *na
           },
           nanobind::arg().none())
       .def("count", [](const Items &items, const Item &item) { return items.find(item) ? 1 : 0; })
-      .def("index", [](const Items &items, const Item &item) {
-        const std::optional<std::size_t> place = items.find(item);
-        if (!place)
-        {
-          throw nanobind::value_error("The item is not here");
-        }
-        return *place;
-      });
+      .def("index", &find_place<Item>);
 }
 
 } // namespace composeui_cad

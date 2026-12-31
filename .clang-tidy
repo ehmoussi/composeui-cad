@@ -53,6 +53,9 @@ ExtraArgs:
   - -Wnon-virtual-dtor
   - -Woverloaded-virtual
 CheckOptions:
+  # A function does one thing: see `.agents/skills/cpp-style/SKILL.md`.
+  readability-function-size.LineThreshold: 40
+  readability-function-cognitive-complexity.Threshold: 10
   # `nanobind/nanobind.h` includes nanobind's other headers. The `stl` headers register conversions
   # to Python types, and the code does not name what they define.
   misc-include-cleaner.IgnoreHeaders: 'nanobind/.*'
