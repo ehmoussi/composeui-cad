@@ -9,12 +9,10 @@
 #include <utility>
 #include <vector>
 
-#include <BRep_Tool.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
-#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
 

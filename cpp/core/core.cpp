@@ -9,22 +9,29 @@
 #include "core/item_bindings.h"
 #include "core/locked_operations.h"
 #include "core/model_items.h"
+#include "core/part_measures.h"
+#include "core/part_operations.h"
 #include "core/shape_geometry.h"
 #include "model/model.h"
 #include "model/model_edges.h"
 
+#include <array>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <BRep_Tool.hxx>
 #include <Message.hxx>
 #include <Message_Printer.hxx>
 #include <TopoDS.hxx>
+#include <gp_Pnt.hxx>
 
 namespace nb = nanobind;
 namespace locked = composeui_cad::locked;
 using composeui_cad::AssemblyItem;
+using composeui_cad::bind_copies;
 using composeui_cad::bind_item;
 using composeui_cad::bind_sequence;
 using composeui_cad::CadModel;
@@ -33,11 +40,15 @@ using composeui_cad::FaceItem;
 using composeui_cad::find_by_key;
 using composeui_cad::find_key;
 using composeui_cad::ItemSequence;
+using composeui_cad::ItemType;
 using composeui_cad::list_all;
 using composeui_cad::list_loops;
 using composeui_cad::LoopItem;
 using composeui_cad::make_boundary_items;
 using composeui_cad::make_items;
+using composeui_cad::Measured;
+using composeui_cad::NearestPoints;
+using composeui_cad::PartGroup;
 using composeui_cad::PartItem;
 using composeui_cad::to_text;
 using composeui_cad::to_tuple;
@@ -489,10 +500,6 @@ void bind_assembly(nb::module_ &m)
 void bind_model_content(nb::class_<CadModel> &model)
 {
   model
-      // Python cannot change a model, so a copy can be the same object. ComposeUI copies the
-      // default values of a view.
-      .def("__copy__", [](const nb::object &self) { return self; })
-      .def("__deepcopy__", [](const nb::object &self, const nb::handle & /*memo*/) { return self; })
       .def_prop_ro(
           "parts",
           [](const nb::object &self) {
@@ -600,22 +607,82 @@ void bind_model_losses(nb::class_<CadModel> &model)
 void bind_model(const nb::module_ &m)
 {
   auto model = nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable());
+  bind_copies(model); // ComposeUI copies the default values of a view.
   bind_model_content(model);
   bind_model_search(model);
   bind_model_boundaries(model);
   bind_model_losses(model);
 }
 
+// The type of an item and its number, as Python gives them
+using NamedItem = std::pair<std::string, int>;
+
+ItemType to_item_type(const std::string &name)
+{
+  if (name == "part")
+  {
+    return ItemType::part;
+  }
+  if (name == "face")
+  {
+    return ItemType::face;
+  }
+  if (name == "edge")
+  {
+    return ItemType::edge;
+  }
+  if (name == "vertex")
+  {
+    return ItemType::vertex;
+  }
+  throw std::invalid_argument("Unknown type of item: " + name);
+}
+
+Measured to_measured(const NamedItem &item)
+{
+  return {to_item_type(item.first), item.second};
+}
+
+using Point = std::array<double, 3>;
+
+Point to_array(const gp_Pnt &point)
+{
+  return {point.X(), point.Y(), point.Z()};
+}
+
+// It runs without the GIL: it must not use a Python object.
+std::pair<double, std::pair<Point, Point>> measure_distance(const CadModel &model,
+                                                            const NamedItem &first,
+                                                            const NamedItem &second)
+{
+  const NearestPoints nearest =
+      locked::measure_distance(model, to_measured(first), to_measured(second));
+  return {nearest.distance, {to_array(nearest.start), to_array(nearest.end)}};
+}
+
+// It runs without the GIL: it must not use a Python object.
+CadModel fuse_parts(const CadModel &model,
+                    const std::vector<std::pair<std::string, std::vector<int>>> &groups)
+{
+  std::vector<PartGroup> part_groups;
+  part_groups.reserve(groups.size());
+  for (const auto &[name, parts] : groups)
+  {
+    part_groups.push_back({name, parts});
+  }
+  return locked::fuse_parts(model, part_groups);
+}
+
 void bind_operations(nb::module_ &m)
 {
-  m.def("fuse_parts", &locked::fuse_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &locked::split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,
         nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_area", &locked::measure_area, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_length", &locked::measure_length, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_volume", &locked::measure_volume, nb::call_guard<nb::gil_scoped_release>());
-  m.def("measure_distance", &locked::measure_distance, nb::call_guard<nb::gil_scoped_release>());
+  m.def("measure_distance", &measure_distance, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_step", &locked::write_step, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_brep", &locked::write_brep, nb::call_guard<nb::gil_scoped_release>());
   m.def("read_step", &locked::read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(

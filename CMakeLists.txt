@@ -35,7 +35,17 @@ target_link_libraries(model PRIVATE TKernel TKBRep)
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
 nanobind_add_module(_core
     cpp/core/core.cpp
+    cpp/core/item_bindings.cpp
+    cpp/core/locked_operations.cpp
+    cpp/core/missing_shapes.cpp
+    cpp/core/model_items.cpp
+    cpp/core/occt_threads.cpp
+    cpp/core/part_measures.cpp
     cpp/core/part_operations.cpp
+    cpp/core/part_reader.cpp
+    cpp/core/part_writer.cpp
+    cpp/core/segfault_guard.cpp
+    cpp/core/shape_geometry.cpp
 )
 target_link_libraries(_core PRIVATE
     model

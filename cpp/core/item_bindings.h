@@ -1,23 +1,14 @@
 #pragma once
 
 #include "core/model_items.h"
-#include "core/shape_geometry.h"
 #include "model/model.h"
 #include "model/model_edges.h"
 #include "model/model_keys.h"
 
 #include <cstddef>
-#include <cstdint>
-#include <iomanip>
-#include <ios>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <vector>
-
-#include <TopoDS.hxx>
-#include <TopoDS_Face.hxx>
-#include <TopoDS_Shape.hxx>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -36,20 +27,7 @@ template <typename T> nanobind::tuple to_tuple(const std::vector<T> &values)
   return nanobind::tuple(items);
 }
 
-inline std::optional<std::string> to_text(const std::optional<FileColor> &color)
-{
-  if (!color)
-  {
-    return std::nullopt;
-  }
-  std::ostringstream text;
-  text << '#' << std::hex << std::setfill('0');
-  for (const std::uint8_t share : *color)
-  {
-    text << std::setw(2) << static_cast<int>(share);
-  }
-  return text.str();
-}
+std::optional<std::string> to_text(const std::optional<FileColor> &color);
 
 template <typename Item>
 nanobind::tuple make_items(const nanobind::object &owner, const CadModel &model,
@@ -94,29 +72,24 @@ template <typename Item> std::optional<std::string> find_key(const Item &item)
                 : std::nullopt;
 }
 
-inline nanobind::tuple list_loops(const FaceItem &face)
+nanobind::tuple list_loops(const FaceItem &face);
+
+// Python cannot change these objects, so a copy can be the same object.
+template <typename T> void bind_copies(nanobind::class_<T> &bound)
 {
-  const TopoDS_Face &shape = TopoDS::Face(face.shape());
-  const FaceLimits limits = find_limits(shape);
-  nanobind::list loops;
-  int rank = 0;
-  for (const TopoDS_Shape &wire : list_wires(shape))
-  {
-    loops.append(LoopItem(face, rank, wire, limits));
-    ++rank;
-  }
-  return nanobind::tuple(loops);
+  bound.def("__copy__", [](const nanobind::object &self) { return self; })
+      .def("__deepcopy__",
+           [](const nanobind::object &self, const nanobind::handle & /*memo*/) { return self; });
 }
 
 // What the items of a model have in common. Two objects are equal if they are the same item of the
-// same model. Python cannot change them, so a copy can be the same object.
+// same model.
 template <typename Item>
 nanobind::class_<Item> bind_item(nanobind::module_ &m, const char *name, const char *doc)
 {
-  return nanobind::class_<Item>(m, name, doc)
-      .def("__copy__", [](const nanobind::object &self) { return self; })
-      .def("__deepcopy__",
-           [](const nanobind::object &self, const nanobind::handle & /*memo*/) { return self; })
+  auto bound = nanobind::class_<Item>(m, name, doc);
+  bind_copies(bound);
+  bound
       .def(
           "__eq__", [](const Item &item, const Item &other) { return item.is_same(other); },
           nanobind::is_operator())
@@ -124,6 +97,7 @@ nanobind::class_<Item> bind_item(nanobind::module_ &m, const char *name, const c
       .def_prop_ro("model", [](const Item &item) { return item.owner(); }, R"pbdoc(
       The model that has it. The model stays in memory as long as this object.
   )pbdoc");
+  return bound;
 }
 
 // A negative index counts from the end, as in Python.
@@ -164,10 +138,9 @@ template <typename Item> std::size_t find_place(const ItemSequence<Item> &items,
 template <typename Item> void bind_sequence(nanobind::module_ &m, const char *name)
 {
   using Items = ItemSequence<Item>;
-  nanobind::class_<Items>(m, name)
-      .def("__copy__", [](const nanobind::object &self) { return self; })
-      .def("__deepcopy__",
-           [](const nanobind::object &self, const nanobind::handle & /*memo*/) { return self; })
+  auto bound = nanobind::class_<Items>(m, name);
+  bind_copies(bound);
+  bound
       .def("__repr__",
            [](const nanobind::object &self) { return nanobind::repr(nanobind::tuple(self)); })
       .def(

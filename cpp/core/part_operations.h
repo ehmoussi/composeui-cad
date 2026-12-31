@@ -3,14 +3,17 @@
 #include "model/model.h"
 
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace composeui_cad
 {
 
-// The name of a group and the numbers of its parts
-using PartGroup = std::pair<std::string, std::vector<int>>;
+struct PartGroup
+{
+  std::string name;
+  // By their numbers, from 0
+  std::vector<int> parts;
+};
 
 // Each group gives one part for the parts that touch each other by a face or overlap.
 CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups);
