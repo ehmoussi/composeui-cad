@@ -89,7 +89,7 @@ public:
     Document document;
     run_protected([&] { document = read_document(); });
     add_other_faces(document);
-    std::vector<std::pair<int, FaceOrigin>> origins = find_origins(document.parts);
+    FaceOrigins::Pairs origins = find_origins(document.parts);
     PartList list;
     list.parts = std::move(document.parts);
     list.file = std::make_shared<const FileStructure>(std::move(document.file));
@@ -604,10 +604,9 @@ private:
   }
 
   // The place of each face in the file. A face that several parts share has one in each of them.
-  [[nodiscard]] std::vector<std::pair<int, FaceOrigin>> find_origins(
-      const std::vector<Part> &parts) const
+  [[nodiscard]] FaceOrigins::Pairs find_origins(const std::vector<Part> &parts) const
   {
-    std::vector<std::pair<int, FaceOrigin>> origins;
+    FaceOrigins::Pairs origins;
     origins.reserve(static_cast<std::size_t>(_faces.Extent()));
     for (const Part &part : parts)
     {
@@ -616,7 +615,7 @@ private:
       {
         const int entity = find_entity(_faces(face + 1));
         const int rank = ++counts[entity];
-        origins.push_back({face, {part.key, entity, entity != 0 && rank == 1 ? 0 : rank}});
+        origins.push_back({{part.key, entity, entity != 0 && rank == 1 ? 0 : rank}, face});
       }
     }
     return origins;

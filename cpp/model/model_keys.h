@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -209,6 +210,64 @@ std::vector<int> find_values(const std::vector<std::pair<Key, int>> &pairs, cons
     values.push_back(pair->second);
   }
   return values;
+}
+
+// The places in the file of the faces, edges, or vertices of a model, by their number from 0. One
+// that several others became has several places. One that an operation created has none.
+template <typename Origin> class OriginIndex
+{
+public:
+  using Pairs = std::vector<std::pair<Origin, int>>;
+
+  OriginIndex(int size, Pairs pairs)
+      : _pairs(std::move(pairs)), _keys(static_cast<std::size_t>(size))
+  {
+    std::sort(_pairs.begin(), _pairs.end());
+    // The smallest place gives the key: a face that comes from several has the key of the one whose
+    // part is first in the file.
+    for (auto pair = _pairs.rbegin(); pair != _pairs.rend(); ++pair)
+    {
+      _keys.at(static_cast<std::size_t>(pair->second)) = pair->first;
+    }
+  }
+  // What gives the key of an item
+  [[nodiscard]] const std::optional<Origin> &key(int number) const
+  {
+    return _keys.at(static_cast<std::size_t>(number));
+  }
+  // The items that come from this place, in increasing order
+  [[nodiscard]] std::vector<int> find(const Origin &origin) const
+  {
+    return find_values(_pairs, origin);
+  }
+  // All the places of each item, which give the next model its keys
+  [[nodiscard]] std::vector<std::vector<Origin>> list() const
+  {
+    std::vector<std::vector<Origin>> origins(_keys.size());
+    for (const auto &[origin, number] : _pairs)
+    {
+      origins.at(static_cast<std::size_t>(number)).push_back(origin);
+    }
+    return origins;
+  }
+
+private:
+  // Sorted, for the searches by key
+  Pairs _pairs;
+  std::vector<std::optional<Origin>> _keys;
+};
+
+using FaceOrigins = OriginIndex<FaceOrigin>;
+using BoundaryOrigins = OriginIndex<BoundaryOrigin>;
+
+// What gives the key of a face, which always comes from the file
+inline const FaceOrigin &get_key_origin(const FaceOrigins &origins, int face)
+{
+  if (const std::optional<FaceOrigin> &origin = origins.key(face))
+  {
+    return *origin;
+  }
+  throw std::logic_error("A face of the model has no place in the file");
 }
 
 } // namespace composeui_cad

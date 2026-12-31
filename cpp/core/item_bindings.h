@@ -82,13 +82,14 @@ nanobind::tuple find_by_key(const nanobind::object &owner, const std::string &ke
 {
   const auto &model = nanobind::cast<const CadModel &>(owner);
   const std::optional<BoundaryOrigin> origin = parse_boundary_key(*model.file(), key, Item::MARK);
-  return make_items<Item>(owner, model,
-                          origin ? Item::find_index(model).find(*origin) : std::vector<int>());
+  return make_items<Item>(
+      owner, model, origin ? Item::find_index(model).origins().find(*origin) : std::vector<int>());
 }
 
 template <typename Item> std::optional<std::string> find_key(const Item &item)
 {
-  const std::optional<BoundaryOrigin> &origin = Item::find_index(item.model()).key(item.index());
+  const std::optional<BoundaryOrigin> &origin =
+      Item::find_index(item.model()).origins().key(item.index());
   return origin ? std::optional(make_boundary_key(*item.model().file(), *origin, Item::MARK))
                 : std::nullopt;
 }
