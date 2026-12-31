@@ -3,8 +3,8 @@
 #include "model/model.h"
 #include "model/number.h"
 
-#include <cstdint>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include <gp_Pnt.hxx>
@@ -22,20 +22,8 @@ double measure_length(const CadModel &model, const std::vector<EdgeNumber> &edge
 // Nothing if the part is not a closed solid
 std::optional<double> measure_volume(const CadModel &model, PartNumber part);
 
-enum class ItemType : std::uint8_t
-{
-  part,
-  face,
-  edge,
-  vertex,
-};
-
-// An item of a model, by its number
-struct Measured
-{
-  ItemType type;
-  int number;
-};
+// An item of a model
+using Measured = std::variant<PartNumber, FaceNumber, EdgeNumber, VertexNumber>;
 
 // The point of each of two shapes where their distance is the smallest
 struct NearestPoints

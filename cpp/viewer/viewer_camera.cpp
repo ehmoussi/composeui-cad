@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include <tuple>
 #include <vector>
 
 #include <AIS_InteractiveContext.hxx>
@@ -27,11 +26,6 @@ namespace composeui_cad
 {
 namespace
 {
-
-gp_Pnt to_point(const Vector &vector)
-{
-  return std::make_from_tuple<gp_Pnt>(vector);
-}
 
 // The sine of the angle below which two directions are parallel.
 constexpr double PARALLEL = 1e-6;
@@ -91,27 +85,22 @@ void Viewer::fit_all()
   run_operation([&] { fit_shown(); });
 }
 
-void Viewer::fit(const Vector &direction, const Vector &view_up)
+void Viewer::fit(const gp_Vec &direction, const gp_Vec &view_up)
 {
   run_operation([&] {
-    check_directions(to_vec(direction), to_vec(view_up));
+    check_directions(direction, view_up);
     const Handle(Graphic3d_Camera) &camera = _view->Camera();
     const gp_Pnt center = camera->Center();
-    look(center.Translated(to_vec(direction).Normalized() * camera->Distance()), center,
-         to_vec(view_up));
+    look(center.Translated(direction.Normalized() * camera->Distance()), center, view_up);
     fit_shown();
   });
 }
 
 void Viewer::set_camera(const Camera &camera)
 {
-  const auto &[position, focal_point, view_up] = camera;
-  const gp_Pnt eye = to_point(position);
-  const gp_Pnt center = to_point(focal_point);
-  const gp_Vec upward = to_vec(view_up);
   run_operation([&] {
-    check_directions(gp_Vec(center, eye), upward);
-    look(eye, center, upward);
+    check_directions(gp_Vec(camera.focal_point, camera.position), camera.view_up);
+    look(camera.position, camera.focal_point, camera.view_up);
     _view->AutoZFit();
   });
 }
@@ -120,10 +109,7 @@ Camera Viewer::camera()
 {
   return run_operation([&]() -> Camera {
     const Handle(Graphic3d_Camera) &camera = _view->Camera();
-    const gp_Pnt eye = camera->Eye();
-    const gp_Pnt &center = camera->Center();
-    const gp_Dir &view_up = camera->Up();
-    return {to_vector(eye.XYZ()), to_vector(center.XYZ()), to_vector(view_up.XYZ())};
+    return {camera->Eye(), camera->Center(), camera->Up()};
   });
 }
 

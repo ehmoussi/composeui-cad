@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from typing_extensions import TypeAlias
 
 from composeui_cad._core import CadModel
@@ -5,6 +7,7 @@ from composeui_cad._numbers import EdgeNumber, FaceNumber, VertexNumber
 
 _Vector: TypeAlias = tuple[float, float, float]
 _Color: TypeAlias = tuple[float, float, float]
+# As `ColoredFaces` and `ColoredMarks`, or a plain tuple
 _FaceGroup: TypeAlias = tuple[list[FaceNumber], _Color]
 _MarkGroup: TypeAlias = tuple[list[EdgeNumber], list[VertexNumber], _Color]
 
@@ -24,8 +27,8 @@ class Viewer:
     def display(
         self,
         model: CadModel,
-        groups: list[_FaceGroup] | None = None,
-        marks: list[_MarkGroup] | None = None,
+        groups: Sequence[_FaceGroup] | None = None,
+        marks: Sequence[_MarkGroup] | None = None,
     ) -> None: ...
     def clear(self) -> None: ...
     def set_background(self, color: _Color) -> None: ...
@@ -35,10 +38,10 @@ class Viewer:
         has_edges: bool,
         edge_width: float,
         edge_color: _Color,
-        groups: list[_FaceGroup],
+        groups: Sequence[_FaceGroup],
         other_opacity: float,
         has_file_colors: bool,
-        marks: list[_MarkGroup],
+        marks: Sequence[_MarkGroup],
     ) -> None: ...
     # Rotate around the center of gravity of the surface if the view shows the whole model, else
     # around the point of the model under this pixel, or the same center beside the model. Hidden

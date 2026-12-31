@@ -148,7 +148,7 @@ private:
   void add_other_faces(Document &document);
 
   // The place of each face in the file. A face that several parts share has one in each of them.
-  [[nodiscard]] FaceOrigins::Pairs find_origins(const std::vector<Part> &parts) const;
+  [[nodiscard]] FaceOrigins::Entries find_origins(const std::vector<Part> &parts) const;
 
   FaceShapes _faces;
   std::vector<bool> _is_used;

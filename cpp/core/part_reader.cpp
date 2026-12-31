@@ -226,7 +226,7 @@ PartList PartReader::read(const TopoDS_Shape &shape)
   Document document;
   run_protected([&] { document = read_document(); });
   add_other_faces(document);
-  FaceOrigins::Pairs origins = find_origins(document.parts);
+  FaceOrigins::Entries origins = find_origins(document.parts);
   PartList list;
   list.parts = std::move(document.parts);
   list.file = std::make_shared<const FileStructure>(std::move(document.file));
@@ -557,9 +557,9 @@ void PartReader::add_other_faces(Document &document)
   add_part_of_faces({}, "~", all, {}, document);
 }
 
-FaceOrigins::Pairs PartReader::find_origins(const std::vector<Part> &parts) const
+FaceOrigins::Entries PartReader::find_origins(const std::vector<Part> &parts) const
 {
-  FaceOrigins::Pairs origins;
+  FaceOrigins::Entries origins;
   origins.reserve(static_cast<std::size_t>(_faces.size()));
   for (const Part &part : parts)
   {

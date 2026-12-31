@@ -50,7 +50,7 @@ struct PartList
   std::vector<Part> parts;
   std::shared_ptr<const FileStructure> file;
   // The places of the faces in the file. Each face has at least one.
-  FaceOrigins::Pairs face_origins;
+  FaceOrigins::Entries face_origins;
   // Those of the edges and vertices, if an operation made the parts
   std::optional<ChangedOrigins> changed_origins;
 };
@@ -169,11 +169,11 @@ private:
   // The first part of each face, or none before the constructor finds it
   std::vector<std::optional<PartNumber>> _part_of_face;
   // The faces that several parts share, which are few, each with a part after the first one
-  std::vector<std::pair<FaceNumber, PartNumber>> _other_parts;
+  std::vector<Entry<FaceNumber, PartNumber>> _other_parts;
   // The parts of each assembly, by its number
   std::vector<std::vector<PartNumber>> _parts_of_assembly;
   // Sorted, for the searches by key: a part can come from several of the file
-  std::vector<std::pair<FilePartNumber, PartNumber>> _parts_by_key;
+  std::vector<Entry<FilePartNumber, PartNumber>> _parts_by_key;
   std::shared_ptr<LazyBoundaries> _boundaries;
 };
 

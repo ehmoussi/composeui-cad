@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from enum import Enum
 from typing import Literal
 
 from typing_extensions import TypeAlias
@@ -6,11 +7,17 @@ from typing_extensions import TypeAlias
 from composeui_cad._geometry import Curve, Surface
 from composeui_cad._numbers import EdgeNumber, FaceNumber, PartNumber, VertexNumber
 
+class ItemType(Enum):
+    PART = 0
+    FACE = 1
+    EDGE = 2
+    VERTEX = 3
+
 _Measured: TypeAlias = (
-    tuple[Literal["part"], PartNumber]
-    | tuple[Literal["face"], FaceNumber]
-    | tuple[Literal["edge"], EdgeNumber]
-    | tuple[Literal["vertex"], VertexNumber]
+    tuple[Literal[ItemType.PART], PartNumber]
+    | tuple[Literal[ItemType.FACE], FaceNumber]
+    | tuple[Literal[ItemType.EDGE], EdgeNumber]
+    | tuple[Literal[ItemType.VERTEX], VertexNumber]
 )
 
 # What the properties of a model and its items give. `composeui_cad` registers them as `Sequence`.

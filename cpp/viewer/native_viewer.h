@@ -18,7 +18,6 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -36,21 +35,14 @@
 namespace composeui_cad
 {
 
-// A point or a direction in the space of the model.
-using Vector = std::tuple<double, double, double>;
-
-// The position, the focal point, and the direction that is up on the screen.
-using Camera = std::tuple<Vector, Vector, Vector>;
-
-inline gp_Vec to_vec(const Vector &vector)
+// What a camera looks at, and from where, in the space of the model
+struct Camera
 {
-  return std::make_from_tuple<gp_Vec>(vector);
-}
-
-inline Vector to_vector(const gp_XYZ &coordinates)
-{
-  return {coordinates.X(), coordinates.Y(), coordinates.Z()};
-}
+  gp_Pnt position;
+  gp_Pnt focal_point;
+  // The direction that is up on the screen
+  gp_Vec view_up;
+};
 
 class ViewerInvalidError : public std::runtime_error
 {
@@ -147,7 +139,7 @@ public:
   void fit_all();
 
   // Show the whole model from a side: `direction` goes from the model to the camera.
-  void fit(const Vector &direction, const Vector &view_up);
+  void fit(const gp_Vec &direction, const gp_Vec &view_up);
 
   void set_camera(const Camera &camera);
 

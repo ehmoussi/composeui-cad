@@ -407,10 +407,10 @@ Draft make_piece(const Draft &whole, const TopoDS_Shape &shape, const ShapeColor
 
 // The origins of these faces, edges, or vertices of the new model
 template <typename ItemNumber, typename Origin>
-typename OriginIndex<Origin, ItemNumber>::Pairs collect_origins(const ShapeIndex &shapes,
-                                                                const OriginMap<Origin> &origins)
+typename OriginIndex<Origin, ItemNumber>::Entries collect_origins(const ShapeIndex &shapes,
+                                                                  const OriginMap<Origin> &origins)
 {
-  typename OriginIndex<Origin, ItemNumber>::Pairs result;
+  typename OriginIndex<Origin, ItemNumber>::Entries result;
   result.reserve(static_cast<std::size_t>(shapes.Extent()));
   ItemNumber number;
   for (const TopoDS_Shape &shape : shapes)
@@ -419,7 +419,7 @@ typename OriginIndex<Origin, ItemNumber>::Pairs collect_origins(const ShapeIndex
     {
       for (const Origin &origin : *own)
       {
-        result.emplace_back(origin, number);
+        result.push_back({origin, number});
       }
     }
     ++number;

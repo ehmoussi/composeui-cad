@@ -18,8 +18,8 @@
 #include "model/number_caster.h" // IWYU pragma: keep
 
 #include <array>
+#include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,12 +39,13 @@ using composeui_cad::bind_item;
 using composeui_cad::bind_sequence;
 using composeui_cad::CadModel;
 using composeui_cad::EdgeItem;
+using composeui_cad::EdgeNumber;
 using composeui_cad::FaceItem;
+using composeui_cad::FaceNumber;
 using composeui_cad::FilePartNumber;
 using composeui_cad::find_by_key;
 using composeui_cad::find_key;
 using composeui_cad::ItemSequence;
-using composeui_cad::ItemType;
 using composeui_cad::list_all;
 using composeui_cad::list_loops;
 using composeui_cad::LoopItem;
@@ -58,6 +59,7 @@ using composeui_cad::PartNumber;
 using composeui_cad::to_text;
 using composeui_cad::to_tuple;
 using composeui_cad::VertexItem;
+using composeui_cad::VertexNumber;
 
 // The macro and the class wrappers of nanobind generate code that these checks reject.
 // NOLINTBEGIN(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)
@@ -620,33 +622,32 @@ void bind_model(const nb::module_ &m)
   bind_model_losses(model);
 }
 
+enum class ItemType : std::uint8_t
+{
+  part,
+  face,
+  edge,
+  vertex,
+};
+
 // The type of an item and its number, as Python gives them
-using NamedItem = std::pair<std::string, int>;
+using MeasuredTuple = std::pair<ItemType, int>;
 
-ItemType to_item_type(const std::string &name)
+Measured to_measured(const MeasuredTuple &item)
 {
-  if (name == "part")
+  const auto &[type, number] = item;
+  switch (type)
   {
-    return ItemType::part;
+  case ItemType::face:
+    return FaceNumber(number);
+  case ItemType::edge:
+    return EdgeNumber(number);
+  case ItemType::vertex:
+    return VertexNumber(number);
+  case ItemType::part:
+    break;
   }
-  if (name == "face")
-  {
-    return ItemType::face;
-  }
-  if (name == "edge")
-  {
-    return ItemType::edge;
-  }
-  if (name == "vertex")
-  {
-    return ItemType::vertex;
-  }
-  throw std::invalid_argument("Unknown type of item: " + name);
-}
-
-Measured to_measured(const NamedItem &item)
-{
-  return {to_item_type(item.first), item.second};
+  return PartNumber(number);
 }
 
 using Point = std::array<double, 3>;
@@ -658,8 +659,8 @@ Point to_array(const gp_Pnt &point)
 
 // It runs without the GIL: it must not use a Python object.
 std::pair<double, std::pair<Point, Point>> measure_distance(const CadModel &model,
-                                                            const NamedItem &first,
-                                                            const NamedItem &second)
+                                                            const MeasuredTuple &first,
+                                                            const MeasuredTuple &second)
 {
   const NearestPoints nearest =
       locked::measure_distance(model, to_measured(first), to_measured(second));
@@ -681,6 +682,11 @@ CadModel fuse_parts(const CadModel &model,
 
 void bind_operations(nb::module_ &m)
 {
+  nb::enum_<ItemType>(m, "ItemType")
+      .value("PART", ItemType::part)
+      .value("FACE", ItemType::face)
+      .value("EDGE", ItemType::edge)
+      .value("VERTEX", ItemType::vertex);
   m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &locked::split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,

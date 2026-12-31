@@ -10,6 +10,7 @@
 #include <array>
 #include <optional>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -87,26 +88,36 @@ bool is_inside(const gp_Pnt &point, const TopoDS_Shape &shape)
          BRepClass3d_SolidClassifier(*solid, point, Precision::Confusion()).State() == TopAbs_IN;
 }
 
+const TopoDS_Shape &get_shape(const CadModel &model, PartNumber part)
+{
+  return model.part(part).shape;
+}
+
+const TopoDS_Shape &get_shape(const CadModel &model, FaceNumber face)
+{
+  return model.faces().get(face);
+}
+
+const TopoDS_Shape &get_shape(const CadModel &model, EdgeNumber edge)
+{
+  return model.boundaries().edges().get(edge);
+}
+
+const TopoDS_Shape &get_shape(const CadModel &model, VertexNumber vertex)
+{
+  return model.boundaries().vertices().get(vertex);
+}
+
 const TopoDS_Shape &find_shape(const CadModel &model, const Measured &item)
 {
-  switch (item.type)
-  {
-  case ItemType::face:
-    return model.faces().get(FaceNumber(item.number));
-  case ItemType::edge:
-    return model.boundaries().edges().get(EdgeNumber(item.number));
-  case ItemType::vertex:
-    return model.boundaries().vertices().get(VertexNumber(item.number));
-  case ItemType::part:
-    break;
-  }
-  return model.part(PartNumber(item.number)).shape;
+  return std::visit([&](auto number) -> const TopoDS_Shape & { return get_shape(model, number); },
+                    item);
 }
 
 // An edge of a face does not need its curve: the face has its surface.
 void check_edge(const TopoDS_Shape &shape, const Measured &item)
 {
-  if (item.type == ItemType::edge)
+  if (std::holds_alternative<EdgeNumber>(item))
   {
     check_curve(shape);
   }
@@ -116,7 +127,7 @@ void check_edge(const TopoDS_Shape &shape, const Measured &item)
 // which takes most of the time.
 TopoDS_Shape find_boundary(const TopoDS_Shape &shape, const Measured &item)
 {
-  return item.type == ItemType::part ? find_faces(shape) : shape;
+  return std::holds_alternative<PartNumber>(item) ? find_faces(shape) : shape;
 }
 
 NearestPoints find_nearest_points(const std::array<TopoDS_Shape, 2> &shapes)

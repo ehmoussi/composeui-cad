@@ -28,6 +28,7 @@ from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
+from composeui_cad._numbers import ColoredFaces, ColoredMarks
 from composeui_cad._orientation_axes import OrientationAxes
 from composeui_cad._qt_platform import explain_missing_context, select_egl
 from composeui_cad._up_axis import turn_up
@@ -133,26 +134,33 @@ def _check_directions(sight: Vector, view_up: Vector) -> None:
         raise ValueError(msg)
 
 
+class _FoundItem(NamedTuple):
+    """What the viewer finds under a pixel, and the point of the model there."""
+
+    item: Face | Edge | Vertex
+    point: Vector
+
+
 @overload
 def _get_item(
     items: Sequence[Face], found: tuple[FaceNumber, Vector] | None
-) -> tuple[Face | Edge | Vertex, Vector] | None: ...
+) -> _FoundItem | None: ...
 @overload
 def _get_item(
     items: Sequence[Edge], found: tuple[EdgeNumber, Vector] | None
-) -> tuple[Face | Edge | Vertex, Vector] | None: ...
+) -> _FoundItem | None: ...
 @overload
 def _get_item(
     items: Sequence[Vertex], found: tuple[VertexNumber, Vector] | None
-) -> tuple[Face | Edge | Vertex, Vector] | None: ...
+) -> _FoundItem | None: ...
 def _get_item(
     items: Sequence[Face | Edge | Vertex], found: tuple[int, Vector] | None
-) -> tuple[Face | Edge | Vertex, Vector] | None:
+) -> _FoundItem | None:
     """Return the item that the viewer gives by its number, and the point."""
     if found is None:
         return None
     number, point = found
-    return items[number], point
+    return _FoundItem(items[number], point)
 
 
 @overload
@@ -580,7 +588,7 @@ class QtCadWidget(QOpenGLWidget):
 
     def _list_groups(
         self, model: CadModel | None, palette: QPalette | None = None
-    ) -> list[tuple[list[FaceNumber], tuple[float, float, float]]]:
+    ) -> list[ColoredFaces]:
         """List the numbers of the faces of this model in each group, with the color of the group.
 
         The faces of another model are ignored: their numbers would be those of other faces.
@@ -588,7 +596,7 @@ class QtCadWidget(QOpenGLWidget):
         if not self._groups_color_faces():
             return []
         return [
-            (_list_numbers(group.faces, model), self._get_color(group, palette))
+            ColoredFaces(_list_numbers(group.faces, model), self._get_color(group, palette))
             for group in self._groups
         ]
 
@@ -597,14 +605,14 @@ class QtCadWidget(QOpenGLWidget):
 
     def _list_marks(
         self, model: CadModel | None, palette: QPalette | None = None
-    ) -> list[tuple[list[EdgeNumber], list[VertexNumber], tuple[float, float, float]]]:
+    ) -> list[ColoredMarks]:
         """List the numbers of the edges and the vertices in the same way."""
-        marks: list[tuple[list[EdgeNumber], list[VertexNumber], tuple[float, float, float]]] = []
+        marks: list[ColoredMarks] = []
         for group in self._groups:
             edges = _list_numbers(group.edges, model)
             vertices = _list_numbers(group.vertices, model)
             if edges or vertices:
-                marks.append((edges, vertices, self._get_color(group, palette)))
+                marks.append(ColoredMarks(edges, vertices, self._get_color(group, palette)))
         return marks
 
     def _get_color(self, group: FaceGroup, palette: QPalette | None) -> tuple[float, float, float]:
@@ -688,14 +696,12 @@ class QtCadWidget(QOpenGLWidget):
                 return Pick(item, point, next(iter(item.list_parts()), None))
         return None  # also after an error, which is reported
 
-    def _find_item(
-        self, viewer: Viewer, x: int, y: int
-    ) -> tuple[Face | Edge | Vertex, Vector] | None:
+    def _find_item(self, viewer: Viewer, x: int, y: int) -> _FoundItem | None:
         model = self._model
         if model is None:
             return None
         place, reach = (x, y), _REACH * self.devicePixelRatioF()
-        found: tuple[Face | Edge | Vertex, Vector] | None = None
+        found: _FoundItem | None = None
         # The model lists its items first: this releases the GIL, and the viewer needs them.
         if self._pickable.vertices:
             found = _get_item(model.list_vertices(), viewer.pick_vertex(place, reach))
