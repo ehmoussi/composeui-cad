@@ -6,7 +6,8 @@ description: "Use when writing, changing, reviewing, or auditing composeui-cad t
 # Test Audit
 
 `make test` runs all the tests on X11, then the widget tests on native Wayland, with software
-OpenGL. `AGENTS.md` ("Tests") gives the commands and their limits. Do not claim that a CI workflow
+OpenGL. `AGENTS.md` ("Tests") gives the commands, and `docs/technical-guide/development.md`
+("Run the tests") their limits. Do not claim that a CI workflow
 or hardware rendering works until it is checked.
 
 ## Authoring gate
@@ -118,7 +119,8 @@ bug. For a broad audit, report the evidence of each test that you delete.
 4. Run `make test-memory-errors` after a change of C++ code that uses pointers, indices, or
    lifetimes.
 5. Run `make check` and `git diff --check`. `make check-python` is enough when no C or C++ changes.
-6. Run the full `make test` on the final code. Compare passed and skipped counts with the
-   previous run, and explain a difference.
+6. The CI of the pull request runs the full `make test`: do not run it before. Say until
+   then that the full suite and the coverage did not run. Once it ran, compare its passed and
+   skipped counts with those of `main`, and explain a difference.
 7. Report the checks that ran and those that could not. Coverage is a signal, not proof of a
    useful assertion.

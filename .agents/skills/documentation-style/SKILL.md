@@ -20,7 +20,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 | `docs/technical-guide/` | Contributors | The build, the tests, the architecture, and the native viewer |
 | `CHANGELOG.md`, `ROADMAP.md` | Users of the package | What changed in each version, and what comes next |
 | Docstrings and `.pyi` files | Callers of the Python API | The contract at its point of use |
-| `AGENTS.md` | Coding agents | Setup, commands, architecture, and project rules |
+| `AGENTS.md` | Coding agents | The commands, and the rules that most tasks need. Each session reads it whole: a test limits its length |
 | `.agents/skills/*/SKILL.md` | Coding agents | One focused workflow |
 
 - The site of `docs/` is built with Sphinx (`make docs`). Its API reference comes from the
@@ -75,8 +75,8 @@ Keep these distinctions:
 
 For substantive edits, check `src/composeui_cad/`, `cpp/`, `CMakeLists.txt`, `pyproject.toml`, and
 `Makefile` as relevant. Verify an inherited Makefile target before you suggest it;
-`docs/technical-guide/development.md` records the current limitations. If a claim looks wrong, check the code and say that you corrected a
-fact.
+`docs/technical-guide/development.md` records the current limitations. If a claim looks wrong, check
+the code and say that you corrected a fact.
 
 ## Workflow
 
@@ -86,6 +86,7 @@ fact.
 4. Compare claims, examples, links, and qualifications with the source. Run changed examples
    with `uv run` and check documented commands when practical.
 5. Run `git diff --check` for tracked changes; check new files for whitespace as well.
-6. Report checks performed and any that could not run. A documentation-only change needs
-   `make docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of `README.md` or
-   `docs/getting-started.md`. It does not need the full `make test`.
+6. Report checks performed and any that could not run. A documentation-only change needs `make
+   docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of `README.md` or
+   `docs/getting-started.md`, or `-k test_agent_instructions` if it changes `AGENTS.md` or a skill.
+   It does not need the full `make test`.

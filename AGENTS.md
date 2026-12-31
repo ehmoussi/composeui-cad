@@ -13,8 +13,8 @@ nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and 
 
 - Use `uv`; the project supports Python 3.9 and later, and `.python-version` pins 3.9.
 - Run Python tools through `uv run` rather than a global installation.
-- `docs/technical-guide/development.md` explains each command: what it needs, what it checks, and
-  what it does not see. It also describes the CI and the wheels.
+- `docs/technical-guide/development.md` explains the main commands: what each one needs, what it
+  checks, and what it does not see. It also describes the CI and the wheels.
 
 ```bash
 make download-occt        # fetch and SHA-256-verify OCCT V8_0_1 into vendors/occt
@@ -40,7 +40,8 @@ make download-step-examples  # add sample STEP files to that list, in vendors/st
 ```
 
 - Do not edit or commit the sources of OCCT in `vendors/`. `make build-occt` applies the patches of
-  `patches/occt/` to them. Ask the user before you add one.
+  `patches/occt/` to them. Ask the user before you add one:
+  `docs/technical-guide/development.md` says what a patch must hold.
 - Do not run `make clean` without reading it first: it removes build artifacts, and searches
   the entire working tree, including the downloaded dependencies.
 - Never push a tag, and never start `.github/workflows/release.yml`: the user releases.
@@ -96,9 +97,6 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
 - **An exception does not cross a Qt callback.** A paint, input, or initialization callback
   reports its error through a signal and an attribute, such as `initialization_failed` and
   `initialization_error`. It reports the same error once until a retry, a close, or a success.
-- **`read_step`, operations, and measurements run without the GIL, one at a time.** Their C++ code
-  must not use a Python object. They take their common lock after they release the GIL, through
-  `run_operation` for an operation: the other order can block every thread.
 - **Treat each memory leak as a bug, and check with a test that there is none.** ComposeUI will use
   the package in a web server, whose process runs for a long time. Add each new operation on a model
   to `tests/test_memory.py`, which repeats it and counts the memory that it keeps. Do the same there
@@ -106,14 +104,6 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
   `tests/test_model_lifetime.py` does. A nanobind `leaked` message at exit, or memory that grows
   when the same work is repeated, needs its cause, a fix, and a test that fails without the fix.
   Never call one harmless without this measure.
-- **OCCT uses its own threads only through `can_use_threads`.** OCCT waits forever for a thread that
-  does not exist, in a process created with `fork` or when the system limits them. Give its result
-  to each parallel setting of OCCT.
-- **`SegfaultGuard` protects code that holds no OCCT lock.** A crash jumps over C++ destructors, so
-  a lock would stay closed. `STEPControl_Reader::ReadFile` holds one and stays outside the guard.
-- **`PartReader` never converts a shape again, and never reads another file.** The conversion of the
-  shapes stays the one of `STEPControl_Reader`, so the numbers of the faces do not change. Names and
-  colors come after it, each protected on its own: a damaged color must not lose the shapes.
 - **An operation on parts works on a copy of the shapes, and gives a new model.** OCCT can change
   the shapes that it receives, while another thread displays them. A measurement reads the shapes in
   place: call only functions of OCCT that do not change them.
@@ -128,16 +118,15 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
   starts from 0. OCCT counts from 1: only `ItemShapes` converts these numbers. Create a number from
   an `int` only where Python or OCCT gives it, and from a place in the list of all the items with
   `Number::at`.
+- **The C++ code has more rules,** for the common lock, the threads and the crashes of OCCT, the
+  reading of a file, and the edges and vertices of a model: see "Rules of the native code" in the
+  `cpp-style` skill.
 - **A key identifies an object in its file, and an operation keeps it.** It holds the numbers of the
   STEP entities. Where they are missing or not enough, it adds a place in the file, never a number
   of the model, which an operation changes. A new operation gives each new part and face its
   origins, from the history of OCCT. Keep numbers for each face, not a text: `make_face_key` and
   `make_boundary_key` create it when Python reads it. Users save keys, so a change of their format
   is a breaking change.
-- **A model finds its edges and vertices on their first use,** through `CadModel::boundaries()`. Do
-  not use it while you read a file. The key of an edge or a vertex is the one of a face and its rank
-  there in the file, or only a rank for one that is in no face. An operation follows them with the
-  history of OCCT, and never counts the ranks again. One that it creates has no key.
 - **A new file replaces the old one only when it is complete.** Write beside the target, then rename
   it.
 - **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
@@ -147,16 +136,18 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
 
 ## Skills
 
-Load the relevant skill before starting the work it covers:
+Load the skill of `.agents/skills/` before you start the work that it covers, and again in a new
+session. It holds rules that this file does not repeat.
 
-- `documentation-style`: create, edit, move, or review documentation, docstrings,
-  `AGENTS.md`, or repository skills.
-- `state-machines`: add, change, review, or debug order-dependent state, including native
-  ownership and lifetimes, callbacks, threads, locks, files, and cleanup.
-- `cpp-style`: write, change, or review C++ code.
-- `test-audit`: write, change, review, or audit tests, including binding and packaging tests.
-- `performance`: change code whose cost grows with the model or runs at each frame or input
-  event, or propose a speed-up.
+| Before you | Load |
+| --- | --- |
+| Write, change, or review C++ code | `cpp-style` |
+| Add, change, review, or debug order-dependent state: native ownership and lifetimes, callbacks, threads, locks, files, and cleanup | `state-machines` |
+| Change code whose cost grows with the model or runs at each frame or input event, or propose a speed-up | `performance` |
+| Write, change, review, or audit a test, including binding and packaging tests | `test-audit` |
+| Report a change as done, or decide what to do with a problem that you found | `review-findings` |
+| Push a branch, or open, rebase, or follow a pull request | `pull-request` |
+| Create, edit, move, or review documentation, a docstring, this file, or a skill | `documentation-style` |
 
 Keep these skills consistent with the repository when its build, architecture, or workflows
 change. Do not assume that a feature mentioned as a future example is already implemented.
@@ -215,17 +206,14 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Explain a function, class, or file in one line before the plan relies on its name.
 - After approval, do all of the plan. Never ask for permission to change tests or documentation:
   write those that the change needs, also when the plan did not name them. Ask again only when the
-  work must leave the plan: another design, or a change of the public API that the plan did not name.
-- Before you report the work done, start subagents to review the whole diff: one for each skill
-  that applies, except `documentation-style`, one for the documentation, and one for the checks. The
-  one for the documentation searches the documents and docstrings for text that no longer matches
-  the code. The one for the checks looks for a check that the diff makes less strict: a mode or a
-  rule of mypy, Pyright, Pyrefly, Ruff, clang-format, or clang-tidy, a file that a check no longer
-  reads, a coverage threshold, or a new `noqa`, `type: ignore`, or `NOLINT`. Report each
-  check made less strict to the user, unless they already agreed to it. The one for `performance`
-  also looks for ways to make the changed code faster or use less memory, and not only for what
-  became slower. Give each subagent the diff and its task, not your conclusions. Check each finding
-  in the code before you act on it.
+  work must leave the plan: another design, or a change of the public API that the plan did not
+  name.
+- Before you report the work done, load the `review-findings` skill, and have subagents review the
+  whole diff as it says.
+- Each time you or a subagent find a defect, a limitation, or a slowness, also outside your work,
+  decide with the `review-findings` skill whether to fix it or to propose an issue. Do not leave it
+  as a remark. A small fix that this skill allows needs no new plan. Never open an issue for a
+  security hole, as issues are public: tell the user only.
 
 ## Tests
 
@@ -247,8 +235,7 @@ change. Do not assume that a feature mentioned as a future example is already im
 - After a change to a C++ file in `cpp/`, run
   `uv sync --group dev --reinstall-package composeui-cad` before you use the editable package.
   `make test` builds its own extensions.
-- Before you push, run the tests that the change affects, `make check`, and `make typecheck`. The
-  CI of the pull request runs the full suite. Report each check that could not run.
+- The CI of the pull request runs the full suite: do not run it before.
 
 ## Documentation
 
@@ -272,19 +259,10 @@ change. Do not assume that a feature mentioned as a future example is already im
 
 ## Pull requests
 
-Every change goes through a pull request. Never commit or push on `main`. The user merges each pull
-request: never merge one.
-
+- Every change goes through a pull request. Never commit or push on `main`. The user merges each
+  pull request: never merge one.
+- Start the branch from an up-to-date `origin/main`.
 - Open a pull request only with the user's agreement. Later pushes that fix what its CI or its
   review finds need no question.
-- A pull request holds closely related changes, a commit each. Start its branch from an up-to-date
-  `origin/main`. It is complete when it opens: its tests, documentation, and `CHANGELOG.md` line are
-  there.
-- The title is the commit's subject, or one subject that covers the commits. The body says what was
-  wrong or missing, what changes, and which tests cover it. Write it for a reviewer who did not see
-  the conversation: no "I", "you", or "as asked".
-- After a push, follow the CI until it passes, or until each failure left is one that the branch
-  does not cause. Show that `main` fails in the same way before you say so.
-- When two open pull requests conflict, the one with the smaller number goes first. The other stays
-  a draft until then, rebased on the branch of the first one. Find a conflict with `git fetch origin
-  pull/N/head` and `git merge-tree --write-tree --name-only --no-messages FETCH_HEAD HEAD`.
+- Load the `pull-request` skill before you push, open, rebase, or update one. It holds the checks to
+  run first, and what to do with two that conflict.
