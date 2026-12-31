@@ -4,6 +4,7 @@
 #include "model/model.h"
 #include "model/model_edges.h"
 #include "model/model_keys.h"
+#include "model/number.h"
 #include "model/part_faces.h"
 
 #include <algorithm>
@@ -30,12 +31,12 @@ inline std::size_t hash_number(const CadModel &model, std::size_t number)
 // A part, a face, an edge, or another item of a model, as Python sees it: the model and a number.
 // Python creates one when a program asks for it, and the model does not know it. It keeps its model
 // alive.
-class ModelItem
+template <typename ItemNumber> class ModelItem
 {
 public:
   // The number must be one of the model.
-  ModelItem(nanobind::object owner, const CadModel &model, int index)
-      : _owner(std::move(owner)), _model(&model), _index(index)
+  ModelItem(nanobind::object owner, const CadModel &model, ItemNumber number)
+      : _owner(std::move(owner)), _model(&model), _number(number)
   {
   }
   // The Python object of the model
@@ -47,46 +48,46 @@ public:
   {
     return *_model;
   }
-  [[nodiscard]] int index() const
+  [[nodiscard]] ItemNumber number() const
   {
-    return _index;
+    return _number;
   }
   [[nodiscard]] std::size_t hash() const
   {
-    return hash_number(*_model, static_cast<std::size_t>(_index));
+    return hash_number(*_model, _number.index());
   }
   [[nodiscard]] bool is_same(const ModelItem &other) const
   {
-    return _model == other._model && _index == other._index;
+    return _model == other._model && _number == other._number;
   }
 
 private:
   nanobind::object _owner;
   const CadModel *_model;
-  int _index;
+  ItemNumber _number;
 };
 
-class PartItem : public ModelItem
+class PartItem : public ModelItem<PartNumber>
 {
 public:
   using ModelItem::ModelItem;
   [[nodiscard]] const Part &part() const
   {
-    return model().parts().at(static_cast<std::size_t>(index()));
+    return model().part(number());
   }
 };
 
-class FaceItem : public ModelItem
+class FaceItem : public ModelItem<FaceNumber>
 {
 public:
   using ModelItem::ModelItem;
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
-    return model().faces()(index() + 1);
+    return model().faces().get(number());
   }
   [[nodiscard]] std::optional<FileColor> color() const
   {
-    return find_shown_color(model(), index());
+    return find_shown_color(model(), number());
   }
 };
 
@@ -144,55 +145,55 @@ private:
 // thread can already be finding them.
 const Boundaries &load_boundaries(const CadModel &model);
 
-class EdgeItem : public ModelItem
+class EdgeItem : public ModelItem<EdgeNumber>
 {
 public:
   using ModelItem::ModelItem;
   static constexpr char MARK = EDGE_MARK;
-  static const BoundaryIndex &find_index(const CadModel &model)
+  static const EdgeIndex &find_index(const CadModel &model)
   {
     return load_boundaries(model).edges();
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
-    return find_index(model()).get(index());
+    return find_index(model()).get(number());
   }
-  [[nodiscard]] std::vector<int> list_parts() const
+  [[nodiscard]] std::vector<PartNumber> list_parts() const
   {
-    return model().parts_of_edge(index());
+    return model().parts_of_edge(number());
   }
 };
 
-class VertexItem : public ModelItem
+class VertexItem : public ModelItem<VertexNumber>
 {
 public:
   using ModelItem::ModelItem;
   static constexpr char MARK = VERTEX_MARK;
-  static const BoundaryIndex &find_index(const CadModel &model)
+  static const VertexIndex &find_index(const CadModel &model)
   {
     return load_boundaries(model).vertices();
   }
   [[nodiscard]] const TopoDS_Shape &shape() const
   {
-    return find_index(model()).get(index());
+    return find_index(model()).get(number());
   }
-  [[nodiscard]] std::vector<int> list_parts() const
+  [[nodiscard]] std::vector<PartNumber> list_parts() const
   {
-    return model().parts_of_vertex(index());
+    return model().parts_of_vertex(number());
   }
 };
 
-class AssemblyItem : public ModelItem
+class AssemblyItem : public ModelItem<AssemblyNumber>
 {
 public:
   using ModelItem::ModelItem;
   [[nodiscard]] const Assembly &assembly() const
   {
-    return model().file()->assemblies.at(static_cast<std::size_t>(index()));
+    return model().file()->assemblies.at(number().index());
   }
   [[nodiscard]] const std::string &key() const
   {
-    return model().file()->assembly_keys.get(index());
+    return model().file()->assembly_keys.get(number());
   }
 };
 
@@ -201,13 +202,16 @@ public:
 template <typename Item> class ItemSequence
 {
 public:
+  using ItemNumber = decltype(std::declval<Item>().number());
+
   // All those of the model, whose numbers go from 0 to `size`
   ItemSequence(nanobind::object owner, const CadModel &model, std::size_t size)
       : _owner(std::move(owner)), _model(&model), _size(size)
   {
   }
   // Those that have these numbers, in increasing order. The model owns the numbers.
-  ItemSequence(nanobind::object owner, const CadModel &model, const std::vector<int> &numbers)
+  ItemSequence(nanobind::object owner, const CadModel &model,
+               const std::vector<ItemNumber> &numbers)
       : _owner(std::move(owner)), _model(&model), _numbers(&numbers), _size(numbers.size())
   {
   }
@@ -227,13 +231,12 @@ public:
       return *_numbers == *other._numbers;
     }
     // One of them has all the items. The numbers increase, so the last one tells about the others.
-    const std::vector<int> *numbers = _numbers != nullptr ? _numbers : other._numbers;
-    return numbers == nullptr || numbers->empty() ||
-           static_cast<std::size_t>(numbers->back()) == _size - 1;
+    const std::vector<ItemNumber> *numbers = _numbers != nullptr ? _numbers : other._numbers;
+    return numbers == nullptr || numbers->empty() || numbers->back().index() == _size - 1;
   }
   [[nodiscard]] std::size_t hash() const
   {
-    const std::size_t first = _size == 0 ? 0 : static_cast<std::size_t>(number(0));
+    const std::size_t first = _size == 0 ? 0 : number(0).index();
     return hash_number(*_model, first) + _size;
   }
   [[nodiscard]] Item get(std::size_t place) const
@@ -248,10 +251,10 @@ public:
     }
     if (_numbers == nullptr)
     {
-      return static_cast<std::size_t>(item.index());
+      return item.number().index();
     }
-    const auto place = std::lower_bound(_numbers->begin(), _numbers->end(), item.index());
-    if (place == _numbers->end() || *place != item.index())
+    const auto place = std::lower_bound(_numbers->begin(), _numbers->end(), item.number());
+    if (place == _numbers->end() || *place != item.number())
     {
       return std::nullopt;
     }
@@ -259,14 +262,14 @@ public:
   }
 
 private:
-  [[nodiscard]] int number(std::size_t place) const
+  [[nodiscard]] ItemNumber number(std::size_t place) const
   {
-    return _numbers == nullptr ? static_cast<int>(place) : _numbers->at(place);
+    return _numbers == nullptr ? ItemNumber::at(place) : _numbers->at(place);
   }
 
   nanobind::object _owner;
   const CadModel *_model;
-  const std::vector<int> *_numbers = nullptr;
+  const std::vector<ItemNumber> *_numbers = nullptr;
   std::size_t _size;
 };
 

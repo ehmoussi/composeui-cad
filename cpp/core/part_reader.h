@@ -3,6 +3,7 @@
 #include "model/model.h"
 #include "model/model_edges.h"
 #include "model/model_keys.h"
+#include "model/number.h"
 #include "model/part_faces.h"
 
 #include <map>
@@ -120,34 +121,36 @@ private:
 
   // Add the assemblies above a part that are not in the file yet. Return the one that contains the
   // part. `known` has the number of each assembly by the identifier of its node.
-  std::optional<int> add_assemblies(const XCAFPrs_DocumentExplorer &explorer,
-                                    std::map<std::string, int> &known, FileStructure &file) const;
+  std::optional<AssemblyNumber> add_assemblies(const XCAFPrs_DocumentExplorer &explorer,
+                                               std::map<std::string, AssemblyNumber> &known,
+                                               FileStructure &file) const;
 
-  // The numbers of the faces of a shape, from 0
-  [[nodiscard]] std::vector<int> find_faces(const TopoDS_Shape &shape) const;
+  // The faces of a shape
+  [[nodiscard]] std::vector<FaceNumber> find_faces(const TopoDS_Shape &shape) const;
 
   // The color of each face: its own, else the one of its shell, of its solid, and of the part.
   [[nodiscard]] FaceColors read_colors(const XCAFPrs_DocumentNode &node,
-                                       const std::vector<int> &faces) const;
+                                       const std::vector<FaceNumber> &faces) const;
 
-  void add_parts(const XCAFPrs_DocumentExplorer &explorer, const std::optional<int> &assembly,
-                 Document &document);
+  void add_parts(const XCAFPrs_DocumentExplorer &explorer,
+                 const std::optional<AssemblyNumber> &assembly, Document &document);
 
-  void mark_used(const std::vector<int> &faces);
+  void mark_used(const std::vector<FaceNumber> &faces);
 
   void add_part(Part part, const std::string &key, const TopoDS_Shape &shape,
-                std::vector<int> faces, const FaceColors &colors, Document &document);
+                std::vector<FaceNumber> faces, const FaceColors &colors, Document &document);
 
   // Add a part with those of these faces that are in no part.
-  void add_part_of_faces(const Part &part, const std::string &key, const std::vector<int> &faces,
-                         const FaceColors &colors, Document &document);
+  void add_part_of_faces(const Part &part, const std::string &key,
+                         const std::vector<FaceNumber> &faces, const FaceColors &colors,
+                         Document &document);
 
   void add_other_faces(Document &document);
 
   // The place of each face in the file. A face that several parts share has one in each of them.
   [[nodiscard]] FaceOrigins::Pairs find_origins(const std::vector<Part> &parts) const;
 
-  ShapeIndex _faces;
+  FaceShapes _faces;
   std::vector<bool> _is_used;
   // The number in the file of the faces and solids, without their place in the model
   NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> _entities;

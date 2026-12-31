@@ -2,9 +2,9 @@
 
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/number.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <map>
 #include <optional>
 #include <vector>
@@ -17,8 +17,8 @@
 namespace composeui_cad
 {
 
-// The color of each face that has one, by the number of the face
-using FaceColors = std::map<int, FileColor>;
+// The color of each face that has one
+using FaceColors = std::map<FaceNumber, FileColor>;
 
 // Some files give only the triangles of a face.
 inline bool has_surfaces(const ShapeIndex &faces)
@@ -34,17 +34,17 @@ std::optional<TopoDS_Shape> find_only_solid(const TopoDS_Shape &shape);
 
 TopoDS_Compound make_compound(const std::vector<TopoDS_Shape> &shapes);
 
-inline std::optional<FileColor> find_color(const Part &part, int face)
+inline std::optional<FileColor> find_color(const Part &part, FaceNumber face)
 {
   const auto own_color = part.face_colors.find(face);
   return own_color == part.face_colors.end() ? part.color : own_color->second;
 }
 
 // The color that the viewer shows: the one of the first part that has the face
-inline std::optional<FileColor> find_shown_color(const CadModel &model, int face)
+inline std::optional<FileColor> find_shown_color(const CadModel &model, FaceNumber face)
 {
-  const std::optional<int> part = model.part_of_face(face);
-  return part ? find_color(model.parts().at(static_cast<std::size_t>(*part)), face) : std::nullopt;
+  const std::optional<PartNumber> part = model.part_of_face(face);
+  return part ? find_color(model.part(*part), face) : std::nullopt;
 }
 
 // The part has the color of most of its faces: some programs give the color to each face.

@@ -26,6 +26,10 @@ In Python, a face is a `Face` object, which knows its model. The native viewer k
 number is another face in another model, so `Viewer.display` takes the groups together with a new
 model. Edges and vertices follow the same rule.
 
+A number starts from 0 and has the type of its item, such as `FaceNumber`, in C++ and for the type
+checkers of Python. The compiler and the checkers then refuse the number of an edge where the viewer
+needs the one of a face.
+
 ## Picking
 
 OCCT finds the face under a pixel. The viewer finds the edges and the vertices itself: it projects

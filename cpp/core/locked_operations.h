@@ -3,6 +3,7 @@
 #include "core/part_measures.h"
 #include "core/part_operations.h"
 #include "model/model.h"
+#include "model/number.h"
 
 #include <optional>
 #include <string>
@@ -15,11 +16,11 @@ namespace composeui_cad::locked
 
 CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups);
 CadModel split_parts(const CadModel &model);
-std::vector<int> find_invalid_parts(const CadModel &model);
+std::vector<PartNumber> find_invalid_parts(const CadModel &model);
 
-double measure_area(const CadModel &model, const std::vector<int> &faces);
-double measure_length(const CadModel &model, const std::vector<int> &edges);
-std::optional<double> measure_volume(const CadModel &model, int part);
+double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces);
+double measure_length(const CadModel &model, const std::vector<EdgeNumber> &edges);
+std::optional<double> measure_volume(const CadModel &model, PartNumber part);
 NearestPoints measure_distance(const CadModel &model, const Measured &first,
                                const Measured &second);
 

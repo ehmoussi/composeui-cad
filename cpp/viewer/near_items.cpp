@@ -88,31 +88,32 @@ Screen::Screen(const Handle(Graphic3d_Camera) & camera, const ScreenPlace &place
   _y = (height * half) - place.position.back();
 }
 
-std::optional<NearItem> Screen::find_vertex(const gp_Pnt &point, int number) const
+std::optional<NearPoint> Screen::find_point(const gp_Pnt &point) const
 {
   const Place place = find_place(point);
   if (place.depth < _nearest)
   {
-    return std::nullopt; // behind the eye
+    return std::nullopt;
   }
-  return NearItem{std::hypot(place.x, place.y), place.depth, number, point};
+  return NearPoint{std::hypot(place.x, place.y), place.depth, point};
 }
 
-void Screen::add_line(std::vector<NearItem> &items, int number, const std::vector<gp_Pnt> &points,
-                      double reach) const
+std::vector<NearPoint> Screen::find_line_points(const std::vector<gp_Pnt> &line, double reach) const
 {
-  for (std::size_t index = 1; index < points.size(); ++index)
+  std::vector<NearPoint> near;
+  for (std::size_t index = 1; index < line.size(); ++index)
   {
-    const auto segment = clip({points.at(index - 1), points.at(index)});
+    const auto segment = clip({line.at(index - 1), line.at(index)});
     if (!segment)
     {
       continue;
     }
-    if (const NearItem item = find_nearest(*segment, number); item.gap <= reach)
+    if (const NearPoint point = find_nearest(*segment); point.gap <= reach)
     {
-      items.push_back(item);
+      near.push_back(point);
     }
   }
+  return near;
 }
 
 std::optional<Screen::Segment> Screen::clip(Segment segment) const
@@ -134,7 +135,7 @@ std::optional<Screen::Segment> Screen::clip(Segment segment) const
   return segment;
 }
 
-NearItem Screen::find_nearest(const Segment &segment, int number) const
+NearPoint Screen::find_nearest(const Segment &segment) const
 {
   const Place start = find_place(segment.start);
   const Place end = find_place(segment.end);
@@ -150,7 +151,6 @@ NearItem Screen::find_nearest(const Segment &segment, int number) const
   return {
       std::hypot(start.x + (run_x * along), start.y + (run_y * along)),
       start.depth + ((end.depth - start.depth) * share),
-      number,
       find_between(segment, share),
   };
 }

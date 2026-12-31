@@ -1,6 +1,7 @@
 #include "model/model_edges.h"
 
 #include "model/model_keys.h"
+#include "model/number.h"
 
 #include <algorithm>
 #include <atomic>
@@ -24,47 +25,53 @@ namespace composeui_cad
 namespace
 {
 
+// Replace this place with another one that is before it in the file.
+void keep_first(std::optional<BoundaryOrigin> &place, const BoundaryOrigin &other)
+{
+  if (!place || other < *place)
+  {
+    place = other;
+  }
+}
+
 // The places of the edges, or of the vertices, in a model that comes directly from a file. Each one
 // takes its rank in the first of its faces. One that is in no face has its rank among these.
-template <typename List>
-BoundaryOrigins::Pairs find_file_origins(const ShapeIndex &faces, const FaceOrigins &face_origins,
-                                         const ShapeIndex &shapes, const List &list)
+template <typename ItemNumber, typename List>
+typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs find_file_origins(
+    const FaceShapes &faces, const FaceOrigins &face_origins, const ItemShapes<ItemNumber> &shapes,
+    const List &list)
 {
-  std::vector<std::optional<BoundaryOrigin>> places(static_cast<std::size_t>(shapes.Extent()));
-  for (int face = 0; face < faces.Extent(); ++face)
+  std::vector<std::optional<BoundaryOrigin>> places(static_cast<std::size_t>(shapes.size()));
+  for (FaceNumber face; faces.has(face); ++face)
   {
     const FaceOrigin &face_key = get_key_origin(face_origins, face);
     int rank = 0;
-    for (const TopoDS_Shape &shape : list(faces(face + 1)))
+    for (const TopoDS_Shape &shape : list(faces.get(face)))
     {
       ++rank;
-      const BoundaryOrigin origin{face_key, rank};
-      std::optional<BoundaryOrigin> &place =
-          places.at(static_cast<std::size_t>(shapes.FindIndex(shape)) - 1);
-      if (!place || origin < *place)
+      if (const std::optional<ItemNumber> number = shapes.find(shape))
       {
-        place = origin;
+        keep_first(places.at(number->index()), {face_key, rank});
       }
     }
   }
-  BoundaryOrigins::Pairs origins;
+  typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs origins;
   origins.reserve(places.size());
   int free_rank = 0;
-  for (std::size_t number = 0; number < places.size(); ++number)
+  for (const std::optional<BoundaryOrigin> &place : places)
   {
-    const std::optional<BoundaryOrigin> &place = places.at(number);
-    origins.emplace_back(place ? *place : BoundaryOrigin{NO_FACE, ++free_rank},
-                         static_cast<int>(number));
+    origins.push_back(
+        {place ? *place : BoundaryOrigin{NO_FACE, ++free_rank}, ItemNumber::at(origins.size())});
   }
   return origins;
 }
 
-template <typename List>
-BoundaryIndex make_index(ShapeIndex shapes, const ShapeIndex &faces,
-                         const FaceOrigins &face_origins, const List &list,
-                         const BoundaryOrigins::Pairs *changed)
+template <typename ItemNumber, typename List>
+BoundaryIndex<ItemNumber> make_index(
+    ItemShapes<ItemNumber> shapes, const FaceShapes &faces, const FaceOrigins &face_origins,
+    const List &list, const typename OriginIndex<BoundaryOrigin, ItemNumber>::Pairs *changed)
 {
-  BoundaryOrigins::Pairs origins =
+  auto origins =
       changed == nullptr ? find_file_origins(faces, face_origins, shapes, list) : *changed;
   return {std::move(shapes), std::move(origins)};
 }
@@ -97,44 +104,31 @@ ShapeIndex list_ends(const TopoDS_Edge &edge)
   return ends;
 }
 
-std::vector<int> BoundaryIndex::find_numbers(const ShapeIndex &shapes) const
-{
-  std::vector<int> numbers;
-  numbers.reserve(static_cast<std::size_t>(shapes.Extent()));
-  for (const TopoDS_Shape &shape : shapes)
-  {
-    if (const int index = _shapes.FindIndex(shape); index > 0)
-    {
-      numbers.push_back(index - 1);
-    }
-  }
-  return numbers;
-}
-
-Boundaries::Boundaries(const TopoDS_Shape &shape, const ShapeIndex &faces,
+Boundaries::Boundaries(const TopoDS_Shape &shape, const FaceShapes &faces,
                        const FaceOrigins &face_origins,
                        const std::optional<ChangedOrigins> &changed)
-    : _edges(make_index(list_edges(shape), faces, face_origins, list_edges,
+    : _edges(make_index(ItemShapes<EdgeNumber>(list_edges(shape)), faces, face_origins, list_edges,
                         changed ? &changed->edges : nullptr)),
-      _vertices(make_index(list_vertices(shape), faces, face_origins, list_vertices,
-                           changed ? &changed->vertices : nullptr))
+      _vertices(make_index(ItemShapes<VertexNumber>(list_vertices(shape)), faces, face_origins,
+                           list_vertices, changed ? &changed->vertices : nullptr))
 {
-  for (int face = 0; face < faces.Extent(); ++face)
+  for (FaceNumber face; faces.has(face); ++face)
   {
-    for (const int edge : _edges.find_numbers(list_edges(faces(face + 1))))
+    for (const EdgeNumber edge : _edges.find_numbers(list_edges(faces.get(face))))
     {
-      _faces_of_edges.emplace_back(edge, face);
+      _faces_of_edges.push_back({edge, face});
     }
-    for (const int vertex : _vertices.find_numbers(list_vertices(faces(face + 1))))
+    for (const VertexNumber vertex : _vertices.find_numbers(list_vertices(faces.get(face))))
     {
-      _faces_of_vertices.emplace_back(vertex, face);
+      _faces_of_vertices.push_back({vertex, face});
     }
   }
-  for (int edge = 0; edge < _edges.size(); ++edge)
+  for (EdgeNumber edge; _edges.has(edge); ++edge)
   {
-    for (const int vertex : _vertices.find_numbers(list_ends(TopoDS::Edge(_edges.get(edge)))))
+    const ShapeIndex ends = list_ends(TopoDS::Edge(_edges.get(edge)));
+    for (const VertexNumber vertex : _vertices.find_numbers(ends))
     {
-      _edges_of_vertices.emplace_back(vertex, edge);
+      _edges_of_vertices.push_back({vertex, edge});
     }
   }
   std::sort(_faces_of_edges.begin(), _faces_of_edges.end());

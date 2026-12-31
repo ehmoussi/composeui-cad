@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/model.h"
+#include "model/number.h"
 
 #include <cstdint>
 #include <optional>
@@ -14,12 +15,12 @@ namespace composeui_cad
 // These functions throw `std::runtime_error` for a shape that OCCT would ignore, such as a face
 // without a surface: the result would be wrong without an error.
 
-double measure_area(const CadModel &model, const std::vector<int> &faces);
+double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces);
 
-double measure_length(const CadModel &model, const std::vector<int> &edges);
+double measure_length(const CadModel &model, const std::vector<EdgeNumber> &edges);
 
 // Nothing if the part is not a closed solid
-std::optional<double> measure_volume(const CadModel &model, int part);
+std::optional<double> measure_volume(const CadModel &model, PartNumber part);
 
 enum class ItemType : std::uint8_t
 {

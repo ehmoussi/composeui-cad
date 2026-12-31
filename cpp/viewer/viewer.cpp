@@ -8,6 +8,8 @@
 #include "viewer/native_viewer.h"
 
 #include "model/model.h"
+#include "model/number.h"
+#include "model/number_caster.h" // IWYU pragma: keep
 #include "viewer/gl_operation.h"
 #include "viewer/style.h"
 
@@ -21,12 +23,15 @@ namespace nb = nanobind;
 using composeui_cad::CadModel;
 using composeui_cad::Color;
 using composeui_cad::context_is_current;
+using composeui_cad::EdgeNumber;
 using composeui_cad::FaceGroup;
+using composeui_cad::FaceNumber;
 using composeui_cad::MarkGroup;
 using composeui_cad::Pick;
 using composeui_cad::Style;
 using composeui_cad::to_vector;
 using composeui_cad::Vector;
+using composeui_cad::VertexNumber;
 using composeui_cad::Viewer;
 using composeui_cad::ViewerInvalidError;
 
@@ -34,8 +39,8 @@ namespace
 {
 
 // The groups as Python gives them: faces, or edges and vertices, and their color
-using FaceTuple = std::tuple<std::vector<int>, Color>;
-using MarkTuple = std::tuple<std::vector<int>, std::vector<int>, Color>;
+using FaceTuple = std::tuple<std::vector<FaceNumber>, Color>;
+using MarkTuple = std::tuple<std::vector<EdgeNumber>, std::vector<VertexNumber>, Color>;
 
 template <typename Group, typename Tuple> std::vector<Group> to_groups(std::vector<Tuple> tuples)
 {
@@ -50,24 +55,28 @@ template <typename Group, typename Tuple> std::vector<Group> to_groups(std::vect
 }
 
 // The number of the item under the pointer, and its point there
-using PickTuple = std::pair<int, Vector>;
+template <typename ItemNumber> using PickTuple = std::pair<ItemNumber, Vector>;
 
-std::optional<PickTuple> to_tuple(const std::optional<Pick> &pick)
+template <typename ItemNumber>
+std::optional<PickTuple<ItemNumber>> to_tuple(const std::optional<Pick<ItemNumber>> &pick)
 {
-  return pick ? std::optional(PickTuple(pick->number, to_vector(pick->point.XYZ()))) : std::nullopt;
+  return pick ? std::optional(PickTuple<ItemNumber>(pick->number, to_vector(pick->point.XYZ())))
+              : std::nullopt;
 }
 
-std::optional<PickTuple> pick(Viewer &viewer, int x, int y)
+std::optional<PickTuple<FaceNumber>> pick(Viewer &viewer, int x, int y)
 {
   return to_tuple(viewer.pick(x, y));
 }
 
-std::optional<PickTuple> pick_edge(Viewer &viewer, const std::array<int, 2> &place, double reach)
+std::optional<PickTuple<EdgeNumber>> pick_edge(Viewer &viewer, const std::array<int, 2> &place,
+                                               double reach)
 {
   return to_tuple(viewer.pick_edge(place, reach));
 }
 
-std::optional<PickTuple> pick_vertex(Viewer &viewer, const std::array<int, 2> &place, double reach)
+std::optional<PickTuple<VertexNumber>> pick_vertex(Viewer &viewer, const std::array<int, 2> &place,
+                                                   double reach)
 {
   return to_tuple(viewer.pick_vertex(place, reach));
 }

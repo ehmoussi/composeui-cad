@@ -1,10 +1,11 @@
 #include "viewer/meshes.h"
 
+#include "model/model_edges.h"
+#include "model/number.h"
 #include "viewer/style.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -39,16 +40,16 @@ gp_XYZ find_node(const Mesh &mesh, int number)
 
 } // namespace
 
-std::vector<Mesh> find_shown_meshes(const FaceMap &faces, const Style &style)
+std::vector<Mesh> find_shown_meshes(const FaceShapes &faces, const Style &style)
 {
   const std::vector<bool> shown = list_shown_faces(faces, style);
   std::vector<Mesh> meshes;
-  for (int face = 0; face < faces.Extent(); ++face)
+  for (FaceNumber face; faces.has(face); ++face)
   {
-    if (shown.at(static_cast<std::size_t>(face)))
+    if (shown.at(face.index()))
     {
       Mesh mesh;
-      mesh.triangles = BRep_Tool::Triangulation(TopoDS::Face(faces(face + 1)), mesh.location);
+      mesh.triangles = BRep_Tool::Triangulation(TopoDS::Face(faces.get(face)), mesh.location);
       meshes.push_back(std::move(mesh));
     }
   }

@@ -4,6 +4,7 @@
 #include "model/model.h"
 #include "model/model_edges.h"
 #include "model/model_keys.h"
+#include "model/number.h"
 #include "model/occt_handle.h"
 #include "model/part_faces.h"
 
@@ -21,7 +22,6 @@
 #include <vector>
 
 #include <NCollection_DataMap.hxx>
-#include <NCollection_IndexedMap.hxx>
 #include <NCollection_Map.hxx>
 #include <NCollection_Sequence.hxx>
 #include <Quantity_Color.hxx>
@@ -131,7 +131,7 @@ int find_entity(const Entities &entities, const Item &item)
 }
 
 // The start of the keys of what is directly in an assembly, or in none
-std::string make_key_start(const FileStructure &file, const std::optional<int> &assembly)
+std::string make_key_start(const FileStructure &file, const std::optional<AssemblyNumber> &assembly)
 {
   return assembly ? file.assembly_keys.get(*assembly) + "/" : std::string();
 }
@@ -220,7 +220,7 @@ std::vector<ColoredShape> list_colored_shapes(const XCAFPrs_DocumentNode &node)
 
 PartList PartReader::read(const TopoDS_Shape &shape)
 {
-  _faces = list_shapes(shape, TopAbs_FACE);
+  _faces = FaceShapes(list_shapes(shape, TopAbs_FACE));
   const NamelessShapes nameless_shapes;
   run_protected([&] { find_entities(); });
   Document document;
@@ -401,32 +401,32 @@ PartReader::Document PartReader::read_document()
       make_handle<TDocStd_Document>(TCollection_ExtendedString("BinXCAF"));
   fill(document);
   Document result;
-  std::map<std::string, int> assemblies;
+  std::map<std::string, AssemblyNumber> assemblies;
   for (XCAFPrs_DocumentExplorer explorer(document, XCAFPrs_DocumentExplorerFlags_OnlyLeafNodes);
        explorer.More(); explorer.Next())
   {
-    const std::optional<int> assembly = add_assemblies(explorer, assemblies, result.file);
+    const std::optional<AssemblyNumber> assembly =
+        add_assemblies(explorer, assemblies, result.file);
     add_parts(explorer, assembly, result);
   }
   return result;
 }
 
-std::optional<int> PartReader::add_assemblies(const XCAFPrs_DocumentExplorer &explorer,
-                                              std::map<std::string, int> &known,
-                                              FileStructure &file) const
+std::optional<AssemblyNumber> PartReader::add_assemblies(
+    const XCAFPrs_DocumentExplorer &explorer, std::map<std::string, AssemblyNumber> &known,
+    FileStructure &file) const
 {
-  std::optional<int> parent;
+  std::optional<AssemblyNumber> parent;
   for (int depth = 0; depth < explorer.CurrentDepth(); ++depth)
   {
     const XCAFPrs_DocumentNode &node = explorer.Current(depth);
     const auto [place, is_new] =
-        known.try_emplace(node.Id.ToCString(), static_cast<int>(file.assemblies.size()));
-    const int number = place->second;
+        known.try_emplace(node.Id.ToCString(), AssemblyNumber::at(file.assemblies.size()));
+    const AssemblyNumber number = place->second;
     if (is_new)
     {
       file.assembly_keys.add(make_key_start(file, parent) + make_step(node));
-      (parent ? file.assemblies.at(static_cast<std::size_t>(*parent)).assemblies
-              : file.top_assemblies)
+      (parent ? file.assemblies.at(parent->index()).assemblies : file.top_assemblies)
           .push_back(number);
       const std::string name = read_node_name(node, false);
       file.assemblies.push_back({name.empty() ? std::nullopt : std::optional(name), parent, {}});
@@ -436,33 +436,25 @@ std::optional<int> PartReader::add_assemblies(const XCAFPrs_DocumentExplorer &ex
   return parent;
 }
 
-std::vector<int> PartReader::find_faces(const TopoDS_Shape &shape) const
+std::vector<FaceNumber> PartReader::find_faces(const TopoDS_Shape &shape) const
 {
-  std::vector<int> numbers;
-  for (const TopoDS_Shape &face : list_shapes(shape, TopAbs_FACE))
-  {
-    if (const int index = _faces.FindIndex(face); index > 0)
-    {
-      numbers.push_back(index - 1);
-    }
-  }
-  return numbers;
+  return _faces.find_numbers(list_shapes(shape, TopAbs_FACE));
 }
 
 FaceColors PartReader::read_colors(const XCAFPrs_DocumentNode &node,
-                                   const std::vector<int> &faces) const
+                                   const std::vector<FaceNumber> &faces) const
 {
   FaceColors colors;
   if (node.Style.IsSetColorSurf())
   {
-    for (const int face : faces)
+    for (const FaceNumber face : faces)
     {
       colors[face] = to_file_color(node.Style.GetColorSurf());
     }
   }
   for (const auto &[shape, color] : list_colored_shapes(node))
   {
-    for (const int face : find_faces(shape))
+    for (const FaceNumber face : find_faces(shape))
     {
       colors[face] = color;
     }
@@ -471,7 +463,7 @@ FaceColors PartReader::read_colors(const XCAFPrs_DocumentNode &node,
 }
 
 void PartReader::add_parts(const XCAFPrs_DocumentExplorer &explorer,
-                           const std::optional<int> &assembly, Document &document)
+                           const std::optional<AssemblyNumber> &assembly, Document &document)
 {
   const XCAFPrs_DocumentNode &node = explorer.Current();
   const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(node.RefLabel).Located(node.Location);
@@ -487,7 +479,7 @@ void PartReader::add_parts(const XCAFPrs_DocumentExplorer &explorer,
     part.name = std::move(part.path.back());
     part.path.pop_back();
   }
-  const std::vector<int> faces = find_faces(shape);
+  const std::vector<FaceNumber> faces = find_faces(shape);
   const FaceColors colors = read_colors(node, faces);
   const std::string key = make_key_start(document.file, assembly) + make_step(node);
   const ShapeIndex solids = list_shapes(shape, TopAbs_SOLID);
@@ -509,22 +501,23 @@ void PartReader::add_parts(const XCAFPrs_DocumentExplorer &explorer,
   add_part_of_faces(part, key, faces, colors, document);
 }
 
-void PartReader::mark_used(const std::vector<int> &faces)
+void PartReader::mark_used(const std::vector<FaceNumber> &faces)
 {
-  for (const int face : faces)
+  for (const FaceNumber face : faces)
   {
-    _is_used.at(static_cast<std::size_t>(face)) = true;
+    _is_used.at(face.index()) = true;
   }
 }
 
 void PartReader::add_part(Part part, const std::string &key, const TopoDS_Shape &shape,
-                          std::vector<int> faces, const FaceColors &colors, Document &document)
+                          std::vector<FaceNumber> faces, const FaceColors &colors,
+                          Document &document)
 {
   if (faces.empty())
   {
     return;
   }
-  _is_used.resize(static_cast<std::size_t>(_faces.Extent()));
+  _is_used.resize(static_cast<std::size_t>(_faces.size()));
   mark_used(faces);
   std::sort(faces.begin(), faces.end());
   part.faces = std::move(faces);
@@ -535,17 +528,17 @@ void PartReader::add_part(Part part, const std::string &key, const TopoDS_Shape 
 }
 
 void PartReader::add_part_of_faces(const Part &part, const std::string &key,
-                                   const std::vector<int> &faces, const FaceColors &colors,
+                                   const std::vector<FaceNumber> &faces, const FaceColors &colors,
                                    Document &document)
 {
-  std::vector<int> others;
+  std::vector<FaceNumber> others;
   std::vector<TopoDS_Shape> shapes;
-  for (const int face : faces)
+  for (const FaceNumber face : faces)
   {
-    if (!_is_used.at(static_cast<std::size_t>(face)))
+    if (!_is_used.at(face.index()))
     {
       others.push_back(face);
-      shapes.push_back(_faces(face + 1));
+      shapes.push_back(_faces.get(face));
     }
   }
   add_part(part, key, make_compound(shapes), std::move(others), colors, document);
@@ -554,26 +547,26 @@ void PartReader::add_part_of_faces(const Part &part, const std::string &key,
 void PartReader::add_other_faces(Document &document)
 {
   // A failure can leave marks on the faces of parts that are lost.
-  _is_used.assign(static_cast<std::size_t>(_faces.Extent()), false);
+  _is_used.assign(static_cast<std::size_t>(_faces.size()), false);
   for (const Part &part : document.parts)
   {
     mark_used(part.faces);
   }
-  std::vector<int> all(static_cast<std::size_t>(_faces.Extent()));
-  std::iota(all.begin(), all.end(), 0);
+  std::vector<FaceNumber> all(static_cast<std::size_t>(_faces.size()));
+  std::iota(all.begin(), all.end(), FaceNumber());
   add_part_of_faces({}, "~", all, {}, document);
 }
 
 FaceOrigins::Pairs PartReader::find_origins(const std::vector<Part> &parts) const
 {
   FaceOrigins::Pairs origins;
-  origins.reserve(static_cast<std::size_t>(_faces.Extent()));
+  origins.reserve(static_cast<std::size_t>(_faces.size()));
   for (const Part &part : parts)
   {
     std::map<int, int> counts;
-    for (const int face : part.faces)
+    for (const FaceNumber face : part.faces)
     {
-      const int entity = find_shape_entity(_faces(face + 1));
+      const int entity = find_shape_entity(_faces.get(face));
       const int rank = ++counts[entity];
       origins.push_back({{part.key, entity, entity != 0 && rank == 1 ? 0 : rank}, face});
     }

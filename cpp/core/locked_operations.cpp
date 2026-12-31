@@ -8,6 +8,7 @@
 #include "core/segfault_guard.h"
 #include "core/triangles.h"
 #include "model/model.h"
+#include "model/number.h"
 
 #include <mutex>
 #include <optional>
@@ -72,22 +73,22 @@ CadModel split_parts(const CadModel &model)
   return run_operation([&] { return composeui_cad::split_parts(model); });
 }
 
-std::vector<int> find_invalid_parts(const CadModel &model)
+std::vector<PartNumber> find_invalid_parts(const CadModel &model)
 {
   return run_operation([&] { return composeui_cad::find_invalid_parts(model); });
 }
 
-double measure_area(const CadModel &model, const std::vector<int> &faces)
+double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces)
 {
   return run_operation([&] { return composeui_cad::measure_area(model, faces); });
 }
 
-std::optional<double> measure_volume(const CadModel &model, int part)
+std::optional<double> measure_volume(const CadModel &model, PartNumber part)
 {
   return run_operation([&] { return composeui_cad::measure_volume(model, part); });
 }
 
-double measure_length(const CadModel &model, const std::vector<int> &edges)
+double measure_length(const CadModel &model, const std::vector<EdgeNumber> &edges)
 {
   return run_operation([&] { return composeui_cad::measure_length(model, edges); });
 }

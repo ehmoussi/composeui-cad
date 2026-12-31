@@ -28,6 +28,8 @@ has it. Correct it if your change touches it, or report it.
 - **Use `bool`, an `enum class`, or a small `struct`, not a number or a text with a hidden meaning
   (I.4, Enum.3).** A `std::pair` whose fields need a comment is a `struct`.
 - **Use `std::optional` for a missing value,** not -1 or an empty text.
+- **Give a number of an item its type,** such as `FaceNumber` (I.4). For a list by number, use
+  `number.index()`, and for the shapes of a model, `ItemShapes`.
 - **Convert at the boundary** a form that OCCT or Python imposes: in the function that calls OCCT,
   or in the binding. The rest of the code uses the real type.
 - **Go over the items, not their places (ES.71).** Many conversions of an index show such a loop.

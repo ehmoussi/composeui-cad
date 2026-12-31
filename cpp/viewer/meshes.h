@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/model_edges.h"
 #include "viewer/style.h"
 
 #include <algorithm>
@@ -32,7 +33,7 @@ struct Mesh
 };
 
 // The triangles of the faces that the style does not hide.
-std::vector<Mesh> find_shown_meshes(const FaceMap &faces, const Style &style);
+std::vector<Mesh> find_shown_meshes(const FaceShapes &faces, const Style &style);
 
 // The center of gravity of the surface. The center of the box around the model can be far from its
 // matter: a thin antenna is enough.
