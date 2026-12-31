@@ -18,12 +18,27 @@ else()
     set(opengl_library OpenGL::EGL)
 endif()
 
+# The model that `_core` creates and `_viewer` displays
+add_library(model STATIC
+    cpp/model/model.cpp
+    cpp/model/model_edges.cpp
+    cpp/model/model_keys.cpp
+    cpp/model/part_faces.cpp
+)
+set_target_properties(model PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_link_libraries(model PRIVATE TKernel TKBRep)
+
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
 nanobind_add_module(_core
     cpp/core/core.cpp
     cpp/core/part_operations.cpp
 )
 target_link_libraries(_core PRIVATE
+    model
     TKernel
     TKBRep
     # length of a curve
@@ -44,6 +59,7 @@ target_link_libraries(_core PRIVATE
 
 nanobind_add_module(_viewer cpp/viewer/viewer.cpp)
 target_link_libraries(_viewer PRIVATE
+    model
     TKernel
     TKBRep
     TKService
@@ -56,16 +72,20 @@ if(WIN32)
     target_compile_definitions(_viewer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-foreach(extension IN ITEMS _core _viewer)
-    target_compile_features(${extension} PRIVATE cxx_std_17)
-    target_include_directories(${extension} PRIVATE
+foreach(target IN ITEMS model _core _viewer)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_include_directories(${target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/cpp"
         ${OpenCASCADE_INCLUDE_DIR}
     )
-    # OCCT is compiled with this definition, except by MSVC. cpp/core/segfault_guard.h needs it too.
+    # OCCT is compiled with this definition, except by MSVC. segfault_guard.cpp and part_reader.cpp,
+    # in cpp/core/, need it too.
     if(NOT MSVC)
-        target_compile_definitions(${extension} PRIVATE OCC_CONVERT_SIGNALS)
+        target_compile_definitions(${target} PRIVATE OCC_CONVERT_SIGNALS)
     endif()
+endforeach()
+
+foreach(extension IN ITEMS _core _viewer)
     # Editable installs use the local OCCT installation, not the wheel's bundled libraries.
     if(SKBUILD_STATE STREQUAL "editable" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_target_properties(${extension} PROPERTIES INSTALL_RPATH "${OpenCASCADE_LIBRARY_DIR}")
