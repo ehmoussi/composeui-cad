@@ -84,12 +84,9 @@ public:
   {
     return model().faces()(index() + 1);
   }
-  // The color that the viewer shows: the one of the first part that has the face
   [[nodiscard]] std::optional<FileColor> color() const
   {
-    const std::optional<int> part = model().part_of_face(index());
-    return part ? find_color(model().parts().at(static_cast<std::size_t>(*part)), index())
-                : std::nullopt;
+    return find_shown_color(model(), index());
   }
 };
 

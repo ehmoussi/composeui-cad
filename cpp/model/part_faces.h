@@ -61,6 +61,13 @@ inline std::optional<FileColor> find_color(const Part &part, int face)
   return own_color == part.face_colors.end() ? part.color : own_color->second;
 }
 
+// The color that the viewer shows: the one of the first part that has the face
+inline std::optional<FileColor> find_shown_color(const CadModel &model, int face)
+{
+  const std::optional<int> part = model.part_of_face(face);
+  return part ? find_color(model.parts().at(static_cast<std::size_t>(*part)), face) : std::nullopt;
+}
+
 // The part has the color of most of its faces: some programs give the color to each face.
 inline void set_colors(Part &part, const FaceColors &colors)
 {

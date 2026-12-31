@@ -43,8 +43,9 @@ inline Quantity_Color to_occt_color(const Color &color)
 // The share of its color that a face keeps when it turns away from the light, as in the meshes of
 // ComposeUI.
 inline constexpr double AMBIENT_SHARE = 0.4;
+
 // The faces of a model by their numbers, from 1
-using FaceMap = composeui_cad::ShapeIndex;
+using FaceMap = ShapeIndex;
 
 // The numbers of the faces of a group, from 0, and their color.
 using FaceGroup = std::pair<std::vector<int>, Color>;
@@ -93,19 +94,12 @@ inline bool hides_faces(const Style &style)
 inline std::vector<FaceGroup> find_file_colors(const CadModel &model)
 {
   std::map<FileColor, std::vector<int>> faces_of_color;
-  int number = 0;
-  for (const Part &part : model.parts())
+  for (int face = 0; face < model.faces().Extent(); ++face)
   {
-    for (const int face : part.faces)
+    if (const auto color = find_shown_color(model, face))
     {
-      // Parts can share a face: it has the color of the first one.
-      const auto color = find_color(part, face);
-      if (color && model.part_of_face(face) == number)
-      {
-        faces_of_color[*color].push_back(face);
-      }
+      faces_of_color[*color].push_back(face);
     }
-    ++number;
   }
   std::vector<FaceGroup> groups;
   constexpr double maximum = 255.0;
