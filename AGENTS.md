@@ -317,9 +317,15 @@ change. Do not assume that a feature mentioned as a future example is already im
 - After approval, do all of the plan, tests and documentation included. Ask again only when the
   work must leave the plan: another design, a breaking API change, or a test to delete.
 - Before you report the work done, start subagents to review the whole diff: one for each skill
-  that applies, except `documentation-style`, and one for the documentation. The last one searches
-  the documents and docstrings for text that no longer matches the code. Give each subagent the
-  diff and its task, not your conclusions. Check each finding in the code before you act on it.
+  that applies, except `documentation-style`, one for the documentation, and one for the checks. The
+  one for the documentation searches the documents and docstrings for text that no longer matches
+  the code. The one for the checks looks for a check that the diff makes less strict: a mode or a
+  rule of mypy, Pyright, Pyrefly, Ruff, clang-format, or clang-tidy, a file that a check no longer
+  reads, a coverage threshold, or a new `noqa`, `type: ignore`, or `NOLINT`. Report each
+  check made less strict to the user, unless they already agreed to it. The one for `performance`
+  also looks for ways to make the changed code faster or use less memory, and not only for what
+  became slower. Give each subagent the diff and its task, not your conclusions. Check each finding
+  in the code before you act on it.
 
 ## Tests
 
