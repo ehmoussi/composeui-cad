@@ -63,8 +63,8 @@ the editable package depends on that installation remaining at the recorded path
 `make check-cpp` configures the extensions in `build/lint`, so it requires the OCCT installation.
 clang-tidy reads the compiler options of each `.cpp` file in `cpp/` from there. The `Makefile` gives
 the options of the files in `tests/`. `.clang-tidy` also enables stricter compiler warnings, and has
-three checks of its own: against loops that hide a standard algorithm, loops that copy what they
-read, and code in a header.
+checks of its own: against loops that hide a standard algorithm, loops that copy what they read,
+code in a header, numbers of items without their type, and pairs and tuples outside the bindings.
 
 `make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
 examples, the scripts, `docs/screenshots.py`, and the tests. Avoid `make clean` without inspecting

@@ -48,6 +48,28 @@ CustomChecks:
       - BindName: function
         Message: Move the code of this function to a .cpp file
         Level: Warning
+  - Name: plain-number
+    Query: |
+      match declaratorDecl(isExpansionInFileMatching("/cpp/[a-z]+/"), anyOf(parmVarDecl(), fieldDecl(), varDecl()), hasType(qualType(isInteger())), matchesName("::_?(part|face|edge|vertex|assembly)$")).bind("number")
+    Diagnostic:
+      - BindName: number
+        Message: Give this number the type of its item, such as FaceNumber
+        Level: Warning
+  - Name: plain-numbers
+    Query: |
+      match declaratorDecl(isExpansionInFileMatching("/cpp/[a-z]+/"), anyOf(parmVarDecl(), fieldDecl(), varDecl()), matchesName("::_?(parts|faces|edges|vertices|assemblies)$"), hasType(qualType(hasUnqualifiedDesugaredType(anyOf(recordType(hasDeclaration(classTemplateSpecializationDecl(hasName("::std::vector"), hasTemplateArgument(0, refersToType(isInteger()))))), referenceType(pointee(hasUnqualifiedDesugaredType(recordType(hasDeclaration(classTemplateSpecializationDecl(hasName("::std::vector"), hasTemplateArgument(0, refersToType(isInteger()))))))))))))).bind("numbers")
+    Diagnostic:
+      - BindName: numbers
+        Message: Give these numbers the type of their items, such as FaceNumber
+        Level: Warning
+  # Python gives and receives tuples: only the two files of the bindings can use them.
+  - Name: unnamed-fields
+    Query: |
+      match typeLoc(isExpansionInFileMatching("/cpp/[a-z]+/"), unless(isExpansionInFileMatching("/cpp/(core/core|viewer/viewer)[.]cpp$")), templateSpecializationTypeLoc(), loc(qualType(hasDeclaration(namedDecl(hasAnyName("::std::pair", "::std::tuple")))))).bind("fields")
+    Diagnostic:
+      - BindName: fields
+        Message: Use a struct, which names its fields
+        Level: Warning
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(cpp/[a-z]+|tests)/[^/]+\.h$'
 ExtraArgs:
