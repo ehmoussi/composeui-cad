@@ -77,19 +77,21 @@ build with `USE_XLIB=ON`, which uses GLX.
 `make test` builds isolated extensions against the OCCT installation. It runs two suites, one after
 the other: all the tests under Xvfb, then the widget tests on native Wayland in a private headless
 Weston. Both use software OpenGL. pytest-xdist runs each suite on four processes. It then checks
-their combined Python coverage against the 100% threshold. It requires the OCCT installation,
-`xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. To use an existing X11 display, run `make
-test TEST_RUNNER=`. To run a test on one process, for example to debug it, use `PYTEST_ARGS="-n 0"`.
-These tests do not verify hardware acceleration or real pointer input.
+their combined Python coverage against the 100% threshold. It also fails, after the tests, when
+nanobind writes `leaked` at the end of a pytest process: a test that starts a child process checks
+its output itself. It requires the OCCT installation, `xvfb-run`, Xauth, Weston, and X11, GLX, and
+EGL support. To use an existing X11 display, run `make test TEST_RUNNER=`. To run a test on one
+process, for example to debug it, use `PYTEST_ARGS="-n 0"`. These tests do not verify hardware
+acceleration or real pointer input.
 
 `make test-memory-errors` runs the tests on X11, without `tests/test_memory.py`, with extensions
 built in `build/test-memory-errors` with AddressSanitizer, UBSan, and the assertions of libstdc++.
 The first use of memory outside an object or after its release, or the first invalid operation, such
 as an integer that overflows, stops the process and shows the line of the code. Run it after a
 change of C++ code that uses pointers, indices, or lifetimes. It needs GCC and what `make test`
-needs. It does not see an error inside OCCT or a leak, and a segmentation fault gives no line of
-C++. A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of these tools
-must stay the first.
+needs. It does not see an error inside OCCT or a leak of C++ memory, and a segmentation fault gives
+no line of C++. A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of
+these tools must stay the first.
 
 `make measure` builds the current sources and the commit of `main` where the branch starts, and
 compares the instructions of the main operations. It marks a change of more than 3%, and a list of

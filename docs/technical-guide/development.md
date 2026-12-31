@@ -89,11 +89,14 @@ make test
 - all the tests on X11;
 - the widget tests on native Wayland, in a private headless Weston compositor.
 
-It then checks their combined Python coverage. It requires `xvfb-run`, Xauth, Weston, and X11, GLX,
-and EGL support. Some tests check that the widget rejects a GLX context. On Ubuntu, install the
-display servers with `sudo apt install xvfb xauth weston`.
-To use an existing X11 display instead of Xvfb, run `make test TEST_RUNNER=`. The Wayland suite
-always uses its own compositor. These tests do not check GPU acceleration or a real mouse.
+It then checks their combined Python coverage. The run also fails when nanobind writes `leaked` at
+the end of a pytest process: something still keeps the objects that it lists, such as a model.
+
+It requires `xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. Some tests check that the
+widget rejects a GLX context. On Ubuntu, install the display servers with
+`sudo apt install xvfb xauth weston`. To use an existing X11 display instead of Xvfb, run
+`make test TEST_RUNNER=`. The Wayland suite always uses its own compositor. These tests do not check
+GPU acceleration or a real mouse.
 
 ## Find memory errors
 
@@ -117,7 +120,7 @@ It needs GCC and what `make test` needs. It does not find:
 - an error inside OCCT, which is not built with these tools;
 - the line of a segmentation fault, which the tests must see as such. pytest gives the Python code
   that caused it;
-- leaks: `tests/test_memory.py` looks for them in `make test`;
+- leaks of C++ memory: `tests/test_memory.py` looks for them in `make test`;
 - an error that only Wayland or Windows causes.
 
 ## Check the code
