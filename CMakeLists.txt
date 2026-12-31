@@ -19,7 +19,7 @@ else()
 endif()
 
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
-nanobind_add_module(_core src/core.cpp)
+nanobind_add_module(_core cpp/core/core.cpp)
 target_link_libraries(_core PRIVATE
     TKernel
     TKBRep
@@ -39,7 +39,7 @@ target_link_libraries(_core PRIVATE
     TKV3d
 )
 
-nanobind_add_module(_viewer src/viewer.cpp)
+nanobind_add_module(_viewer cpp/viewer/viewer.cpp)
 target_link_libraries(_viewer PRIVATE
     TKernel
     TKBRep
@@ -55,8 +55,11 @@ endif()
 
 foreach(extension IN ITEMS _core _viewer)
     target_compile_features(${extension} PRIVATE cxx_std_17)
-    target_include_directories(${extension} PRIVATE ${OpenCASCADE_INCLUDE_DIR})
-    # OCCT is compiled with this definition, except by MSVC. src/segfault_guard.h needs the same one.
+    target_include_directories(${extension} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/cpp"
+        ${OpenCASCADE_INCLUDE_DIR}
+    )
+    # OCCT is compiled with this definition, except by MSVC. cpp/core/segfault_guard.h needs it too.
     if(NOT MSVC)
         target_compile_definitions(${extension} PRIVATE OCC_CONVERT_SIGNALS)
     endif()

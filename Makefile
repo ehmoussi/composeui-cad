@@ -5,7 +5,7 @@ include occt.mk
 download-step-examples:
 	uv run python -m scripts.download_step_examples
 
-CPP_FILES = $(wildcard src/*.cpp src/*.h tests/*.c tests/*.cpp tests/*.h)
+CPP_FILES = $(wildcard cpp/*/*.cpp cpp/*/*.h tests/*.c tests/*.cpp tests/*.h)
 
 .PHONY: format
 format:
@@ -26,7 +26,7 @@ check-cpp:
 		-DPython_EXECUTABLE="$$(uv run python -c 'import sys; print(sys.executable)')" \
 		-Dnanobind_DIR="$$(uv run python -m nanobind --cmake_dir)" \
 		-DOpenCASCADE_DIR="$(OCCT_INSTALL_PREFIX)/lib/cmake/opencascade"
-	uv run clang-tidy --quiet -p build/lint $(wildcard src/*.cpp)
+	uv run clang-tidy --quiet -p build/lint $(wildcard cpp/*/*.cpp)
 	uv run clang-tidy --quiet $(wildcard tests/*.c) -- -std=c17
 	uv run clang-tidy --quiet $(wildcard tests/*.cpp) -- \
 		-std=c++17 -DOCCT_LIBRARY='"libTKV3d.so"'

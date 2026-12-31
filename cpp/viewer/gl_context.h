@@ -2,7 +2,7 @@
 
 // The only file that knows EGL, on Linux, and WGL, on Windows.
 
-#include "gl_operation.h"
+#include "viewer/gl_operation.h"
 
 #ifdef _WIN32
 // Before OCCT, which removes from windows.h the functions used here

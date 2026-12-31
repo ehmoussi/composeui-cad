@@ -6,16 +6,16 @@
 #include <nanobind/stl/vector.h>   // IWYU pragma: keep
 
 // Before the headers that include OCCT: see its comment about windows.h.
-#include "gl_context.h"
+#include "viewer/gl_context.h"
 
-#include "face_wall.h"
-#include "gl_operation.h"
-#include "marked_shape.h"
-#include "model.h"
-#include "model_edges.h"
-#include "near_items.h"
-#include "occt_handle.h"
-#include "part_faces.h"
+#include "model/model.h"
+#include "model/model_edges.h"
+#include "model/occt_handle.h"
+#include "model/part_faces.h"
+#include "viewer/face_wall.h"
+#include "viewer/gl_operation.h"
+#include "viewer/marked_shape.h"
+#include "viewer/near_items.h"
 
 #include <algorithm>
 #include <array>

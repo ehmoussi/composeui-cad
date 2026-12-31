@@ -1,7 +1,7 @@
 #pragma once
 
-#include "occt_handle.h"
-#include "occt_threads.h"
+#include "core/occt_threads.h"
+#include "model/occt_handle.h"
 
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <Prs3d_Drawer.hxx>

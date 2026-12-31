@@ -6,17 +6,17 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include "model.h"
-#include "model_edges.h"
-#include "model_items.h"
-#include "model_keys.h"
-#include "part_measures.h"
-#include "part_operations.h"
-#include "part_reader.h"
-#include "part_writer.h"
-#include "segfault_guard.h"
-#include "shape_geometry.h"
-#include "triangles.h"
+#include "core/model_items.h"
+#include "core/part_measures.h"
+#include "core/part_operations.h"
+#include "core/part_reader.h"
+#include "core/part_writer.h"
+#include "core/segfault_guard.h"
+#include "core/shape_geometry.h"
+#include "core/triangles.h"
+#include "model/model.h"
+#include "model/model_edges.h"
+#include "model/model_keys.h"
 
 #include <cstddef>
 #include <cstdint>

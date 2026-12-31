@@ -91,7 +91,7 @@ LD_LIBRARY_PATH=$PWD/vendors/occt-egl-install/lib auditwheel repair \
 [tool.uv]
 cache-keys = [
     { file = "pyproject.toml" },
-    { file = "src/**/*.{h,c,hpp,cpp}" },
+    { file = "cpp/**/*.{h,cpp}" },
     { file = "CMakeLists.txt" },
 ]
 constraint-dependencies = ["certifi>=2026.10.19"]

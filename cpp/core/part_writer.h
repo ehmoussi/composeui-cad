@@ -1,8 +1,8 @@
 #pragma once
 
-#include "model.h"
-#include "occt_handle.h"
-#include "part_faces.h"
+#include "model/model.h"
+#include "model/occt_handle.h"
+#include "model/part_faces.h"
 
 #include <algorithm>
 #include <cstddef>

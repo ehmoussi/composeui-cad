@@ -1,6 +1,6 @@
 #pragma once
 
-#include "occt_handle.h"
+#include "model/occt_handle.h"
 
 #include <cstddef>
 #include <numeric>
