@@ -98,3 +98,25 @@ also be work that the change forgets.
 - When the growth itself is the bug, compare the time at two sizes and leave a wide margin.
 - Test that a cache follows its input.
 - Put a small gain in the commit's report, not in a test.
+
+## Review
+
+Read each changed function in full, with its callers: they give how many times it runs, and on how
+much data. Look for two things:
+
+1. **What became slower or uses more memory.** Give the reason, also when the difference is small.
+2. **What can be faster or use less memory,** in the changed code and in what it calls. Look for
+   repeated work, copies, data kept too long, and work that OCCT can do on several threads. Before
+   you propose threads, check in the source of OCCT what they share.
+
+For each finding, give:
+
+- the file and the line;
+- how many times the code runs, and on how much data;
+- the change, and the gain that you expect;
+- the risk for the result;
+- how to measure the gain.
+
+Put the largest gain for a user with a large model first. Say what you measured and what you guess.
+Leave out the gains of "Changes that do not pay". A gain outside the approved plan is a proposal:
+the user decides, with its measurement.
