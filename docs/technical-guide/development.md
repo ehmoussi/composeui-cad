@@ -144,8 +144,9 @@ make measure
 
 `make measure` builds the current sources and the commit of `main` where the branch starts. It runs
 the main operations of both, such as reading a file or clicking an edge, and compares the number of
-instructions. This number varies by about 1%, much less than a time. Run `git fetch origin` first.
-The report is also in `build/measure/report.md`.
+instructions. This number varies by about 1%, much less than a time. It does not include the release
+of the models that an operation receives. Run `git fetch origin` first. The report is also in
+`build/measure/report.md`.
 
 - A mark `<--` shows a change of more than 3%. Correct it, or explain it in the pull request.
 - The last line compares the work to list the edges of a model and of one with twice the parts. A

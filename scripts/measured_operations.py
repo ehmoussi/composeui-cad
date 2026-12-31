@@ -92,13 +92,17 @@ def count_if_present(counter: InstructionCounter, name: str, operation: Operatio
         return None
 
 
-def run_for_cachegrind(operation: Operation, start: Callable[[], object]) -> None:
-    """Run an operation once, then call ``start``, and run the calls to count."""
+def run_for_cachegrind(
+    operation: Operation, start: Callable[[], object], stop: Callable[[], object]
+) -> None:
+    """Run an operation once, then run the calls to count between ``start`` and ``stop``."""
     first, *calls = [operation.prepare() for _ in range(operation.calls + 1)]
     first()
     start()
     for call in calls:
         call()
+    # The return releases the models, whose work changes by several percent for the same sources.
+    stop()
 
 
 def main(list_operations: Callable[[], Mapping[str, Operation]]) -> None:
@@ -116,8 +120,8 @@ def main(list_operations: Callable[[], Mapping[str, Operation]]) -> None:
     if args.only is not None:
         try:
             library = ctypes.CDLL(str(args.cachegrind))
-            run_for_cachegrind(list_operations()[args.only], library.start_counting)
-            library.stop_counting()
+            operation = list_operations()[args.only]
+            run_for_cachegrind(operation, library.start_counting, library.stop_counting)
         except MISSING_ERRORS as error:
             sys.stderr.write(f"Cannot {args.only}: {error}\n")
             sys.exit(MISSING)

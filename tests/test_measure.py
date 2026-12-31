@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -74,16 +75,24 @@ def test_other_failure_is_not_a_missing_operation(tmp_path: Path) -> None:
         run_module("operations", tmp_path)
 
 
-def test_cachegrind_does_not_count_the_preparation() -> None:
+def test_cachegrind_counts_only_the_calls() -> None:
     events: list[str] = []
 
     def prepare() -> Callable[[], object]:
         events.append("prepare")
-        return lambda: events.append("call")
+
+        def call() -> None:
+            events.append("call")
+
+        weakref.finalize(call, events.append, "release")
+        return call
 
     operation = measured_operations.Operation(prepare, calls=2)
-    measured_operations.run_for_cachegrind(operation, lambda: events.append("start"))
-    assert events == ["prepare", "prepare", "prepare", "call", "start", "call", "call"]
+    measured_operations.run_for_cachegrind(
+        operation, lambda: events.append("start"), lambda: events.append("stop")
+    )
+    before, counted, after = ["prepare"] * 3 + ["call"], ["call"] * 2, ["release"] * 3
+    assert events == [*before, "start", *counted, "stop", *after]
 
 
 def test_missing_counter_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
