@@ -89,14 +89,9 @@ By default, the view is 400 pixels high, which `height` changes. To fill the col
 the field of the first example:
 
 ```python
-import attrs
-
-
 @cui.define_view
 class AppView(cui.MainView):
-    geometry: cad.GeometryView = attrs.field(
-        default=cui.child(cad.GeometryView, can_enlarge=True), metadata={cui.FILL: True}
-    )
+    geometry: cad.GeometryView = cui.field(cui.child(cad.GeometryView, can_enlarge=True), fill=True)
 ```
 
 `can_enlarge` adds a button that gives the view the whole window.
