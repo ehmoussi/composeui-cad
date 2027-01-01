@@ -49,11 +49,12 @@ def _select(items: Iterable[_Item], name: str) -> tuple[CadModel, set[_Item]] | 
 def measure_area(faces: Face | Iterable[Face]) -> float:
     """Return the area of a face, or of several faces together, in square millimeters.
 
-    ``faces`` is for example ``Part.faces``. A face that comes twice counts once. For several faces,
-    one call is faster than one for each.
+    For several faces, one call is faster than one for each. See ``measure_volume`` for the
+    precision and the threads.
 
-    Raise ``ValueError`` if the faces are not all in the same model, and ``RuntimeError`` if OCCT
-    cannot measure one. See ``measure_volume`` for the precision and the threads.
+    :param faces: one face, or for example ``Part.faces``. A face that comes twice counts once
+    :raises ValueError: if the faces are not all in the same model
+    :raises RuntimeError: if OCCT cannot measure a face
     """
     selection = _select([faces] if isinstance(faces, Face) else faces, "faces")
     if selection is None:
@@ -65,10 +66,12 @@ def measure_area(faces: Face | Iterable[Face]) -> float:
 def measure_length(edges: Edge | Iterable[Edge]) -> float:
     """Return the length of an edge, or of several edges together, in millimeters.
 
-    ``edges`` is for example ``Loop.list_edges()``. An edge that comes twice counts once.
+    See ``measure_volume`` for the precision and the threads.
 
-    Raise ``ValueError`` if the edges are not all in the same model, and ``RuntimeError`` if OCCT
-    cannot measure one. See ``measure_volume`` for the precision and the threads.
+    :param edges: one edge, or for example ``Loop.list_edges()``. An edge that comes twice counts
+        once
+    :raises ValueError: if the edges are not all in the same model
+    :raises RuntimeError: if OCCT cannot measure an edge
     """
     selection = _select([edges] if isinstance(edges, Edge) else edges, "edges")
     if selection is None:
@@ -86,11 +89,12 @@ def measure_volume(part: Part) -> float | None:
     approximate for free-form shapes, and it is wrong for a part whose shape is wrong: see
     ``find_invalid_parts``.
 
-    Raise ``RuntimeError`` if OCCT cannot measure it. For example, a file can give a face as
-    triangles, without its surface.
-
     The function releases the GIL, so a thread can call it. It waits for the other reads and
     operations, which can take several seconds.
+
+    :param part: the part to measure
+    :raises RuntimeError: if OCCT cannot measure it. For example, a file can give a face as
+        triangles, without its surface
     """
     return _core.measure_volume(part.model, part.index)
 
@@ -117,15 +121,20 @@ def measure_distance(
 ) -> Distance:
     """Return the smallest distance between two shapes, and a point of each one there.
 
-    Each one is a part, a face, an edge, or a vertex. The distance is 0 if they touch, overlap, or
-    if one is inside a part. A bolt in its hole is not inside the part that has the hole. Several
-    pairs of points can have the same distance: the function gives one of them. If a part is several
-    separate surfaces, only the nearest one tells whether it is inside the other part.
+    The distance is 0 if they touch, overlap, or if one is inside a part. A bolt in its hole is not
+    inside the part that has the hole. If a part is several separate surfaces, only the nearest one
+    tells whether it is inside the other part.
 
     It is the distance of the shapes themselves, not of the whole planes or lines that they are on.
+    Several pairs of points can have the same distance: the function gives one of them.
 
-    Raise ``ValueError`` if they are in different models. See ``measure_volume`` for the other
-    errors and the threads. The function can take about a second for complex parts.
+    The function can take about a second for complex parts. See ``measure_volume`` for the precision
+    and the threads.
+
+    :param first: a part, a face, an edge, or a vertex
+    :param second: another one, of the same model
+    :raises ValueError: if they are in different models
+    :raises RuntimeError: if OCCT cannot measure one of them
     """
     if first.model is not second.model:
         msg = "The shapes are in different models"

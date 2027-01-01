@@ -1,5 +1,24 @@
 # Display
 
+The [user guide](../user-guide.md#show-a-model) shows how to use these names.
+
+```{eval-rst}
+.. currentmodule:: composeui_cad
+
+.. autosummary::
+   :nosignatures:
+
+   GeometryView
+   GeometryPick
+   QtCadWidget
+   FaceGroup
+   Pick
+   Camera
+   Viewer
+   ViewerInvalidError
+   ContextRestoreError
+```
+
 ## In a ComposeUI app
 
 ```{eval-rst}

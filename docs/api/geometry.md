@@ -1,6 +1,42 @@
 # Geometry
 
-These names need no display.
+These names need no display. The [user guide](../user-guide.md) shows how to use them together.
+
+```{eval-rst}
+.. currentmodule:: composeui_cad
+
+.. autosummary::
+   :nosignatures:
+
+   read_step
+   write_step
+   write_brep
+   CadModel
+   Assembly
+   Part
+   Face
+   Loop
+   Edge
+   Vertex
+   Plane
+   Cylinder
+   Cone
+   Sphere
+   Torus
+   OtherSurface
+   Line
+   Circle
+   Ellipse
+   OtherCurve
+   measure_area
+   measure_length
+   measure_volume
+   measure_distance
+   Distance
+   fuse_parts
+   split_parts
+   find_invalid_parts
+```
 
 ## Read and write
 
@@ -24,6 +60,8 @@ These names need no display.
 
 ## Surfaces and curves
 
+![Each face of a model in the color of its surface: plane, cylinder, cone, or torus](../images/surfaces.png)
+
 `cad.Surface` is the type of any surface, and `cad.Curve` the type of any curve.
 
 ```{eval-rst}
@@ -39,7 +77,7 @@ These names need no display.
 .. autoclass:: composeui_cad.OtherCurve
 ```
 
-## Measure
+## Measures
 
 ```{eval-rst}
 .. autofunction:: composeui_cad.measure_area
@@ -49,7 +87,7 @@ These names need no display.
 .. autoclass:: composeui_cad.Distance
 ```
 
-## Change
+## Operations
 
 ```{eval-rst}
 .. autofunction:: composeui_cad.fuse_parts
