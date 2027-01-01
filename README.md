@@ -41,9 +41,13 @@ cad.write_step(fused, "fused.step")
 - **Fuse** parts that touch, or **split** them where they meet, then **write** a new STEP file.
   ([Fuse and split][operations])
 - **Show** the model in a Qt window: turn it, zoom, click a face, an edge, or a vertex, and color
-  groups of them. ([Show a model][widget])
+  groups of them. ([Show a model][widget], [react to a click][clicks])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
   apps. The 3D view is one line in your page. ([In a ComposeUI app][app])
+
+| Find the holes | Measure a distance | Fuse the parts that touch |
+| --- | --- | --- |
+| ![A plate with its four holes in orange](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/holes.png) | ![A distance of 82 mm between two parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/distance.png) | ![Four parts, then a single one](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/fuse.png) |
 
 The geometry needs no display: the same code runs in a script on a server.
 
@@ -94,6 +98,7 @@ ComposeUI CAD is under the [MIT license][license], as ComposeUI is. It uses
 [measure]: https://ehmoussi.github.io/composeui-cad/user-guide/measures.html
 [operations]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html
 [widget]: https://ehmoussi.github.io/composeui-cad/user-guide/qt-widget.html
+[clicks]: https://ehmoussi.github.io/composeui-cad/user-guide/clicks-and-colors.html
 [app]: https://ehmoussi.github.io/composeui-cad/user-guide/composeui-view.html
 [examples]: https://ehmoussi.github.io/composeui-cad/examples-guide.html
 [api]: https://ehmoussi.github.io/composeui-cad/api/index.html

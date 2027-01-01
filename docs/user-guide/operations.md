@@ -1,51 +1,115 @@
-# Fuse, split, and check parts
+# Fuse and split parts
 
-`cad.fuse_parts` makes one part of the parts of a group that touch each other. A group is a name and
-its parts. For example, this fuses the parts that have the same color. `cad_model` comes from
-[`read_step`](read.md):
+An operation gives a **new model**, and does not change the first one. Its parts, faces, edges, and
+vertices are new objects: use them instead of the old ones.
+
+## Fuse parts
+
+`fuse_parts` makes one part of the parts of a group that touch each other. A group is a name and its
+parts:
+
+```python
+import composeui_cad as cad
+
+model = cad.read_step("examples/shaft_support.step")
+fused = cad.fuse_parts(model, {"left bearing": model.parts[1:5]})
+print(len(model.parts), "parts became", len(fused.parts))
+print([part.name for part in fused.parts])
+```
+
+```text
+11 parts became 8
+['base plate', 'left bearing', 'housing', 'bushing', 'bolt', 'bolt', 'shaft', 'pulley']
+```
+
+![Before: a housing, a bushing, and two bolts. After: a single part](../images/fuse.png)
+
+You can make the groups with a rule. This fuses the parts that touch and have the same color:
 
 ```python
 from collections import defaultdict
 
 groups = defaultdict(list)
-for part in cad_model.parts:
+for part in model.parts:
     groups[part.color or "no color"].append(part)
-fused = cad.fuse_parts(cad_model, groups)
-for part in fused.parts:
-    names = [cad_model.find_parts(key)[0].name for key in part.sources]
-    print(part.name, "comes from the parts", names)
+by_color = cad.fuse_parts(model, groups)
 ```
 
-`cad.split_parts(cad_model)` cuts the parts where they meet. Two parts that touch then share the
-same face, and the volume where parts overlap becomes a part. `sources` gives the keys of all the
-parts that a new part comes from.
-
-- Both return a new model and do not change the first one. The new model has its own parts, faces,
-  edges, and vertices: compute your groups again.
-- `fuse_parts` and `write_step` raise `ValueError` for a part of another model, or for a part in two
-  groups. A widget ignores the faces, edges, and vertices of another model.
-- `sources` gives the [keys](read.md#keys-that-you-can-save) of the parts of the file, also after
-  several operations. `cad_model.find_parts(key)` gives the part of the first model.
-- A saved key finds what its part or face became: `fused.find_parts(key)` gives the part that
-  contains it, and `split.find_faces(key)` gives all the pieces of the face. A face that two parts
-  share has one `key`, but the keys of both first faces find it. The result is empty if the
-  operation removed the face, for example between two fused parts.
-- The edges and vertices keep their keys in the same way. One that the operation creates has none:
-  see [Find an edge again](faces-and-edges.md#find-an-edge-again).
-- A fused part has the name of its group and is in no assembly: its `assembly` is `None` and its
-  `path` is empty. If a group has several sets of parts that touch, each set gives a part with this
-  name. A split part stays in its assembly, and an overlap is in the one of its first part. The new
-  model keeps all the assemblies: `list_all_parts()` is empty for one whose parts are all fused.
+- Its faces keep their colors. The image uses a single color only to show that it is one part.
+- The fused part has the name of its group. If a group has several sets of parts that touch, each
+  set gives a part with this name.
 - Parts touch if they share a surface or overlap. A common edge or point is not enough, nor is a gap
   larger than the tolerance of the shapes.
+- A fused part is in no assembly: its `assembly` is `None` and its `path` is empty. The new model
+  keeps all the assemblies: `list_all_parts()` is empty for one whose parts are all fused.
+- A part in two groups, or a part of another model, raises `ValueError`.
+
+## Split parts
+
+`split_parts` cuts the parts where they meet. Two parts that touch then share the same face, and the
+volume where two parts overlap becomes a part:
+
+```python
+blocks = cad.read_step("tests/data/step/blocks.step")
+split = cad.split_parts(blocks)
+for part in split.parts:
+    print(part.name, round(cad.measure_volume(part)), "mm³")
+```
+
+```text
+base 500 mm³
+base 500 mm³
+arm 500 mm³
+corner 1000 mm³
+```
+
+![Two cubes that overlap become three parts: what is left of each cube, and the overlap](../images/split.png)
+
+The third cube of this file touches the others only at an edge, so it does not change. A split part
+stays in its assembly, and an overlap is in the one of its first part.
+
+## Check the result
+
+OCCT can give a wrong shape without an error, on shapes that are not precise. Check the result of
+each operation:
+
+```python
+wrong = cad.find_invalid_parts(fused)
+print("Wrong parts:", [part.name for part in wrong])
+```
+
+```text
+Wrong parts: []
+```
+
+`find_invalid_parts` gives the parts whose shape breaks the rules of OCCT, or whose tolerance is
+above 1 % of their size. The tolerance is the largest gap that OCCT accepts between the edges and
+the surfaces. An empty result does not prove that a shape is the one that you expect.
+
+## Know where a part comes from
+
+`sources` gives the [keys](keys.md) of the parts of the file that a new part comes from, also after
+several operations:
+
+```python
+for part in fused.parts:
+    if part.name == "left bearing":
+        print([model.find_parts(key)[0].name for key in part.sources])
+```
+
+```text
+['housing', 'bushing', 'bolt', 'bolt']
+```
+
+[Find an item again](keys.md) explains how a saved face, edge, or part gives what it became.
+
+## Good to know
+
 - A part that is not one solid, such as a surface, does not change. What belongs to no part, such as
-  a wire, is not in the new model. The new model keeps `missing_shapes` and `undefined_references`.
-- OCCT can fail on shapes that are not precise. The functions then raise `RuntimeError`.
-- OCCT can also give a wrong shape without an error. `cad.find_invalid_parts(model)` gives the parts
-  whose shape breaks its rules, or whose tolerance is above 1 % of their size. The tolerance is the
-  largest gap that OCCT accepts between the edges and the surfaces. Call it on the result of each
-  operation.
-- `cad.fuse_parts` raises `RuntimeError` if OCCT gives a fused part such a tolerance, and the parts
-  of its group do not explain it.
-- A large assembly can take several seconds. OCCT uses several processors, and the functions release
-  the GIL: see [Threads and processes](read.md#threads-and-processes).
+  a wire, is not in the new model.
+- The new model keeps `missing_shapes` and `undefined_references`.
+- `fuse_parts` and `split_parts` raise `RuntimeError` when OCCT fails. `fuse_parts` also does when
+  OCCT gives a fused part a tolerance above 1 % of its size, and the parts of its group do not
+  explain it.
+- A large assembly can take several seconds. OCCT uses several processors, and [another
+  thread](threads.md) can do the work.

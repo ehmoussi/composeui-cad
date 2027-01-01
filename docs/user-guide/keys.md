@@ -1,0 +1,75 @@
+# Find an item again
+
+An app often saves what the user chose, such as a face with a load. The number of a face is not
+enough, as an operation changes it. Save its `key`, which is a text:
+
+```python
+import composeui_cad as cad
+
+model = cad.read_step("examples/shaft_support.step")
+saved = model.parts[0].faces[7].key
+print(saved)
+```
+
+```text
+#5/#1492/#782
+```
+
+Later, read the same file, and search for the key:
+
+```python
+again = cad.read_step("examples/shaft_support.step")
+faces = again.find_faces(saved)
+print(len(faces), "face of the", faces[0].list_parts()[0].name)
+```
+
+```text
+1 face of the base plate
+```
+
+The result is a tuple, which is empty if the model does not have the item:
+
+| To find | Use |
+| --- | --- |
+| Parts | `model.find_parts(key)` |
+| Faces | `model.find_faces(key)` |
+| Edges | `model.find_edges(key)` |
+| Vertices | `model.find_vertices(key)` |
+| Assemblies | `model.find_assemblies(key)` |
+
+A `Loop` has no key: save the one of its face.
+
+## After an operation
+
+An operation keeps the keys. If it cuts a part, a face, or an edge, the key finds all its pieces:
+
+```python
+split = cad.split_parts(model)
+print(len(split.find_faces(saved)), "pieces")
+```
+
+```text
+5 pieces
+```
+
+![The saved face, then its five pieces after a split, each one in a color](../images/keys.png)
+
+- After `fuse_parts`, the key of a part finds the part that contains it.
+- The result is empty if the operation removed the item, for example a face between two fused parts.
+- A face that two parts share has one `key`, but the keys of both first faces find it.
+- An operation creates an edge where two faces cross. This edge is not in the file, so its `key` is
+  `None`. The same is true for a new vertex.
+
+## When a key is valid
+
+**A key is valid only for the file that gave it.** A CAD program can change all the numbers when it
+exports the file again, and so does `cad.write_step`. An old key can then find nothing, or another
+item. Save something that identifies the file with the keys, such as its checksum.
+
+- A key comes from the numbers of the entities in the STEP file. Where they are not enough, it adds
+  a place in the file. If a file uses a part several times, each use has its own key.
+- Only compare a key and search for it. Do not read its text.
+- The key of an edge or a vertex has the key of a face and a rank in it. For a wire that is in no
+  face, it is only a rank among such edges. Another version of `composeui-cad` could use another
+  version of OCCT, which could give another rank. This is not checked. For a face, the key uses only
+  numbers of the file in most cases.
