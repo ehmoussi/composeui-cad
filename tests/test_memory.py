@@ -124,6 +124,7 @@ operations = {
     ),
     "cut": lambda: cad.cut_parts(low, low.parts[:1], tools=low.parts[1:]),
     "refuse a cut": lambda: fail(cad.cut_parts, flat, flat.parts, tools=[]),
+    "remove": lambda: cad.remove_parts(model, model.parts[1:]),
     "check": lambda: cad.find_invalid_parts(model),
     "area": lambda: cad.measure_area(model.faces[:2]),
     "volume": lambda: cad.measure_volume(model.parts[0]),

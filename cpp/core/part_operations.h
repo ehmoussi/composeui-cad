@@ -32,6 +32,8 @@ CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
 CadModel cut_parts(const CadModel &model, const std::vector<PartNumber> &parts,
                    const std::vector<PartNumber> &tools);
 
+CadModel remove_parts(const CadModel &model, const std::vector<PartNumber> &parts);
+
 // The parts whose shape breaks a rule of OCCT, or is not precise
 std::vector<PartNumber> find_invalid_parts(const CadModel &model);
 

@@ -753,6 +753,15 @@ public:
     return build();
   }
 
+  CadModel remove(const std::vector<PartNumber> &numbers)
+  {
+    for (const PartNumber number : numbers)
+    {
+      _results.try_emplace(number);
+    }
+    return build();
+  }
+
   // The new model, with what the operation changed
   CadModel build()
   {
@@ -1097,7 +1106,7 @@ private:
   // For each part of the new model, those of the previous one that it comes from
   std::vector<std::vector<PartNumber>> _built_from;
   // The new parts, by the number of the one that they replace. The list is empty if an earlier part
-  // has the result.
+  // has the result, or if nothing is left of this one.
   std::map<PartNumber, std::vector<Draft>> _results;
 };
 
@@ -1151,6 +1160,11 @@ CadModel cut_parts(const CadModel &model, const std::vector<PartNumber> &parts,
                    const std::vector<PartNumber> &tools)
 {
   return PartOperation(model).subtract(parts, tools);
+}
+
+CadModel remove_parts(const CadModel &model, const std::vector<PartNumber> &parts)
+{
+  return PartOperation(model).remove(parts);
 }
 
 std::vector<PartNumber> find_invalid_parts(const CadModel &model)

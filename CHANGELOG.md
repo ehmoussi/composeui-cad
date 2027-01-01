@@ -22,6 +22,7 @@ until version 1.0.
   They use several processors.
 - **Move and turn parts** with `move_parts` and `rotate_parts`.
 - **Cut parts** with other parts, with `cut_parts`.
+- **Remove parts** with `remove_parts`.
 - **Measure** with `measure_area`, `measure_length`, `measure_volume`, and `measure_distance`, which
   takes parts, faces, edges, and vertices.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.
