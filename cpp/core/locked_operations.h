@@ -20,6 +20,8 @@ CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups)
 CadModel split_parts(const CadModel &model);
 CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
                     const gp_Trsf &movement);
+CadModel cut_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                   const std::vector<PartNumber> &tools);
 std::vector<PartNumber> find_invalid_parts(const CadModel &model);
 
 double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces);

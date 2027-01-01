@@ -49,6 +49,7 @@ from composeui_cad._measures import (
     measure_volume,
 )
 from composeui_cad._operations import (
+    cut_parts,
     find_invalid_parts,
     fuse_parts,
     move_parts,
@@ -135,6 +136,7 @@ __all__ = [
     "Vertex",
     "Viewer",
     "ViewerInvalidError",
+    "cut_parts",
     "find_invalid_parts",
     "fuse_parts",
     "measure_area",

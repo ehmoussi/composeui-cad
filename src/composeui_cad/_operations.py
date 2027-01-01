@@ -103,6 +103,36 @@ def split_parts(model: CadModel) -> CadModel:
     return _core.split_parts(model)
 
 
+def cut_parts(model: CadModel, parts: Iterable[Part], *, tools: Iterable[Part]) -> CadModel:
+    """Return a new model in which the volume of the tools is removed from these parts.
+
+    The tools stay in the model and do not change: ``remove_parts`` removes them. A part that no
+    tool enters does not change either, even if a tool touches it.
+
+    If the tools cut a part in several pieces, each piece is a part with its name, colors, assembly,
+    and key. A part that is entirely in the tools is not in the new model.
+
+    A new face, such as the wall of a hole, has the color of its part. It has the key of the face of
+    the tool, so ``CadModel.find_faces`` gives both. The two parts do not share it. If two cut parts
+    shared a face that a tool crosses, each one then has its own.
+
+    OCCT can give a wrong shape without an error: check the result with ``find_invalid_parts``. What
+    belongs to no part, such as a wire, is not in the new model. See ``fuse_parts`` for the threads.
+
+    :param model: the model to start from, which does not change
+    :param parts: the parts to cut
+    :param tools: the parts whose volume is removed
+    :raises ValueError: for a part of another model, a part that is also a tool, or a part or a tool
+        that is not one solid or has a face that is only triangles
+    :raises RuntimeError: if OCCT fails
+    """
+    cut, removed = _list_numbers(model, parts), _list_numbers(model, tools)
+    if common := set(cut) & set(removed):
+        msg = f"The part {min(common)} cannot be cut and be a tool"
+        raise ValueError(msg)
+    return _core.cut_parts(model, cut, removed)
+
+
 def move_parts(model: CadModel, parts: Iterable[Part], *, offset: Vector) -> CadModel:
     """Return a new model in which these parts are moved by ``offset``.
 
