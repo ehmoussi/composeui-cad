@@ -15,6 +15,9 @@ else.
 - **The web:** `GeometryView` in a ComposeUI app that runs in a browser.
 - **Interaction:** access to the mouse events and to temporary drawings, so that an app can build
   its own tools.
+- **Labels in the 3D view:** a text with a line to a part, a face, or a point, and the line of a
+  measured distance, as in the images of the documentation. Today, only the script that makes these
+  images draws them.
 - **Transformations:** more operations on existing parts, such as move and cut.
 
 ## Not planned for now
