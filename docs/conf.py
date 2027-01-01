@@ -19,6 +19,7 @@ version = release
 extensions = [
     "myst_parser",
     "sphinx.ext.autodoc",
+    "sphinx.ext.autosummary",
     "sphinx.ext.viewcode",
 ]
 
@@ -35,6 +36,8 @@ autodoc_default_options = {
     "member-order": "bysource",
 }
 autodoc_typehints = "description"
+# the tables at the top of the reference only link to the entries below them
+autosummary_generate = False
 autodoc_class_signature = "separated"
 
 html_theme = "furo"

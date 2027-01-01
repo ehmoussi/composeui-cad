@@ -41,22 +41,25 @@ def list_groups(
 def fuse_parts(model: CadModel, groups: Mapping[str, Iterable[Part]]) -> CadModel:
     """Return a new model in which the parts of each group that touch each other are one part.
 
-    ``groups`` gives the parts of ``model`` by the name of the group. The new part has this name,
-    and is in no assembly. A group gives several new parts if it has several sets of parts that
-    touch. Their faces keep their colors and their keys, their edges and vertices keep their keys,
-    and ``Part.sources`` gives the keys of the parts that they replace.
-
     Two parts touch if they share a surface or overlap. A common edge or point is not enough, nor is
-    a gap larger than the tolerance of the shapes. A part that touches no other one of its group
-    does not change, nor does a part that is not one solid, such as a surface. What belongs to no
-    part, such as a wire, is not in the new model.
+    a gap larger than the tolerance of the shapes.
 
-    Raise ``ValueError`` if a group has a part of another model, or if two groups have the same
-    part. Raise ``RuntimeError`` if OCCT fails, or if it gives a new part a tolerance above 1 % of
-    its size that the parts of the group do not explain. OCCT can also give a wrong shape without an
-    error: see ``find_invalid_parts``. ``model`` does not change.
+    The new part has the name of its group, and is in no assembly. ``Part.sources`` gives the keys
+    of the parts that it replaces. Its faces keep their colors and their keys, and its edges and
+    vertices keep their keys.
 
-    It releases the GIL, so a thread can call it. It waits for the other reads and operations.
+    A part that touches no other one of its group does not change, nor does a part that is not one
+    solid, such as a surface. What belongs to no part, such as a wire, is not in the new model.
+
+    OCCT can give a wrong shape without an error: check the result with ``find_invalid_parts``. The
+    function releases the GIL, so a thread can call it. It waits for the other reads and operations.
+
+    :param model: the model to start from, which does not change
+    :param groups: the parts of each group, by its name. A group gives several new parts if it has
+        several sets of parts that touch
+    :raises ValueError: if a group has a part of another model, or if two groups have the same part
+    :raises RuntimeError: if OCCT fails, or if it gives a new part a tolerance above 1 % of its size
+        that the parts of the group do not explain
     """
     return _core.fuse_parts(model, list_groups(model, groups))
 
@@ -72,8 +75,11 @@ def split_parts(model: CadModel) -> CadModel:
     A part that is not one solid, such as a surface, does not change. What belongs to no part, such
     as a wire, is not in the new model.
 
-    Raise ``RuntimeError`` if OCCT fails. The function does not check the tolerance of the new
-    parts: see ``find_invalid_parts``. See ``fuse_parts`` for the threads.
+    The function does not check the tolerance of the new parts: see ``find_invalid_parts``. See
+    ``fuse_parts`` for the threads.
+
+    :param model: the model to start from, which does not change
+    :raises RuntimeError: if OCCT fails
     """
     return _core.split_parts(model)
 
@@ -111,17 +117,20 @@ def write_step(
 ) -> None:
     """Write the parts of the model in a STEP file, with their names, colors, and assemblies.
 
-    ``Part.path`` gives the assemblies of each part. Two assemblies with the same path become one.
-    ``groups`` gives parts by the name of a group: these parts are then in an assembly with this
-    name, instead of their own ones. What belongs to no part, such as a wire, is not in the file.
+    The lengths are in millimeters. Two assemblies with the same ``Part.path`` become one. What
+    belongs to no part, such as a wire, is not in the file. Parts that share a face, after
+    ``split_parts``, have their own copy of it: use ``write_brep`` to keep it shared. The new file
+    has its own keys: those of ``model`` do not work with it.
 
-    The lengths are in millimeters. Parts that share a face, after ``split_parts``, have their own
-    copy of it in the file: use ``write_brep`` to keep it shared. The new file has its own keys:
-    those of ``model`` do not work with it.
+    See ``fuse_parts`` for the threads.
 
-    Raise ``ValueError`` for wrong groups, as ``fuse_parts``, ``OSError`` if the directory cannot
-    receive the file, and ``RuntimeError`` if OCCT cannot write it. An existing file is replaced
-    only by a complete one. The function releases the GIL and waits as ``fuse_parts``.
+    :param model: the model to write
+    :param path: the file to write. An existing one is replaced only by a complete one
+    :param groups: parts by the name of a group. They are then in an assembly with this name,
+        instead of their own ones
+    :raises ValueError: for a part of another model, or in two groups
+    :raises OSError: if the directory cannot receive the file
+    :raises RuntimeError: if OCCT cannot write the file
     """
     paths = [list(part.path) for part in model.parts]
     for name, numbers in list_groups(model, groups or {}):

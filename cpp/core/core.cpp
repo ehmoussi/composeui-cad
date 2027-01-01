@@ -614,7 +614,12 @@ void bind_model_losses(nb::class_<CadModel> &model)
 
 void bind_model(const nb::module_ &m)
 {
-  auto model = nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable());
+  auto model = nb::class_<CadModel>(m, "CadModel", nb::is_weak_referenceable(), R"pbdoc(
+      A model that ``read_step`` or an operation gives: its parts, assemblies, and faces.
+
+      It does not change: an operation gives a new one. Two models are never equal, also for the
+      same file.
+  )pbdoc");
   bind_copies(model); // ComposeUI copies the default values of a view.
   bind_model_content(model);
   bind_model_search(model);
