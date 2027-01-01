@@ -44,7 +44,8 @@ html_theme = "furo"
 html_title = "ComposeUI CAD: open, show, measure, and change CAD models in Python"
 html_static_path = ["_static"]
 templates_path = ["_templates"]
-# each image opens at its own size in a popup, on a click
+# images.js opens each image in a popup that changes its size, on a click
+# (images.js and its style are those of ComposeUI's docs: change them there first)
 html_js_files = ["images.js"]
 html_css_files = ["images.css", "github.css"]
 html_favicon = "_static/composeui-icon.svg"
