@@ -48,6 +48,8 @@ bushing 4976 mm³
 | [Move and turn parts](user-guide/operations.md#move-and-turn-parts) | [Cut a part with another one](user-guide/operations.md#cut-parts-with-other-parts) |
 | [![The names of the parts, and a distance, on the model](images/labels.png)](user-guide/labels.md) | [![An edge in red, with its length](images/clicked-edge.png)](user-guide/clicks-and-colors.md) |
 | [Write names and distances on the model](user-guide/labels.md) | [Know what the user clicks](user-guide/clicks-and-colors.md) |
+| [![A piece of a face in orange, then the same piece after a half turn](images/found-item.png)](user-guide/keys.md) | [![A saved face, then its five pieces after a split](images/keys.png)](user-guide/keys.md#after-an-operation-with-a-key) |
+| [Follow a face through the changes](user-guide/keys.md) | [Find a saved face after a split](user-guide/keys.md#after-an-operation-with-a-key) |
 
 The [examples](examples-guide.md) are two small apps to try and to copy. The [API
 reference](api/index.md) describes each class and function. The [technical

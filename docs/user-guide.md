@@ -14,7 +14,7 @@ These pages need no display.
 | Get a volume, an area, a length, or a distance | [Measure](user-guide/measures.md) |
 | Fuse, split, move, turn, cut, or remove parts | [Change parts](user-guide/operations.md) |
 | Save the result for another CAD program | [Write a file](user-guide/write.md) |
-| Save the face that a user chose, or find what it became | [Find an item again](user-guide/keys.md) |
+| Find what a face became after a change, or save it for later | [Find an item again](user-guide/keys.md) |
 
 ## Show a model
 

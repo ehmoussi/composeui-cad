@@ -436,12 +436,29 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
             size=half,
         ),
     }
+    half_turn = cad.rotate_parts(
+        split, split.parts, origin=(0, 0, 0), axis=(0, 0, 1), angle=math.radians(180)
+    )
+    found_item = {
+        title: Scene(
+            shown,
+            BASE_PLATE,
+            [
+                color_faces(shown.parts[0].faces, PALE),
+                color_faces(shown.find_faces(top_pieces[0]), ORANGE),
+            ],
+            0,
+            size=half,
+        )
+        for title, shown in {"The chosen piece": split, "After a half turn": half_turn}.items()
+    }
     rows = {
         "fuse.png": fusion,
         "split.png": division,
         "move.png": movement,
         "cut.png": groove,
         "keys.png": key,
+        "found-item.png": found_item,
     }
     return {
         "distance.png": studio.take(distance),
