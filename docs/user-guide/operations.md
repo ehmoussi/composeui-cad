@@ -97,6 +97,36 @@ Gap: 40 mm
 - For an assembly, give `assembly.list_all_parts()`.
 - If a moved part shared a face with a part that stays, each one then has its own.
 
+## Cut parts with other parts
+
+`cut_parts` removes from some parts the volume of other ones, the tools. Here, the pulley goes down
+by 15 mm, and makes a groove in the base plate:
+
+```python
+pulley = model.parts[10]
+low = cad.move_parts(model, [pulley], offset=(0, 0, -15))
+cut = cad.cut_parts(low, [low.parts[0]], tools=[low.parts[10]])
+for plate in (low.parts[0], cut.parts[0]):
+    print(round(cad.measure_volume(plate)), "mm³")
+```
+
+```text
+146704 mm³
+143922 mm³
+```
+
+![The pulley goes down into the base plate. After the cut, the plate has a groove](../images/cut.png)
+
+- The tools stay in the model, and do not change.
+- A part that a tool only touches does not change.
+- If the tools cut a part in several pieces, each piece is a part with its name and key. A part that
+  is entirely in the tools is not in the new model.
+- A new face, such as the side of the groove, has the color of its part, and the [key](keys.md) of
+  the face of the tool.
+- If two cut parts shared a face that a tool crosses, each one then has its own.
+- A part or a tool raises `ValueError` if it is not one solid, or if the file gives one of its faces
+  only as triangles.
+
 ## Check the result
 
 OCCT can give a wrong shape without an error, on shapes that are not precise. Check the result of
@@ -137,8 +167,8 @@ for part in fused.parts:
 - `fuse_parts` and `split_parts` do not change a part that is not one solid, such as a surface.
 - What belongs to no part, such as a wire, is not in the new model.
 - The new model keeps `missing_shapes` and `undefined_references`.
-- `fuse_parts` and `split_parts` raise `RuntimeError` when OCCT fails. `fuse_parts` also does when
-  OCCT gives a fused part a tolerance above 1 % of its size, and the parts of its group do not
-  explain it.
+- `fuse_parts`, `split_parts`, and `cut_parts` raise `RuntimeError` when OCCT fails. `fuse_parts`
+  also does when OCCT gives a fused part a tolerance above 1 % of its size, and the parts of its
+  group do not explain it.
 - A large assembly can take several seconds. OCCT uses several processors, and [another
   thread](threads.md) can do the work.

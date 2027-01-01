@@ -41,6 +41,7 @@
 #include <OSD_Parallel.hxx>
 #include <Standard_Type.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
@@ -326,6 +327,28 @@ void combine(BOPAlgo_Builder &builder, const BOPAlgo_PaveFiller &intersections)
   check(builder);
 }
 
+void intersect(BOPAlgo_PaveFiller &intersections, const std::vector<TopoDS_Shape> &solids)
+{
+  for (const TopoDS_Shape &solid : solids)
+  {
+    intersections.AddArgument(solid);
+  }
+  intersections.SetRunParallel(can_use_threads());
+  intersections.Perform();
+  check(intersections);
+}
+
+// Cut these solids where they meet.
+void cut(BOPAlgo_Builder &builder, const BOPAlgo_PaveFiller &intersections,
+         const std::vector<TopoDS_Shape> &solids)
+{
+  for (const TopoDS_Shape &solid : solids)
+  {
+    builder.AddArgument(solid);
+  }
+  combine(builder, intersections);
+}
+
 // What a solid or a face became. It can be unchanged, or gone.
 Shapes find_images(BOPAlgo_Builder &builder, const TopoDS_Shape &shape)
 {
@@ -410,21 +433,188 @@ void add_origins(const std::vector<Origin> &added, const TopoDS_Shape &image,
   add_missing(result.ChangeFind(image), added);
 }
 
-// Give the origins of these edges or vertices to what they became.
-void follow(BOPAlgo_Builder &builder, const ShapeIndex &shapes, OriginMap<BoundaryOrigin> &origins)
+// Give the origins of these faces, edges, or vertices to what they became, in `result`. It can be
+// the same map.
+template <typename Origin>
+void follow(BOPAlgo_Builder &builder, const ShapeIndex &shapes, const OriginMap<Origin> &origins,
+            OriginMap<Origin> &result)
 {
   for (const TopoDS_Shape &shape : shapes)
   {
-    for (const TopoDS_Shape &image : builder.Modified(shape))
+    // An edge that an earlier operation created has no origin.
+    if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
     {
-      // An edge that an earlier operation created has no origin.
-      if (const std::vector<BoundaryOrigin> *own = origins.Seek(shape);
-          own != nullptr && !image.IsSame(shape))
+      for (const TopoDS_Shape &image : find_images(builder, shape))
       {
-        add_origins(*own, image, origins);
+        add_origins(*own, image, result);
       }
     }
   }
+}
+
+// The same for all the faces, edges, and vertices of a shape
+void follow_shape(BOPAlgo_Builder &builder, const TopoDS_Shape &shape, const PartOrigins &origins,
+                  PartOrigins &result)
+{
+  follow(builder, list_shapes(shape, TopAbs_FACE), origins.faces, result.faces);
+  follow(builder, list_edges(shape), origins.edges, result.edges);
+  follow(builder, list_vertices(shape), origins.vertices, result.vertices);
+}
+
+// Add the origins that some of these shapes have in another map.
+template <typename Origin>
+void add_known_origins(const ShapeIndex &shapes, const OriginMap<Origin> &known,
+                       OriginMap<Origin> &result)
+{
+  for (const TopoDS_Shape &shape : shapes)
+  {
+    if (const std::vector<Origin> *own = known.Seek(shape); own != nullptr)
+    {
+      add_origins(*own, shape, result);
+    }
+  }
+}
+
+struct CopiedSolid
+{
+  TopoDS_Shape solid;
+  TopoDS_Shape copy;
+};
+
+// Give the origins of the faces, edges, or vertices of a solid to those of its copy, which have the
+// same order.
+template <typename Origin>
+void share_origins(const CopiedSolid &copied, TopAbs_ShapeEnum type,
+                   const OriginMap<Origin> &origins, OriginMap<Origin> &result)
+{
+  const ShapeIndex copies = list_shapes(copied.copy, type);
+  int place = 0;
+  for (const TopoDS_Shape &shape : list_shapes(copied.solid, type))
+  {
+    ++place;
+    if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
+    {
+      result.Bind(copies(place), *own);
+    }
+  }
+}
+
+// The solids whose volume a part loses, and the origins of their faces, edges, and vertices
+struct CutTools
+{
+  std::vector<TopoDS_Shape> solids;
+  PartOrigins origins;
+};
+
+// The box tells quickly that two solids are far from each other.
+struct BoxedSolid
+{
+  TopoDS_Shape solid;
+  Bnd_Box box;
+};
+
+BoxedSolid add_box(const TopoDS_Shape &solid)
+{
+  BoxedSolid result{solid, {}};
+  BRepBndLib::Add(solid, result.box);
+  return result;
+}
+
+// OCCT only warns when it cannot close a piece of a solid. The piece would be lost.
+void check_pieces(const BOPAlgo_Builder &builder)
+{
+  if (builder.GetReport()->HasAlert(STANDARD_TYPE(BOPAlgo_AlertSolidBuilderUnusedFaces)))
+  {
+    throw std::runtime_error("OCCT cannot cut these parts: one of them is not closed");
+  }
+}
+
+// What the faces, edges, and vertices of these tools became, with their origins
+PartOrigins follow_tools(BOPAlgo_Builder &builder, const CutTools &tools)
+{
+  PartOrigins result;
+  for (const TopoDS_Shape &tool : tools.solids)
+  {
+    follow_shape(builder, tool, tools.origins, result);
+  }
+  return result;
+}
+
+// The pieces of a part, in the tools and out of them
+struct CutPieces
+{
+  std::vector<TopoDS_Shape> removed;
+  std::vector<TopoDS_Shape> kept;
+};
+
+std::vector<TopoDS_Shape> list_images(BOPAlgo_Builder &builder,
+                                      const std::vector<TopoDS_Shape> &solids)
+{
+  std::vector<TopoDS_Shape> result;
+  for (const TopoDS_Shape &solid : solids)
+  {
+    const Shapes images = find_images(builder, solid);
+    // OCCT only warns when it cannot build a solid again. The part would be unchanged, or lost.
+    if (images.IsEmpty())
+    {
+      throw std::runtime_error("OCCT cannot cut these parts: it loses one of them");
+    }
+    result.insert(result.end(), images.begin(), images.end());
+  }
+  return result;
+}
+
+// These shapes, and all their faces, edges, and vertices
+ShapeIndex list_all_shapes(const std::vector<TopoDS_Shape> &shapes)
+{
+  ShapeIndex result;
+  for (const TopoDS_Shape &shape : shapes)
+  {
+    TopExp::MapShapes(shape, result);
+  }
+  return result;
+}
+
+// `tools` has the pieces of the tools, and all their faces, edges, and vertices.
+CutPieces sort_pieces(const std::vector<TopoDS_Shape> &pieces, const ShapeIndex &tools)
+{
+  CutPieces result;
+  for (const TopoDS_Shape &piece : pieces)
+  {
+    (tools.Contains(piece) ? result.removed : result.kept).push_back(piece);
+  }
+  return result;
+}
+
+// Whether a tool touches what stays of a part elsewhere than around the volume that it removes
+bool touches_elsewhere(const CutPieces &pieces, const ShapeIndex &tools)
+{
+  const ShapeIndex removed = list_all_shapes(pieces.removed);
+  const ShapeIndex kept = list_all_shapes(pieces.kept);
+  return std::any_of(kept.begin(), kept.end(), [&](const TopoDS_Shape &shape) {
+    return tools.Contains(shape) && !removed.Contains(shape);
+  });
+}
+
+// The tools that do not only touch a part. It also gives those that touch nothing that stays: they
+// leave no mark.
+std::vector<TopoDS_Shape> list_useful_tools(BOPAlgo_Builder &builder,
+                                            const std::vector<TopoDS_Shape> &tools,
+                                            const CutPieces &pieces)
+{
+  const ShapeIndex kept = list_all_shapes(pieces.kept);
+  std::vector<TopoDS_Shape> result;
+  for (const TopoDS_Shape &tool : tools)
+  {
+    const ShapeIndex shapes = list_all_shapes(list_images(builder, {tool}));
+    const auto is_in_tool = [&](const TopoDS_Shape &shape) { return shapes.Contains(shape); };
+    if (std::any_of(pieces.removed.begin(), pieces.removed.end(), is_in_tool) ||
+        std::none_of(kept.begin(), kept.end(), is_in_tool))
+    {
+      result.push_back(tool);
+    }
+  }
+  return result;
 }
 
 // A piece of a part, with the colors of its faces among these ones
@@ -548,6 +738,21 @@ public:
     return build();
   }
 
+  // Remove the volume of these tools from each of these parts.
+  CadModel subtract(const std::vector<PartNumber> &numbers, const std::vector<PartNumber> &tools)
+  {
+    check_solids(numbers);
+    check_solids(tools);
+    std::vector<BoxedSolid> boxed_tools(tools.size());
+    std::transform(tools.begin(), tools.end(), boxed_tools.begin(),
+                   [&](PartNumber tool) { return add_box(find_solid(tool)); });
+    for (const PartNumber number : numbers)
+    {
+      subtract_from(number, copy_near(add_box(find_solid(number)).box, boxed_tools));
+    }
+    return build();
+  }
+
   // The new model, with what the operation changed
   CadModel build()
   {
@@ -616,26 +821,25 @@ private:
     return largest;
   }
 
-  void intersect(BOPAlgo_PaveFiller &intersections, const std::vector<PartNumber> &numbers) const
+  [[nodiscard]] std::vector<TopoDS_Shape> list_solids(const std::vector<PartNumber> &numbers) const
   {
-    for (const PartNumber number : numbers)
-    {
-      intersections.AddArgument(find_solid(number));
-    }
-    intersections.SetRunParallel(can_use_threads());
-    intersections.Perform();
-    check(intersections);
+    std::vector<TopoDS_Shape> solids(numbers.size());
+    std::transform(numbers.begin(), numbers.end(), solids.begin(),
+                   [&](PartNumber number) { return find_solid(number); });
+    return solids;
   }
 
-  // Cut these solids where they meet.
-  void cut(BOPAlgo_Builder &builder, const BOPAlgo_PaveFiller &intersections,
-           const std::vector<PartNumber> &numbers) const
+  void check_solids(const std::vector<PartNumber> &numbers) const
   {
+    const std::vector<PartNumber> solids = find_solids(numbers);
     for (const PartNumber number : numbers)
     {
-      builder.AddArgument(find_solid(number));
+      if (std::find(solids.begin(), solids.end(), number) == solids.end())
+      {
+        throw std::invalid_argument("The part " + std::to_string(number.index()) +
+                                    " is not one solid, or has a face that is only triangles");
+      }
     }
-    combine(builder, intersections);
   }
 
   // A file can have parts that are not precise. OCCT adds the tolerances of two shapes that touch,
@@ -670,14 +874,9 @@ private:
       for (const TopoDS_Shape &image : find_images(builder, face))
       {
         colors.TryBind(image, draft.colors.Find(face));
-        if (!image.IsSame(face))
-        {
-          add_origins(_origins.faces.Find(face), image, _origins.faces);
-        }
       }
     }
-    follow(builder, list_edges(draft.part.shape), _origins.edges);
-    follow(builder, list_vertices(draft.part.shape), _origins.vertices);
+    follow_shape(builder, draft.part.shape, _origins, _origins);
   }
 
   // The parts that overlap or share a face, and those that they connect, together: the numbers of
@@ -686,7 +885,7 @@ private:
       const BOPAlgo_PaveFiller &intersections, const std::vector<PartNumber> &numbers) const
   {
     BOPAlgo_Builder builder;
-    cut(builder, intersections, numbers);
+    cut(builder, intersections, list_solids(numbers));
     PlaceSets sets(numbers.size());
     ShapeMap<std::size_t> owner_of_face;
     for (std::size_t place = 0; place < numbers.size(); ++place)
@@ -707,7 +906,7 @@ private:
   void fuse_group(const std::string &name, const std::vector<PartNumber> &numbers)
   {
     BOPAlgo_PaveFiller intersections;
-    intersect(intersections, numbers);
+    intersect(intersections, list_solids(numbers));
     const auto connected = find_connected(intersections, numbers);
     if (connected.size() == numbers.size())
     {
@@ -751,12 +950,92 @@ private:
     _results.at(first).push_back(std::move(merged));
   }
 
+  // Copies of the tools near this box. Without them, the cut part could share faces with a tool.
+  [[nodiscard]] CutTools copy_near(const Bnd_Box &box, const std::vector<BoxedSolid> &tools) const
+  {
+    CutTools result;
+    for (const BoxedSolid &tool : tools)
+    {
+      if (!tool.box.IsOut(box))
+      {
+        const CopiedSolid copied{tool.solid, BRepBuilderAPI_Copy(tool.solid, false, false).Shape()};
+        share_origins(copied, TopAbs_FACE, _origins.faces, result.origins.faces);
+        share_origins(copied, TopAbs_EDGE, _origins.edges, result.origins.edges);
+        share_origins(copied, TopAbs_VERTEX, _origins.vertices, result.origins.vertices);
+        result.solids.push_back(copied.copy);
+      }
+    }
+    return result;
+  }
+
+  // OCCT also marks the faces of a part where a tool only touches it. Then cut the part again,
+  // without the tools that only touch it, then with only the pieces that the others have in common
+  // with it: they touch nothing else.
+  void subtract_from(PartNumber number, CutTools tools)
+  {
+    bool are_common_pieces = false;
+    while (!tools.solids.empty())
+    {
+      const TopoDS_Shape solid = find_solid(number);
+      std::vector<TopoDS_Shape> solids = tools.solids;
+      solids.push_back(solid);
+      BOPAlgo_PaveFiller intersections;
+      intersections.SetNonDestructive(true); // A part that the tools only touch must not change.
+      intersect(intersections, solids);
+      BOPAlgo_Builder builder;
+      cut(builder, intersections, solids);
+      check_pieces(builder);
+      const ShapeIndex tool_pieces = list_all_shapes(list_images(builder, tools.solids));
+      const CutPieces pieces = sort_pieces(list_images(builder, {solid}), tool_pieces);
+      if (pieces.removed.empty() && !are_common_pieces)
+      {
+        return;
+      }
+      std::vector<TopoDS_Shape> useful = list_useful_tools(builder, tools.solids, pieces);
+      if (useful.size() < tools.solids.size())
+      {
+        tools.solids = std::move(useful);
+        continue;
+      }
+      PartOrigins origins = follow_tools(builder, tools);
+      if (are_common_pieces || !touches_elsewhere(pieces, tool_pieces))
+      {
+        keep_pieces(builder, number, pieces.kept, origins);
+        return;
+      }
+      tools = {pieces.removed, std::move(origins)};
+      are_common_pieces = true;
+    }
+    if (are_common_pieces)
+    {
+      throw std::runtime_error("OCCT cannot cut the part " + std::to_string(number.index()));
+    }
+  }
+
+  // Replace a part with these pieces. There can be none. The origins are those of the tools.
+  void keep_pieces(BOPAlgo_Builder &builder, PartNumber number,
+                   const std::vector<TopoDS_Shape> &kept, const PartOrigins &tool_origins)
+  {
+    // A new face, which comes from a tool, has no color here: it takes the one of the part.
+    ShapeColors colors;
+    follow_part(builder, number, colors);
+    std::vector<Draft> &pieces = _results[number];
+    for (const TopoDS_Shape &shape : kept)
+    {
+      add_known_origins(list_shapes(shape, TopAbs_FACE), tool_origins.faces, _origins.faces);
+      add_known_origins(list_edges(shape), tool_origins.edges, _origins.edges);
+      add_known_origins(list_vertices(shape), tool_origins.vertices, _origins.vertices);
+      pieces.push_back(make_piece(_drafts.at(number.index()), shape, colors));
+    }
+  }
+
   void split_solids(const std::vector<PartNumber> &numbers)
   {
+    const std::vector<TopoDS_Shape> solids = list_solids(numbers);
     BOPAlgo_PaveFiller intersections;
-    intersect(intersections, numbers);
+    intersect(intersections, solids);
     BOPAlgo_Builder builder;
-    cut(builder, intersections, numbers);
+    cut(builder, intersections, solids);
     // Each piece belongs to the first part that has it.
     ShapeMap<PiecePlace> places;
     for (const PartNumber number : numbers)
@@ -866,6 +1145,12 @@ CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
   }
   move_together(moved, movement);
   return PartOperation(model, copies).build();
+}
+
+CadModel cut_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                   const std::vector<PartNumber> &tools)
+{
+  return PartOperation(model).subtract(parts, tools);
 }
 
 std::vector<PartNumber> find_invalid_parts(const CadModel &model)

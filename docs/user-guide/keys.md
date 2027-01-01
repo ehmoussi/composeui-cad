@@ -57,6 +57,8 @@ print(len(split.find_faces(saved)), "pieces")
 - After `fuse_parts`, the key of a part finds the part that contains it.
 - The result is empty if the operation removed the item, for example a face between two fused parts.
 - A face that two parts share has one `key`, but the keys of both first faces find it.
+- After `cut_parts`, the key of a face, an edge, or a vertex of a tool also finds what it made in the
+  cut parts.
 - An operation creates an edge where two faces cross. This edge is not in the file, so its `key` is
   `None`. The same is true for a new vertex.
 

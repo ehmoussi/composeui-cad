@@ -91,14 +91,15 @@ def test_repeated_operations_keep_no_memory(tmp_path: Path) -> None:
     script = """
 from concurrent.futures import ThreadPoolExecutor
 
-def fail(operation, *arguments):
+def fail(operation, *arguments, **options):
     with contextlib.suppress(ValueError, IndexError):
-        operation(*arguments)
+        operation(*arguments, **options)
         raise AssertionError(f"{operation} did not fail")
 
-step_file, damaged_file, directory, calls = sys.argv[2:]
+step_file, damaged_file, flat_file, directory, calls = sys.argv[2:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
-split = cad.split_parts(model)
+split, flat = cad.split_parts(model), cad.read_step(flat_file)
+low = cad.move_parts(model, model.parts[1:3], offset=(0, 0, -4))
 last = [model]
 pool = ThreadPoolExecutor(4)
 
@@ -121,6 +122,8 @@ operations = {
     "turn": lambda: cad.rotate_parts(
         model, model.parts, origin=(0, 0, 0), axis=(0, 0, 1), angle=1
     ),
+    "cut": lambda: cad.cut_parts(low, low.parts[:1], tools=low.parts[1:]),
+    "refuse a cut": lambda: fail(cad.cut_parts, flat, flat.parts, tools=[]),
     "check": lambda: cad.find_invalid_parts(model),
     "area": lambda: cad.measure_area(model.faces[:2]),
     "volume": lambda: cad.measure_volume(model.parts[0]),
@@ -167,6 +170,7 @@ write_kept_bytes(operations, int(calls))
         tmp_path,
         str(STEP_FILES / "assembly.step"),
         str(damaged_file),
+        str(STEP_FILES / "flat_face.step"),
         str(tmp_path),
         str(CALLS),
     )

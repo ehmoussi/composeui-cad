@@ -458,6 +458,14 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         title: Scene(moved, FAR, color_parts(moved.parts[1:5], colors), 0.2, size=half)
         for title, moved in {"Moved by 40 mm": raised, "Turned by 90 degrees": turned}.items()
     }
+    low = cad.move_parts(model, model.parts[10:], offset=(0, 0, -15))
+    cut = cad.cut_parts(low, low.parts[:1], tools=low.parts[10:])
+    groove = {
+        "Before": Scene(
+            low, BASE_PLATE, color_parts([low.parts[0], low.parts[10]], (BLUE, RED)), 0, size=half
+        ),
+        "After the cut": Scene(cut, BASE_PLATE, color_parts(cut.parts[:1], [BLUE]), 0, size=half),
+    }
     top = model.parts[0].faces[TOP_FACE]
     split = cad.split_parts(model)
     top_pieces, piece_colors = split.find_faces(top.key), (ORANGE, BLUE, GREEN, RED, PURPLE)
@@ -483,7 +491,13 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
             size=half,
         ),
     }
-    rows = {"fuse.png": fusion, "split.png": division, "move.png": movement, "keys.png": key}
+    rows = {
+        "fuse.png": fusion,
+        "split.png": division,
+        "move.png": movement,
+        "cut.png": groove,
+        "keys.png": key,
+    }
     return {
         "distance.png": studio.take(distance),
         **{

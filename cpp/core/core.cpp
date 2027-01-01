@@ -217,7 +217,8 @@ void bind_face_identity(nb::class_<FaceItem> &face)
       .def_prop_ro(
           "color", [](const FaceItem &item) { return to_text(item.color()); }, R"pbdoc(
       The color of the face in the file, as ``#rrggbb``, or ``None``. A face that several parts
-      share has the color that it has in the first one.
+      share has the color that it has in the first one. A face that ``cut_parts`` created has the
+      color of its part.
   )pbdoc")
       .def(
           "list_parts",
@@ -555,9 +556,9 @@ void bind_model_search(nb::class_<CadModel> &model)
           },
           nb::arg("key"), R"pbdoc(
       Find what a part of the file became, from its ``Part.key``. It gives one part, or several if
-      ``split_parts`` cut it. A part that ``fuse_parts`` made is found with the key of each of its
-      ``sources``. The result is empty if the key is unknown. The key must come from the same file:
-      one from another file can give a wrong part.
+      ``split_parts`` or ``cut_parts`` cut it. A part that ``fuse_parts`` made is found with the
+      key of each of its ``sources``. The result is empty if the part is gone or if the key is
+      unknown. The key must come from the same file: one from another file can give a wrong part.
   )pbdoc")
       .def(
           "find_faces",
@@ -724,6 +725,7 @@ void bind_operations(nb::module_ &m)
   m.def("split_parts", &locked::split_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("move_parts", &move_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("rotate_parts", &rotate_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("cut_parts", &locked::cut_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,
         nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_area", &locked::measure_area, nb::call_guard<nb::gil_scoped_release>());

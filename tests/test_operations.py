@@ -76,18 +76,23 @@ def test_fuse_makes_one_part_of_those_that_touch(blocks: cad.CadModel) -> None:
     assert sorted(face.index for part in fused.parts for face in part.faces) == list(range(20))
 
 
-def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Path) -> None:
+# In the first file, the parts only touch. In the second one, they overlap.
+@pytest.mark.parametrize("name", ["assembly.step", "blocks.step"])
+def test_operations_do_not_change_the_model(name: str, tmp_path: Path) -> None:
+    model = cad.read_step(STEP_FILES / name)
+
     def read_shapes() -> bytes:
-        cad.write_brep(assembly, tmp_path / "shapes.brep")
+        cad.write_brep(model, tmp_path / "shapes.brep")
         return (tmp_path / "shapes.brep").read_bytes()
 
     # The file has the tolerances and the triangles, which OCCT can change.
     before = read_shapes()
-    cad.fuse_parts(assembly, {"all": assembly.parts})
-    cad.split_parts(assembly)
-    cad.move_parts(assembly, assembly.parts, offset=(1, 2, 3))
-    cad.rotate_parts(assembly, assembly.parts, origin=(1, 2, 3), axis=(0, 1, 0), angle=1)
-    cad.write_step(assembly, tmp_path / "written.step")
+    cad.fuse_parts(model, {"all": model.parts})
+    cad.split_parts(model)
+    cad.move_parts(model, model.parts, offset=(1, 2, 3))
+    cad.rotate_parts(model, model.parts, origin=(1, 2, 3), axis=(0, 1, 0), angle=1)
+    cad.cut_parts(model, model.parts[:1], tools=model.parts[1:])
+    cad.write_step(model, tmp_path / "written.step")
     assert read_shapes() == before
 
 
@@ -290,6 +295,146 @@ def test_wrong_move_is_refused(blocks: cad.CadModel) -> None:
     stranger = cad.read_step(STEP_FILES / "blocks.step").parts[0]
     with pytest.raises(ValueError, match="another model"):
         cad.move_parts(blocks, [stranger], offset=(1, 0, 0))
+
+
+def test_cut_makes_a_hole_with_the_shape_of_the_tool(assembly: cad.CadModel) -> None:
+    # The left bolt is a box of 10 x 10 x 30 mm. Put it 4 mm in the frame. The right one touches it.
+    model = cad.move_parts(assembly, assembly.parts[1:2], offset=(0, 0, -4))
+    frame, left, right, _other = model.parts
+    cut = cad.cut_parts(model, [frame], tools=[right, left])
+    assert [part.key for part in cut.parts] == [part.key for part in model.parts]
+    drilled, *others = cut.parts
+    assert cad.measure_volume(drilled) == approx(100 * 60 * 10 - 10 * 10 * 4)
+    assert cad.find_invalid_parts(cut) == ()
+    # The hole has four walls and a bottom, in the color of the frame. The bolt that only touches
+    # the top does not cut it.
+    assert len(drilled.faces) == 6 + 5
+    assert _count_colors(drilled) == {frame.color: 5 + 5, YELLOW: 1}
+    assert [_find_box(part) for part in others] == [_find_box(part) for part in model.parts[1:]]
+    # The key of each side of the bolt also finds the wall that it made.
+    found = [cut.find_faces(face.key) for face in left.faces]
+    assert sorted(map(len, found)) == [1, 2, 2, 2, 2, 2]
+    assert all(len(face.list_parts()) == 1 for face in cut.faces)
+    top = frame.faces[5]
+    assert _measure_found(cut, top.key) == approx(100 * 60 - 10 * 10)
+
+
+def test_cut_also_gives_the_keys_of_edges_and_vertices(assembly: cad.CadModel) -> None:
+    model = cad.move_parts(assembly, assembly.parts[1:2], offset=(0, 0, -4))
+    frame, bolt = cad.cut_parts(model, model.parts[:1], tools=model.parts[1:2]).parts[:2]
+    bottom = min(
+        model.parts[1].faces,
+        key=lambda face: sum(vertex.get_point()[2] for vertex in face.list_vertices()),
+    )
+    for edge in bottom.list_edges():
+        assert edge.key is not None
+        assert [found.list_parts() for found in frame.model.find_edges(edge.key)] == [
+            (frame,),
+            (bolt,),
+        ]
+    for vertex in bottom.list_vertices():
+        assert vertex.key is not None
+        found = frame.model.find_vertices(vertex.key)
+        assert [item.list_parts() for item in found] == [(frame,), (bolt,)]
+
+
+def test_tools_that_only_touch_change_nothing(assembly: cad.CadModel) -> None:
+    cut = cad.cut_parts(assembly, assembly.parts[:1], tools=assembly.parts[1:])
+    assert _describe(cut) == _describe(assembly)
+
+
+def test_tool_marks_no_face_where_it_only_touches(pairs: cad.CadModel) -> None:
+    # Three cubes of 10 mm make an L. The tool, a fourth cube, lies on its step and enters its side.
+    model = pairs
+    for number, offset in ((1, (5, 0, 0)), (2, (-100, 0, 10)), (3, (-100, 2, 10))):
+        model = cad.move_parts(model, [model.parts[number]], offset=offset)
+
+    def find_horizontal(part: cad.Part) -> cad.Face:
+        (face,) = [
+            face
+            for face in part.faces
+            if all(vertex.get_point()[2] == approx(10) for vertex in face.list_vertices())
+        ]
+        return face
+
+    step, bottom = find_horizontal(model.parts[1]), find_horizontal(model.parts[3])
+    angle = cad.fuse_parts(model, {"angle": model.parts[:3]})
+    cut = cad.cut_parts(angle, angle.parts[:1], tools=angle.parts[1:])
+    part, tool = cut.parts
+    assert cad.measure_volume(part) == approx(3000 - 5 * 8 * 10)
+    # The step stays whole. The bottom of the tool only makes the 5 x 8 mm face in the side.
+    (whole,) = cut.find_faces(step.key)
+    assert cad.measure_area(whole) == approx(10 * 10)
+    found = {face.list_parts(): cad.measure_area(face) for face in cut.find_faces(bottom.key)}
+    assert found == {(part,): approx(5 * 8), (tool,): approx(10 * 10)}
+
+
+# The second tool lies on the frame: beside the hole, over its edge, or only over the hole.
+@pytest.mark.parametrize("offset", [(-30, 5, 0), (-35, 0, 0), (-40, 0, 0)])
+def test_tool_that_only_touches_does_not_mark_the_hole_of_another(
+    assembly: cad.CadModel, offset: cad.Vector
+) -> None:
+    model = cad.move_parts(assembly, assembly.parts[1:2], offset=(0, 0, -4))
+    model = cad.move_parts(model, model.parts[2:3], offset=offset)
+    frame, _drill, idle, _other = cad.cut_parts(
+        model, model.parts[:1], tools=model.parts[1:3]
+    ).parts
+    assert cad.measure_volume(frame) == approx(100 * 60 * 10 - 10 * 10 * 4)
+    assert (len(frame.faces), len(frame.list_edges()), len(frame.list_vertices())) == (11, 24, 16)
+    for vertex in model.parts[2].list_vertices():
+        assert vertex.key is not None
+        found = frame.model.find_vertices(vertex.key)
+        assert [item.list_parts() for item in found] == [(idle,)]
+
+
+def test_cut_gives_a_part_for_each_piece(assembly: cad.CadModel) -> None:
+    # The part of 20 x 60 x 10 mm goes across the frame of 100 x 60 x 10 mm.
+    model = cad.move_parts(assembly, assembly.parts[3:], offset=(-70, 0, 0))
+    frame = model.parts[0]
+    cut = cad.cut_parts(model, [frame], tools=model.parts[3:])
+    pieces = cut.find_parts(frame.key)
+    assert pieces == cut.parts[:2]
+    assert frame.assembly is not None
+    for piece in pieces:
+        assert (piece.name, piece.color) == (frame.name, frame.color)
+        assert piece.assembly in cut.find_assemblies(frame.assembly.key)
+        assert cad.measure_volume(piece) == approx(40 * 60 * 10)
+        assert _count_colors(piece) == {frame.color: 5, YELLOW: 1}
+
+
+def test_cut_can_leave_a_cavity_or_nothing() -> None:
+    model = cad.read_step(STEP_FILES / "nested.step")
+    box, core = model.parts
+    hollow = cad.cut_parts(model, [box], tools=[core]).parts[0]
+    assert cad.measure_volume(hollow) == approx(1000 - 8)
+    assert len(hollow.faces) == 6 + 6
+    gone = cad.cut_parts(model, [core], tools=[box])
+    assert [part.key for part in gone.parts] == [box.key]
+    assert gone.find_parts(core.key) == ()
+
+
+def test_each_part_is_cut_by_all_the_tools(blocks: cad.CadModel) -> None:
+    base, arm, corner = blocks.parts
+    # Each tool takes a half of the arm: the base on one side, the corner on the other.
+    model = cad.move_parts(blocks, [corner], offset=(-5, -10, 0))
+    cut = cad.cut_parts(model, model.parts[1:2], tools=[model.parts[0], model.parts[2]])
+    assert [part.key for part in cut.parts] == [base.key, corner.key]
+    cut = cad.cut_parts(model, [model.parts[0], model.parts[2]], tools=model.parts[1:2])
+    assert [cad.measure_volume(part) for part in cut.parts] == approx([500, 1000, 500])
+    assert cut.find_parts(arm.key) == (cut.parts[1],)
+
+
+def test_wrong_cut_is_refused(assembly: cad.CadModel, tmp_path: Path) -> None:
+    frame, bolt, *_others = assembly.parts
+    stranger = cad.read_step(STEP_FILES / "assembly.step").parts[0]
+    with pytest.raises(ValueError, match="another model"):
+        cad.cut_parts(assembly, [frame], tools=[stranger])
+    with pytest.raises(ValueError, match="part 1 cannot be cut and be a tool"):
+        cad.cut_parts(assembly, [frame, bolt], tools=[bolt])
+    surfaces = _read_open_bolts(tmp_path)
+    for cut, tool in ((0, 1), (1, 0)):
+        with pytest.raises(ValueError, match="part 1 is not one solid"):
+            cad.cut_parts(surfaces, [surfaces.parts[cut]], tools=[surfaces.parts[tool]])
 
 
 def _read_open_bolts(tmp_path: Path) -> cad.CadModel:
