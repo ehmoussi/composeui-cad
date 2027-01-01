@@ -42,10 +42,12 @@ bushing 4976 mm³
 | --- | --- |
 | [![Holes in orange](images/holes.png)](user-guide/faces-and-edges.md) | [![A distance of 82 mm between two parts](images/distance.png)](user-guide/measures.md) |
 | [Find the holes of a part](user-guide/faces-and-edges.md) | [Measure a distance](user-guide/measures.md) |
-| [![Four parts become one](images/fuse.png)](user-guide/operations.md) | [![An edge in red, with its length](images/clicked-edge.png)](user-guide/clicks-and-colors.md) |
-| [Fuse the parts that touch](user-guide/operations.md) | [Know what the user clicks](user-guide/clicks-and-colors.md) |
+| [![Four parts become one](images/fuse.png)](user-guide/operations.md#fuse-parts) | [![Two cubes that overlap, then three parts](images/split.png)](user-guide/operations.md#split-parts) |
+| [Fuse the parts that touch](user-guide/operations.md#fuse-parts) | [Split parts where they meet](user-guide/operations.md#split-parts) |
 | [![A bearing above its place, then turned around the shaft](images/move.png)](user-guide/operations.md#move-and-turn-parts) | [![A plate under a pulley, then with a groove](images/cut.png)](user-guide/operations.md#cut-parts-with-other-parts) |
 | [Move and turn parts](user-guide/operations.md#move-and-turn-parts) | [Cut a part with another one](user-guide/operations.md#cut-parts-with-other-parts) |
+| [![The names of the parts, and a distance, on the model](images/labels.png)](user-guide/labels.md) | [![An edge in red, with its length](images/clicked-edge.png)](user-guide/clicks-and-colors.md) |
+| [Write names and distances on the model](user-guide/labels.md) | [Know what the user clicks](user-guide/clicks-and-colors.md) |
 
 The [examples](examples-guide.md) are two small apps to try and to copy. The [API
 reference](api/index.md) describes each class and function. The [technical
