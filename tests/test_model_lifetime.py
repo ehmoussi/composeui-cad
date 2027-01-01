@@ -16,7 +16,7 @@ from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
-from composeui_cad import Edge, Face, FaceGroup, Vertex, read_step
+from composeui_cad import Edge, Face, FaceGroup, Label, Vertex, read_step
 from composeui_cad.qtcadwidget import QtCadWidget
 
 app = QApplication([])
@@ -51,6 +51,7 @@ def run():
     widget.set_groups(
         [FaceGroup([], "#ff0000", "#ff0000", model.list_edges(), model.list_vertices())]
     )
+    widget.set_labels([Label("part", at=model.parts[0])])
     for pickable in ({"edges": True}, {"vertices": True}):
         widget.set_pickable(faces=False, **pickable)
         kept.append(click_until_a_pick())

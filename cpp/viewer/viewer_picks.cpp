@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <set>
 #include <vector>
@@ -17,8 +18,10 @@
 #include <AIS_Shape.hxx>
 #include <Aspect_NeutralWindow.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <OpenGl_Context.hxx>
+#include <Poly_Triangulation.hxx>
 #include <Standard_Handle.hxx>
 #include <StdSelect_BRepOwner.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -54,6 +57,23 @@ bool is_shown(const std::vector<FaceNumber> &faces, const std::vector<bool> &sho
 {
   return faces.empty() || std::any_of(faces.begin(), faces.end(),
                                       [&](FaceNumber face) { return shown.at(face.index()); });
+}
+
+// A transparent face hides nothing that is behind it.
+Style hide_transparent(Style style)
+{
+  if (style.other_opacity < 1.0)
+  {
+    style.other_opacity = 0.0;
+  }
+  return style;
+}
+
+const FaceWall *find_wall(const std::vector<FaceWall> &walls, const Sight &sight)
+{
+  const auto found = std::find_if(walls.begin(), walls.end(),
+                                  [&](const FaceWall &wall) { return wall.hides(sight); });
+  return found == walls.end() ? nullptr : &*found;
 }
 
 } // namespace
@@ -176,14 +196,61 @@ bool Viewer::is_hidden(const Sight &sight)
 {
   if (!_scene.walls)
   {
-    _scene.walls.emplace();
-    for (const Mesh &mesh : find_shown_meshes(*_scene.faces, _style))
-    {
-      _scene.walls->emplace_back(mesh.triangles, mesh.location);
-    }
+    _scene.walls = make_walls(_style);
   }
-  return std::any_of(_scene.walls->begin(), _scene.walls->end(),
-                     [&](const FaceWall &wall) { return wall.hides(sight); });
+  return find_wall(*_scene.walls, sight) != nullptr;
+}
+
+std::vector<FaceWall> Viewer::make_walls(const Style &style) const
+{
+  std::vector<FaceWall> walls;
+  for (const Mesh &mesh : find_shown_meshes(*_scene.faces, style))
+  {
+    walls.emplace_back(mesh.triangles, mesh.location);
+  }
+  return walls;
+}
+
+std::optional<std::size_t> Viewer::find_visible_point(const std::vector<gp_Pnt> &points)
+{
+  return run_operation([&]() -> std::optional<std::size_t> {
+    if (!_scene.opaque_walls)
+    {
+      _scene.opaque_walls = make_walls(hide_transparent(_style));
+    }
+    const gp_Pnt eye = _view->Camera()->Eye();
+    // The face that hides a point often hides the next one too.
+    const FaceWall *last = nullptr;
+    const auto visible = std::find_if(points.begin(), points.end(), [&](const gp_Pnt &point) {
+      const Sight sight{eye, point};
+      if (last == nullptr || !last->hides(sight))
+      {
+        last = find_wall(*_scene.opaque_walls, sight);
+      }
+      return last == nullptr;
+    });
+    return visible == points.end()
+               ? std::nullopt
+               : std::optional(static_cast<std::size_t>(visible - points.begin()));
+  });
+}
+
+Bnd_Box Viewer::find_box()
+{
+  return run_operation([&] {
+    if (!_scene.box)
+    {
+      _scene.box.emplace();
+      for (const Mesh &mesh : find_shown_meshes(*_scene.faces, _style))
+      {
+        if (mesh.triangles)
+        {
+          mesh.triangles->MinMax(*_scene.box, mesh.location.Transformation());
+        }
+      }
+    }
+    return *_scene.box;
+  });
 }
 
 } // namespace composeui_cad

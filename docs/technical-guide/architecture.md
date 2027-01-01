@@ -44,6 +44,8 @@ src/composeui_cad/viewer.py          # public API of the native viewer and its e
 src/composeui_cad/_core.pyi          # type stub for the geometry extension
 src/composeui_cad/_viewer.pyi        # type stub for the viewer extension
 src/composeui_cad/qtcadwidget.py     # Qt widget
+src/composeui_cad/_labels.py         # labels and distances, and their places on the screen
+src/composeui_cad/_label_layer.py    # draws the labels over the widget
 src/composeui_cad/_orientation_axes.py  # draws the axes in the corner of the widget
 src/composeui_cad/_up_axis.py        # turns the sides of a model that has another axis than z up
 src/composeui_cad/_qt_platform.py    # selects EGL on X11, and explains a missing context
@@ -68,6 +70,7 @@ cpp/core/part_reader.h, .cpp         # reads the parts and assemblies of a file:
 cpp/core/part_writer.h, .cpp         # writes a STEP or BREP file
 cpp/core/part_operations.h, .cpp     # changes and checks the parts of a model
 cpp/core/part_measures.h, .cpp       # measures areas, lengths, volumes, and distances
+cpp/core/label_points.h, .cpp        # finds the points of an item that a label can show
 cpp/core/model_items.h, .cpp         # the parts, faces, edges, and other items that Python sees
 cpp/core/shape_geometry.h, .cpp      # reads outlines, surfaces, and curves for Python
 cpp/core/triangles.h                 # creates the triangles that the viewer displays

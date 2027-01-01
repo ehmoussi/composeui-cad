@@ -30,8 +30,9 @@ bushing 4976 mm³
 - **In a script or on a server,** without a display: [read a file](user-guide/read.md),
   [measure](user-guide/measures.md), [change parts](user-guide/operations.md), then [write the
   result](user-guide/write.md).
-- **In a Qt app:** [show the model](user-guide/qt-widget.md), and [react to
-  clicks](user-guide/clicks-and-colors.md).
+- **In a Qt app:** [show the model](user-guide/qt-widget.md), [react to
+  clicks](user-guide/clicks-and-colors.md), and [write names and distances on
+  it](user-guide/labels.md).
 - **In a [ComposeUI](https://github.com/ehmoussi/composeui) app:** [add the 3D
   view](user-guide/composeui-view.md) to a page. You don't need ComposeUI for the rest.
 

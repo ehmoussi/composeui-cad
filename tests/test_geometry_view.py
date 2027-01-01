@@ -18,7 +18,7 @@ from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QFileDialog, QLabel, QToolButton, QWidget
 
 import composeui_cad
-from composeui_cad import read_step
+from composeui_cad import DistanceLabel, Label, measure_distance, read_step
 from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
 from tests.approx import approx
@@ -280,6 +280,37 @@ def test_drag_keeps_the_axis_that_points_up(
     _window, widget = _show(qtbot, main_view)
     _drag(widget)
     check_upright(widget, vertical)
+
+
+def test_labels_follow_the_language(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / "fr.json").write_text('{"Base": "Socle", "Gap": "Jeu"}', encoding="utf-8")
+
+    @cui.define_view
+    class TranslatedView(_MainView):
+        translations_dir = tmp_path
+
+    main_view = TranslatedView()
+    view = main_view.geometry
+    model = read_step(ASSEMBLY_STEP_FILE)
+    view.cad_model = model
+    gap = measure_distance(model.parts[0], model.parts[-1])
+    _window, widget = _show(qtbot, main_view)
+    plain = widget.grab().toImage()
+    view.labels = [
+        Label(cui.T("Base"), at=model.parts[0]),
+        Label("fixed", at=model.parts[1]),
+        DistanceLabel(gap, text=cui.T("Gap")),
+        DistanceLabel(gap),
+    ]
+    english = widget.grab().toImage()
+    assert english != plain
+    main_view.set_language("fr")
+    assert [label.text for label in view.labels] == ["Socle", "fixed", "Jeu", None]
+    assert widget.grab().toImage() != english
+    main_view.set_language("en")
+    assert widget.grab().toImage() == english
+    view.labels = []
+    assert widget.grab().toImage() == plain
 
 
 @pytest.mark.parametrize("changes_later", [False, True])

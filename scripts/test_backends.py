@@ -22,12 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 WAYLAND_TESTS = [
     "tests/test_docs.py::test_qt_window_page_works",
     "tests/test_docs.py::test_click_page_works",
+    "tests/test_docs.py::test_labels_page_works",
     "tests/test_docs.py::test_composeui_page_works",
     "tests/test_memory.py::test_widget_keeps_no_memory",
     "tests/test_qtcadwidget.py",
     "tests/test_model_preparation.py",
     "tests/test_model_lifetime.py",
     "tests/test_geometry_view.py",
+    "tests/test_labels.py",
     "tests/test_picking.py",
 ]
 WESTON_TIMEOUT = 10

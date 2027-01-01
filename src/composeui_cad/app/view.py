@@ -21,7 +21,7 @@ from composeui import (
 )
 from composeui.core.signal import SignalNoArgs
 
-from composeui_cad import CadModel, Edge, Face, Part, Vertex
+from composeui_cad import CadModel, DistanceLabel, Edge, Face, Label, Part, Vertex
 from composeui_cad._up_axis import UpAxis
 
 if TYPE_CHECKING:
@@ -103,7 +103,8 @@ class GeometryView(EnlargeMixin, View):
     Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
     left button, moves it with the middle button, and zooms with the wheel. ``clicked`` emits the
     face that the user clicks, or the edge or the vertex if ``pickable`` has them. A saved study
-    contains ``camera``, ``shown_groups``, and ``other_faces``, not the model nor ``groups``.
+    contains ``camera``, ``shown_groups``, and ``other_faces``, not the model,
+    ``groups``, nor ``labels``.
 
     The view works on Linux, on Wayland and on X11, and on Windows with the driver of the graphics
     card. ``failed`` tells when the view cannot show the model.
@@ -130,6 +131,12 @@ class GeometryView(EnlargeMixin, View):
     #: how the faces in none of the shown groups are drawn. It has no effect while no group is
     #: shown, or while the shown groups have edges or vertices but no face
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
+    #: texts over the model, each with a line to what it names, and the lines of distances. A label
+    #: on an item of another model than ``cad_model`` is ignored, but keeps its model in memory: set
+    #: the labels again with a new model
+    labels: list[Union[Label, DistanceLabel]] = attrs.field(
+        factory=list[Union[Label, DistanceLabel]], metadata={OMIT: True}
+    )
     #: what the user can click: "faces", "edges", and "vertices". A vertex wins over an edge, and an
     #: edge over a face, when it is within 5 pixels of the mouse. What a face hides cannot be
     #: clicked, nor an edge where the surface continues smoothly, such as the line where a cylinder

@@ -190,7 +190,8 @@ for part in fused.parts:
 
 A 3D view does not follow an operation. Give it the new model, with `widget.set_model` in [a Qt
 window](qt-widget.md) or `cad_model` in [a ComposeUI app](composeui-view.md). Then set the groups of
-colors again, with the parts and faces of the new model.
+colors and the [labels](labels.md) again, with the parts and faces of the new model. Measure a
+distance again too: its label keeps the old points.
 
 `set_model` shows the whole model again, from the same side. To keep the same view, read
 `camera = widget.camera` before, and call `widget.set_camera(*camera)` after. `camera` is `None`

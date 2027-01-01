@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar, Union
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar
 
 from composeui_cad import _core
 from composeui_cad._core import Edge, Face, ItemType, Part, Vertex
@@ -10,12 +10,9 @@ from composeui_cad._core import Edge, Face, ItemType, Part, Vertex
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from typing_extensions import TypeAlias
-
     from composeui_cad._core import CadModel
     from composeui_cad._numbers import EdgeNumber, FaceNumber, PartNumber, VertexNumber
 
-_Measurable: TypeAlias = Union[Part, Face, Edge, Vertex]
 _Item = TypeVar("_Item", Face, Edge)
 
 
@@ -99,14 +96,15 @@ def measure_volume(part: Part) -> float | None:
     return _core.measure_volume(part.model, part.index)
 
 
-def _describe(
-    item: _Measurable,
+def describe(
+    item: Part | Face | Edge | Vertex,
 ) -> (
     tuple[Literal[ItemType.PART], PartNumber]
     | tuple[Literal[ItemType.FACE], FaceNumber]
     | tuple[Literal[ItemType.EDGE], EdgeNumber]
     | tuple[Literal[ItemType.VERTEX], VertexNumber]
 ):
+    """Return the type and the number of an item, for the native code."""
     if isinstance(item, Part):
         return ItemType.PART, item.index
     if isinstance(item, Face):
@@ -139,5 +137,5 @@ def measure_distance(
     if first.model is not second.model:
         msg = "The shapes are in different models"
         raise ValueError(msg)
-    value, (start, end) = _core.measure_distance(first.model, _describe(first), _describe(second))
+    value, (start, end) = _core.measure_distance(first.model, describe(first), describe(second))
     return Distance(value, (_to_point(start), _to_point(end)))

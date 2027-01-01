@@ -54,8 +54,13 @@ def write_kept_bytes(operations, calls):
     for name, operation in operations.items():
         for _ in range(5):  # The first calls fill caches that stay.
             operation()
-        # A leak is in each round. The threads of OCCT can fill a cache in one.
-        kept[name] = min(measure_round(operation, calls) for _ in range(3))
+        # A leak is in each round, so one round without any is enough. The threads of OCCT can fill
+        # a cache in one. The size of what an operation replaces can go up in several, then down.
+        kept[name] = measure_round(operation, calls)
+        for _ in range(9):
+            if kept[name] <= 0:
+                break
+            kept[name] = min(kept[name], measure_round(operation, calls))
     # OCCT also prints, so the result has its own file.
     Path(sys.argv[1]).write_text(json.dumps(kept))
 """
@@ -96,6 +101,8 @@ def fail(operation, *arguments, **options):
         operation(*arguments, **options)
         raise AssertionError(f"{operation} did not fail")
 
+from composeui_cad._labels import make_mark
+
 step_file, damaged_file, flat_file, directory, calls = sys.argv[2:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
 split, flat = cad.split_parts(model), cad.read_step(flat_file)
@@ -129,6 +136,10 @@ operations = {
     "area": lambda: cad.measure_area(model.faces[:2]),
     "volume": lambda: cad.measure_volume(model.parts[0]),
     "distance": lambda: cad.measure_distance(*model.parts[:2]),
+    "points of labels": lambda: [
+        make_mark(cad.Label("item", at=item))
+        for item in (model.parts[0], model.faces[0], model.list_edges()[0])
+    ],
     "list": lambda: [(face, face.color, face.list_parts()) for face in model.faces],
     "edges and vertices": lambda: [
         (edge.key, edge.get_curve(), edge.list_faces(), edge.list_vertices(), edge.list_parts())
@@ -180,6 +191,7 @@ write_kept_bytes(operations, int(calls))
 
 def test_widget_keeps_no_memory(tmp_path: Path) -> None:
     script = """
+import functools
 import itertools
 
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, Qt
@@ -237,6 +249,13 @@ def color():
     widget.set_groups([group])
     assert widget.grabFramebuffer() != before
 
+def label():
+    color = next(colors)
+    gap = cad.measure_distance(model.parts[0], model.faces[0])
+    before = widget.grab().toImage()
+    widget.set_labels([cad.Label("part", at=model.parts[0], color=color), cad.DistanceLabel(gap)])
+    assert widget.grab().toImage() != before
+
 def click():
     picks.clear()
     QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=widget.rect().center())
@@ -255,9 +274,19 @@ operations = {
     "show and close an empty widget of Qt": lambda: show_and_close(QOpenGLWidget()),
     "resize": resize,
     "color": color,  # Before another model, which would ignore the group
+    "label": label,
     "change the model": change_model,
     "click": click,
     "rotate and fit": rotate,
+}
+# The windows of the other tests also send events to this one, which wait in the memory of Qt.
+def run_then_read_events(operation):
+    operation()
+    app.processEvents()
+
+operations = {
+    name: functools.partial(run_then_read_events, operation)
+    for name, operation in operations.items()
 }
 write_kept_bytes(operations, int(calls))
 """

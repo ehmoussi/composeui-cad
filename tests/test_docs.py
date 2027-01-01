@@ -16,7 +16,7 @@ import composeui_cad
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/user-guide"
-DISPLAY_PAGES = ["qt-widget.md", "clicks-and-colors.md", "composeui-view.md"]
+DISPLAY_PAGES = ["qt-widget.md", "clicks-and-colors.md", "labels.md", "composeui-view.md"]
 OTHER_PAGES = [
     "README.md",
     "docs/index.md",
@@ -195,12 +195,19 @@ def test_click_page_works(repository: Path) -> None:
     assert re.fullmatch(r"(\d+\.\d+ mm\n)+runs: 1\n", output), output
 
 
+def test_labels_page_works(repository: Path) -> None:
+    text = (GUIDE / "labels.md").read_text(encoding="utf-8")
+    first_app, names, distance = _list_blocks(text, "python")
+    app = _put_lines(first_app, names + distance)
+    assert _run_with_display(app, repository) == "runs: 1\n"
+
+
 def test_composeui_page_works(repository: Path) -> None:
     text = (GUIDE / "composeui-view.md").read_text(encoding="utf-8")
-    first_app, groups, click, side, filled_view, last_app = _list_blocks(text, "python")
+    first_app, groups, click, labels, side, filled_view, last_app = _list_blocks(text, "python")
     # As the page says, these lines go at the end of the first method, after the model.
     method, run = first_app.split("\n\n\ncui.run(")
-    lines = textwrap.indent(f"{groups}\n{click}\n{side}", " " * 8)
+    lines = textwrap.indent(f"{groups}\n{click}\n{labels}\n{side}", " " * 8)
     output = _run_with_display(f"{method}\n{lines}\n\n\ncui.run({run}", repository)
     assert re.search(r"^pulley at \(", output, re.MULTILINE), output
     assert output.endswith("runs: 1\n")

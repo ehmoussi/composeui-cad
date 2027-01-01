@@ -47,6 +47,7 @@ cad.write_step(fused, "fused.step")
   turn][movements], [cut][cuts], [remove][removals])
 - **Show** the model in a Qt window: turn it, zoom, click a face, an edge, or a vertex, and color
   groups of them. ([Show a model][widget], [react to a click][clicks])
+- **Write names and distances** on the model. ([Labels][labels])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
   apps. The 3D view is one line in your page. ([In a ComposeUI app][app])
 
@@ -108,6 +109,7 @@ ComposeUI CAD is under the [MIT license][license], as ComposeUI is. It uses
 [removals]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html#remove-parts
 [widget]: https://ehmoussi.github.io/composeui-cad/user-guide/qt-widget.html
 [clicks]: https://ehmoussi.github.io/composeui-cad/user-guide/clicks-and-colors.html
+[labels]: https://ehmoussi.github.io/composeui-cad/user-guide/labels.html
 [app]: https://ehmoussi.github.io/composeui-cad/user-guide/composeui-view.html
 [examples]: https://ehmoussi.github.io/composeui-cad/examples-guide.html
 [api]: https://ehmoussi.github.io/composeui-cad/api/index.html

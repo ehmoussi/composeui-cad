@@ -23,6 +23,7 @@
 
 #include <AIS_InteractiveContext.hxx>
 #include <Aspect_NeutralWindow.hxx>
+#include <Bnd_Box.hxx>
 #include <OpenGl_Context.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
@@ -73,6 +74,10 @@ struct Scene
   bool is_pickable = false;
   // The faces shown, once the user points at an edge or a vertex
   std::optional<std::vector<FaceWall>> walls;
+  // Those of them that are not transparent, once a label needs them
+  std::optional<std::vector<FaceWall>> opaque_walls;
+  // Around the faces shown, once the label of a distance needs it
+  std::optional<Bnd_Box> box;
   // Of the faces shown, once a fit or a rotation needs it
   std::optional<gp_Pnt> gravity_center;
 };
@@ -158,6 +163,13 @@ public:
   // The same for a vertex
   std::optional<Pick<VertexNumber>> pick_vertex(const std::array<int, 2> &place, double reach);
 
+  // The first of these points that no face hides from the camera, except a transparent one. Nothing
+  // if all are hidden
+  std::optional<std::size_t> find_visible_point(const std::vector<gp_Pnt> &points);
+
+  // The box around the faces shown. It is void without a face.
+  Bnd_Box find_box();
+
   void redraw();
 
   void resize(int width, int height);
@@ -226,6 +238,8 @@ private:
   std::optional<Pick<ItemNumber>> find_visible(std::vector<NearItem<ItemNumber>> items);
 
   bool is_hidden(const Sight &sight);
+
+  [[nodiscard]] std::vector<FaceWall> make_walls(const Style &style) const;
 
   // OCCT applies its angle to the width of a view that is higher than wide. Keep the same angle
   // from top to bottom at each size, as the meshes of ComposeUI do: a camera then shows the same
