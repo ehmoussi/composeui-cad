@@ -18,7 +18,7 @@ else.
 - **Labels in the 3D view:** a text with a line to a part, a face, or a point, and the line of a
   measured distance, as in the images of the documentation. Today, only the script that makes these
   images draws them.
-- **Transformations:** more operations on existing parts, such as move and cut.
+- **Cut parts** with other parts.
 
 ## Not planned for now
 

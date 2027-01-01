@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import subprocess
 import sys
@@ -84,6 +85,8 @@ def test_operations_do_not_change_the_model(assembly: cad.CadModel, tmp_path: Pa
     before = read_shapes()
     cad.fuse_parts(assembly, {"all": assembly.parts})
     cad.split_parts(assembly)
+    cad.move_parts(assembly, assembly.parts, offset=(1, 2, 3))
+    cad.rotate_parts(assembly, assembly.parts, origin=(1, 2, 3), axis=(0, 1, 0), angle=1)
     cad.write_step(assembly, tmp_path / "written.step")
     assert read_shapes() == before
 
@@ -200,14 +203,107 @@ def test_keys_follow_the_faces_that_an_operation_cuts(assembly: cad.CadModel) ->
         )
 
 
-def test_surface_stays_beside_solids_that_change(tmp_path: Path) -> None:
+def _find_box(part: cad.Part) -> tuple[list[float], list[float]]:
+    """Give the smallest and the largest coordinates of the corners of a part."""
+    axes = list(zip(*(vertex.get_point() for vertex in part.list_vertices())))
+    return [min(axis) for axis in axes], [max(axis) for axis in axes]
+
+
+def test_moved_part_keeps_all_but_its_place(assembly: cad.CadModel) -> None:
+    frame, left, right, _other = assembly.parts
+    moved = cad.move_parts(assembly, [left, left], offset=(0, 0, 7))
+    assert _describe(moved) == _describe(assembly)
+    for listed in ("parts", "faces"):
+        before, after = getattr(assembly, listed), getattr(moved, listed)
+        assert [item.key for item in after] == [item.key for item in before]
+    assert [edge.key for edge in moved.list_edges()] == [e.key for e in assembly.list_edges()]
+    assert moved.parts[1].assembly is not None
+    # The two bolts are the same shape, on the frame. Only one leaves it.
+    assert cad.measure_distance(frame, left).value == approx(0)
+    assert cad.measure_distance(moved.parts[0], moved.parts[1]).value == approx(7)
+    for number in (0, 2, 3):
+        assert _find_box(moved.parts[number]) == _find_box(assembly.parts[number])
+    assert _find_box(right) == _find_box(moved.parts[2])
+
+
+def test_parts_turn_counterclockwise_around_the_axis(blocks: cad.CadModel) -> None:
+    corner = blocks.parts[2]
+    assert _find_box(corner) == (approx([15, 10, 0]), approx([25, 20, 10]))
+    turned = cad.rotate_parts(
+        blocks, [corner], origin=(15, 10, 0), axis=(0, 0, 3), angle=math.radians(90)
+    )
+    # The cube turns around its corner. The length of the axis changes nothing.
+    assert _find_box(turned.parts[2]) == (approx([5, 10, 0]), approx([15, 20, 10]))
+    assert cad.measure_volume(turned.parts[2]) == approx(1000)
+    assert _find_box(turned.parts[0]) == (approx([0, 0, 0]), approx([10, 10, 10]))
+
+
+def test_parts_that_move_together_still_share_their_face(assembly: cad.CadModel) -> None:
+    def count_shared(model: cad.CadModel) -> int:
+        return sum(len(face.list_parts()) > 1 for face in model.faces)
+
+    split = cad.split_parts(assembly)
+    assert count_shared(split) == len(split.parts[1:3])
+    model = cad.move_parts(split, split.parts[1:2], offset=(0, 0, 5))
+    assert count_shared(model) == 1
+    # Each part then has its own face, which the key of both finds.
+    (shared,) = set(split.parts[0].faces) & set(split.parts[1].faces)
+    (bottom,) = [face for face in assembly.parts[1].faces if shared in split.find_faces(face.key)]
+    found = model.find_faces(bottom.key)
+    assert [face.list_parts() for face in found] == [(model.parts[0],), (model.parts[1],)]
+    # The first parts have moved a different number of times.
+    for offset in ((1, 0, 0), (0, 2, 0)):
+        model = cad.move_parts(model, model.parts[:3], offset=offset)
+    assert count_shared(model) == 1
+    assert _find_box(model.parts[0]) == (approx([1, 2, 0]), approx([101, 62, 10]))
+
+
+def test_moved_parts_are_moved_in_the_files(assembly: cad.CadModel, tmp_path: Path) -> None:
+    model = cad.move_parts(assembly, assembly.parts[1:2], offset=(0, 0, 7))
+    model = cad.rotate_parts(model, model.parts, origin=(0, 0, 0), axis=(1, 0, 0), angle=math.pi)
+    cad.write_step(model, tmp_path / "moved.step")
+    written = cad.read_step(tmp_path / "moved.step")
+    assert sorted(map(_find_box, written.parts)) == [
+        (approx(low), approx(high)) for low, high in sorted(map(_find_box, model.parts))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("origin", "axis", "angle", "message"),
+    [
+        ((0, math.nan, 0), (0, 0, 1), 1, "y must be a finite number"),
+        ((0, 0, 0), (0, 0, 0), 1, "axis needs a direction"),
+        ((0, 0, 0), (0, math.inf, 1), 1, "length of the axis must be a finite number"),
+        ((0, 0, 0), (0, 0, 1), math.nan, "angle must be a finite number"),
+    ],
+)
+def test_impossible_rotation_is_refused(
+    blocks: cad.CadModel, origin: cad.Vector, axis: cad.Vector, angle: float, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        cad.rotate_parts(blocks, blocks.parts, origin=origin, axis=axis, angle=angle)
+
+
+def test_wrong_move_is_refused(blocks: cad.CadModel) -> None:
+    with pytest.raises(ValueError, match="z must be a finite number"):
+        cad.move_parts(blocks, blocks.parts, offset=(0, 0, math.inf))
+    stranger = cad.read_step(STEP_FILES / "blocks.step").parts[0]
+    with pytest.raises(ValueError, match="another model"):
+        cad.move_parts(blocks, [stranger], offset=(1, 0, 0))
+
+
+def _read_open_bolts(tmp_path: Path) -> cad.CadModel:
+    """Read the assembly without one of the faces of a bolt. Both bolts are then surfaces."""
     content = (STEP_FILES / "assembly.step").read_text(encoding="utf-8")
     shell = "(#419,#539,#639,#686,#733,#740)"
     assert content.count(shell) == 1
     path = tmp_path / "open.step"
-    # Without one of its faces, a bolt is a surface. Both bolts are the same shape.
     path.write_text(content.replace(shell, "(#419,#539,#639,#686,#733)"), encoding="utf-8")
-    model = cad.read_step(path)
+    return cad.read_step(path)
+
+
+def test_surface_stays_beside_solids_that_change(tmp_path: Path) -> None:
+    model = _read_open_bolts(tmp_path)
     for changed in (cad.fuse_parts(model, {"all": model.parts}), cad.split_parts(model)):
         assert _describe(changed) == _describe(model)
 
@@ -222,11 +318,12 @@ def test_unusual_face_does_not_stop_an_operation(name: str) -> None:
 def test_edge_of_no_part_is_only_in_the_brep_file(tmp_path: Path) -> None:
     model = cad.read_step(STEP_FILES / "loose_edge.step")
     counts: list[int] = []
-    for shown in (model, cad.split_parts(model)):
+    moved = cad.move_parts(model, model.parts, offset=(0, 0, 1))
+    for shown in (model, cad.split_parts(model), moved):
         cad.write_brep(shown, tmp_path / "edge.brep")
         counts.append((tmp_path / "edge.brep").read_text(encoding="utf-8").splitlines().count("Ed"))
     # A box has 12 edges.
-    assert counts == [13, 12]
+    assert counts == [13, 12, 12]
 
 
 def test_wrong_groups_are_refused(blocks: cad.CadModel, tmp_path: Path) -> None:

@@ -144,5 +144,5 @@ print(len(neighbors), "faces touch the top")
 - A wire that is in no part has edges and vertices in `model.list_edges()` and
   `model.list_vertices()`. Their `list_parts()` is empty.
 - The model finds its edges and vertices on the first use, and keeps them. A program that never uses
-  them does not pay for it, except in `cad.fuse_parts` and `cad.split_parts`. A widget also uses
-  them when the user can click edges or vertices, or when a group has some.
+  them does not pay for it, except in the [operations that change parts](operations.md). A widget
+  also uses them when the user can click edges or vertices, or when a group has some.

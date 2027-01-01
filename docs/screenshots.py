@@ -419,7 +419,7 @@ def take_faces(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
 
 
 def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
-    """Show a distance, a fusion, a division, and a face found again after it."""
+    """Show a distance, and what each operation changes."""
     housings = color_parts([model.parts[1], model.parts[5]], (BLUE, BLUE))
     distance = Scene(
         model,
@@ -448,6 +448,16 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
             pieces, CUBES, color_parts(pieces_of_two, (RED, PURPLE, BLUE)), 0, size=half
         ),
     }
+    surface = model.parts[9].faces[0].get_surface()
+    assert isinstance(surface, cad.Cylinder)
+    raised = cad.move_parts(model, model.parts[1:5], offset=(0, 0, 40))
+    turned = cad.rotate_parts(
+        model, model.parts[1:5], origin=surface.origin, axis=surface.axis, angle=math.radians(90)
+    )
+    movement = {
+        title: Scene(moved, FAR, color_parts(moved.parts[1:5], colors), 0.2, size=half)
+        for title, moved in {"Moved by 40 mm": raised, "Turned by 90 degrees": turned}.items()
+    }
     top = model.parts[0].faces[TOP_FACE]
     split = cad.split_parts(model)
     top_pieces, piece_colors = split.find_faces(top.key), (ORANGE, BLUE, GREEN, RED, PURPLE)
@@ -473,7 +483,7 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
             size=half,
         ),
     }
-    rows = {"fuse.png": fusion, "split.png": division, "keys.png": key}
+    rows = {"fuse.png": fusion, "split.png": division, "move.png": movement, "keys.png": key}
     return {
         "distance.png": studio.take(distance),
         **{

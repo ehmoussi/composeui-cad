@@ -2,7 +2,7 @@
 
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
 files with their colors, give the face, edge, or vertex that the user clicks, and color groups of
-them. The package also fuses, splits, measures, and writes the parts of a model. `GeometryView`
+them. The package also changes, measures, and writes the parts of a model. `GeometryView`
 shows a model in a ComposeUI application with Qt. The web view is not implemented yet.
 
 The project is currently an early-stage Python package with two native C++ extensions built with

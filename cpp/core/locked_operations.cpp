@@ -23,6 +23,7 @@
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 
 #include <nanobind/nanobind.h>
 
@@ -71,6 +72,12 @@ CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups)
 CadModel split_parts(const CadModel &model)
 {
   return run_operation([&] { return composeui_cad::split_parts(model); });
+}
+
+CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                    const gp_Trsf &movement)
+{
+  return run_operation([&] { return composeui_cad::move_parts(model, parts, movement); });
 }
 
 std::vector<PartNumber> find_invalid_parts(const CadModel &model)

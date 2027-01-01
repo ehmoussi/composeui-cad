@@ -1,7 +1,7 @@
 [project]
 name = "composeui-cad"
 dynamic = ["version"]
-description = "Read, show, measure, fuse, and split CAD models (STEP files) in Python"
+description = "Read, show, measure, and change CAD models (STEP files) in Python"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "licenses/*"]

@@ -1,7 +1,8 @@
-"""Fuse, split, check, and write the parts of a model."""
+"""Change, check, and write the parts of a model."""
 
 from __future__ import annotations
 
+import math
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from composeui_cad import StrPath
     from composeui_cad._core import CadModel, Part
     from composeui_cad._numbers import PartNumber
+    from composeui_cad.viewer import Vector
 
 
 def list_groups(
@@ -36,6 +38,23 @@ def list_groups(
             group_of[part] = name
         result.append((name, sorted(part.index for part in members)))
     return result
+
+
+def _list_numbers(model: CadModel, parts: Iterable[Part]) -> list[PartNumber]:
+    """Return the numbers of these parts for the native code, which does not check them."""
+    members = set(parts)
+    for part in members:
+        if part.model is not model:
+            msg = f"This part is in another model: {part}"
+            raise ValueError(msg)
+    return sorted(part.index for part in members)
+
+
+def _check_finite(values: Mapping[str, float]) -> None:
+    for name, value in values.items():
+        if not math.isfinite(value):
+            msg = f"{name} must be a finite number, not {value}"
+            raise ValueError(msg)
 
 
 def fuse_parts(model: CadModel, groups: Mapping[str, Iterable[Part]]) -> CadModel:
@@ -82,6 +101,52 @@ def split_parts(model: CadModel) -> CadModel:
     :raises RuntimeError: if OCCT fails
     """
     return _core.split_parts(model)
+
+
+def move_parts(model: CadModel, parts: Iterable[Part], *, offset: Vector) -> CadModel:
+    """Return a new model in which these parts are moved by ``offset``.
+
+    The parts keep their shape, name, colors, assembly, and keys. If a moved part shared a face with
+    a part that stays, each one then has its own.
+
+    What belongs to no part, such as a wire, is not in the new model. See ``fuse_parts`` for the
+    threads.
+
+    :param model: the model to start from, which does not change
+    :param parts: the parts to move. For an assembly, use ``Assembly.list_all_parts``
+    :param offset: the distances along x, y, and z, in millimeters
+    :raises ValueError: for a part of another model, or a distance that is not finite
+    """
+    x, y, z = offset
+    _check_finite({"x": x, "y": y, "z": z})
+    return _core.move_parts(model, _list_numbers(model, parts), (x, y, z))
+
+
+def rotate_parts(
+    model: CadModel, parts: Iterable[Part], *, origin: Vector, axis: Vector, angle: float
+) -> CadModel:
+    """Return a new model in which these parts are turned around an axis.
+
+    The ``origin`` and ``axis`` of a ``Cylinder`` are those of a round hole. See ``move_parts`` for
+    what the parts keep.
+
+    :param model: the model to start from, which does not change
+    :param parts: the parts to turn, all around the same axis
+    :param origin: a point of the axis
+    :param axis: the direction of the axis. Its length has no effect
+    :param angle: the angle in radians. The parts turn counterclockwise when the axis points to you
+    :raises ValueError: for a part of another model, an axis without a length, or a number that is
+        not finite
+    """
+    x, y, z = origin
+    length = math.hypot(*axis)
+    _check_finite({"x": x, "y": y, "z": z, "angle": angle, "The length of the axis": length})
+    if length == 0:
+        msg = "The axis needs a direction"
+        raise ValueError(msg)
+    dx, dy, dz = axis
+    line = (x, y, z), (dx / length, dy / length, dz / length)
+    return _core.rotate_parts(model, _list_numbers(model, parts), line, angle)
 
 
 def find_invalid_parts(model: CadModel) -> tuple[Part, ...]:
