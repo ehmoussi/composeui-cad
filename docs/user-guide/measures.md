@@ -1,34 +1,55 @@
 # Measure
 
-These functions measure the parts, faces, and edges of a model. Here, `cad_model` comes from
-[`read_step`](read.md):
+```python
+import composeui_cad as cad
+
+model = cad.read_step("examples/shaft_support.step")
+base = model.parts[0]
+print("Volume:", round(cad.measure_volume(base)), "mm³")
+print("Area:", round(cad.measure_area(base.faces)), "mm²")
+print("Edges of the first face:", cad.measure_length(base.faces[0].list_edges()), "mm")
+```
+
+```text
+Volume: 146704 mm³
+Area: 31254 mm²
+Edges of the first face: 120.0 mm
+```
+
+`measure_area` also takes one face, and `measure_length` one edge. A face or an edge that comes
+twice counts once.
+
+## Measure a distance
+
+`measure_distance` gives the shortest distance between two parts, faces, edges, or vertices, and the
+two points where it is:
 
 ```python
-part, other = cad_model.parts[:2]
-cad.measure_area(part.faces)  # in square millimeters. It also takes one face
-cad.measure_length(part.faces[0].list_edges())  # in millimeters. It also takes one edge
-cad.measure_volume(part)  # in cubic millimeters
-gap = cad.measure_distance(part, other)
+gap = cad.measure_distance(model.parts[1], model.parts[5])
 print(gap.value, "mm, between", *gap.points)
 ```
 
-`cad.measure_distance` takes two shapes, and each one can be a part, a face, an edge, or a vertex:
-
-```python
-cad.measure_distance(part.list_vertices()[0], other.faces[0])
+```text
+82.0 mm, between (-41.0, -28.0, 22.0) (41.0, -28.0, 22.0)
 ```
 
-- All that one call measures must be in the same model. Otherwise, the function raises `ValueError`.
-- A face or an edge that comes twice counts once.
+![The two housings of the model, with a line of 82 mm between them](../images/distance.png)
+
+The distance is 0 if the two touch, overlap, or if one is inside a part. A bolt in its hole is not
+inside the part that has the hole.
+
+It is the distance between the faces and edges themselves, not between the whole planes or lines
+that they are on. For these, use [the surfaces and
+curves](faces-and-edges.md#know-the-surface-of-a-face).
+
+## Good to know
+
 - The volume is `None` for a part that is not a closed solid, such as a surface.
-- The distance is 0 if the shapes touch, overlap, or if one is inside a part. `points` has the point
-  of each shape where the distance is the smallest.
-- The distance is the one of the faces and edges, not of the whole planes or lines that they are on.
-  For these, use [the surfaces and curves](faces-and-edges.md#surfaces-and-curves).
+- All that one call measures must be in the same model. Otherwise, the function raises `ValueError`.
 - OCCT measures the surfaces and curves, not the triangles of the display. The result is approximate
-  for free-form shapes, and it is wrong for a part that `cad.find_invalid_parts` gives. The
-  functions raise `RuntimeError` for a face that the file gives only as triangles, or an edge that
-  it gives only as segments or that has no end.
-- A distance can take about a second for complex parts, and each function waits for the current read
-  or operation. Call them [from another thread](read.md#threads-and-processes) to keep a window
-  responsive.
+  for a free-form shape. It is wrong for a part that
+  [`cad.find_invalid_parts`](operations.md#check-the-result) gives.
+- The functions raise `RuntimeError` for a face that the file gives only as triangles, and for an
+  edge that it gives only as segments or that has no end.
+- A distance can take about a second for complex parts, and each measure waits for the current read
+  or operation. Call them [from another thread](threads.md) to keep a window responsive.

@@ -1,26 +1,63 @@
 # User guide
 
-The geometry, for any Python program:
+Each page starts with code that you can copy. It runs in the root of the repository, which has the
+example file.
 
-- [Read a STEP file](user-guide/read.md): the parts, their names and colors, and what is missing.
-- [Faces, edges, and vertices](user-guide/faces-and-edges.md): holes, surfaces, and curves.
-- [Measure](user-guide/measures.md): areas, lengths, volumes, and distances.
-- [Fuse, split, and check parts](user-guide/operations.md).
-- [Write a file](user-guide/write.md): STEP or BREP.
+## Work with a model
 
-The 3D view:
+These pages need no display.
 
-- [Show a model in a Qt window](user-guide/qt-widget.md), with `QtCadWidget`.
-- [Show a model in a ComposeUI app](user-guide/composeui-view.md), with `GeometryView`.
+| You want to | Page |
+| --- | --- |
+| List the parts of a file, with their names, colors, and assemblies | [Read a file](user-guide/read.md) |
+| Find the holes of a part, or the radius of a cylinder | [Find faces, holes, and edges](user-guide/faces-and-edges.md) |
+| Get a volume, an area, a length, or a distance | [Measure](user-guide/measures.md) |
+| Make one part of several, or cut parts where they meet | [Fuse and split parts](user-guide/operations.md) |
+| Save the result for another CAD program | [Write a file](user-guide/write.md) |
+| Save the face that a user chose, and find it later | [Find an item again](user-guide/keys.md) |
+
+## Show a model
+
+| You want to | Page |
+| --- | --- |
+| Add a 3D view to a Qt app | [Show a model in a Qt window](user-guide/qt-widget.md) |
+| Know what the user clicks, and color it | [React to a click, and color faces](user-guide/clicks-and-colors.md) |
+| Add a 3D view to a ComposeUI app | [Show a model in a ComposeUI app](user-guide/composeui-view.md) |
+
+## When something is special
+
+| You have | Page |
+| --- | --- |
+| A file that loses shapes | [Damaged files](user-guide/damaged-files.md) |
+| A large file, or a server | [Threads and servers](user-guide/threads.md) |
+| An empty 3D view | [When the 3D view stays empty](user-guide/opengl.md) |
 
 ```{toctree}
 :hidden:
+:caption: Work with a model
 
 user-guide/read
 user-guide/faces-and-edges
 user-guide/measures
 user-guide/operations
 user-guide/write
+user-guide/keys
+```
+
+```{toctree}
+:hidden:
+:caption: Show a model
+
 user-guide/qt-widget
+user-guide/clicks-and-colors
 user-guide/composeui-view
+```
+
+```{toctree}
+:hidden:
+:caption: When something is special
+
+user-guide/damaged-files
+user-guide/threads
+user-guide/opengl
 ```

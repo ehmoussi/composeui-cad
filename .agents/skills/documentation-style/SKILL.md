@@ -16,7 +16,7 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 | Document | Audience | Owns |
 | --- | --- | --- |
 | `README.md` | Newcomers | What the package does, a picture, a first example, the installation, and links |
-| `docs/getting-started.md`, `docs/user-guide/`, `docs/examples-guide.md` | Users of the package | Each feature, its limits, its errors, and the examples |
+| `docs/getting-started.md`, `docs/user-guide/`, `docs/examples-guide.md` | Users of the package | What a user wants to do, with an example, then its limits and errors |
 | `docs/technical-guide/` | Contributors | The build, the tests, the architecture, and the native viewer |
 | `CHANGELOG.md`, `ROADMAP.md` | Users of the package | What changed in each version, and what comes next |
 | Docstrings and `.pyi` files | Callers of the Python API | The contract at its point of use |
@@ -26,6 +26,14 @@ Code comments are out of scope. `AGENTS.md` ("Code style") covers them: they exp
 - The site of `docs/` is built with Sphinx (`make docs`). Its API reference comes from the
   docstrings. A new page needs a line in the `toctree` of the page above it.
 - Keep `README.md` short and attractive. Put the details in `docs/`, and link to them.
+- Start a page of `docs/user-guide/` with what the reader wants to do, code that runs on
+  `examples/shaft_support.step`, and what it prints. Put the rare cases at the end, in "Good to
+  know". `tests/test_docs.py` runs the code of each page and compares what it prints with the `text`
+  blocks.
+- Show what the reader would see: this package is visual. `docs/screenshots.py` makes each image,
+  with the same API as the page. Describe the image in its alternative text.
+- Keep the full list of the attributes and arguments in the docstrings. A page names only the ones
+  that it uses.
 - Run `make screenshots` after a change that shows in the images of `docs/images/`.
 - `README.md` is also the package's long description (`readme` in `pyproject.toml`). Write it for
   a reader who has not seen the code.
@@ -87,6 +95,6 @@ the code and say that you corrected a fact.
    with `uv run` and check documented commands when practical.
 5. Run `git diff --check` for tracked changes; check new files for whitespace as well.
 6. Report checks performed and any that could not run. A documentation-only change needs `make
-   docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of `README.md` or
-   `docs/getting-started.md`, or `-k test_agent_instructions` if it changes `AGENTS.md` or a skill.
+   docs`, and `make test PYTEST_ARGS="-k test_docs"` if it changes the code of a page,
+   or `-k test_agent_instructions` if it changes `AGENTS.md` or a skill.
    It does not need the full `make test`.

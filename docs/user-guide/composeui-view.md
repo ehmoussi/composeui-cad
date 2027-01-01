@@ -1,12 +1,7 @@
 # Show a model in a ComposeUI app
 
-`GeometryView` is a view for ComposeUI applications. It needs the `pyside6` extra. The
-`ui` extra installs ComposeUI without Qt: an application can then define the view, but not show it.
-Only the Qt backend shows the view.
-
-`GeometryView` needs a version of ComposeUI after 0.7.0. That version is not released yet. In this
-repository, `uv sync --group dev` installs it from Git. In another project, give the same Git source
-as `[tool.uv.sources]` in `pyproject.toml`.
+`GeometryView` is a view for [ComposeUI](https://github.com/ehmoussi/composeui) apps. It needs the
+`pyside6` extra:
 
 ```python
 import composeui as cui
@@ -16,89 +11,149 @@ import composeui_cad as cad
 
 @cui.define_view
 class AppView(cui.MainView):
-    geometry: cad.GeometryView = cui.child(cad.GeometryView)
+    geometry: cad.GeometryView = cui.child(
+        cad.GeometryView, title="Shaft support", orientation_axes=True
+    )
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.geometry.failed.connect(print)
-        self.geometry.cad_model = cad.read_step("assembly.step")
+        self.geometry.cad_model = cad.read_step("examples/shaft_support.step")
 
 
 cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 ```
 
-The user rotates the model with the left button, moves it with the middle button, and zooms with the
-wheel. A model that is whole on the screen turns around the center of gravity of its surface. A fit
-puts this center in the middle of the view: the model then turns in place. If a part of the model is
-outside the view, the model turns around the point under the mouse at the start of the drag, or
-around the center of gravity if the mouse is beside the model. Hidden faces do not count. A left
-click without a move clicks a face, or an edge or a vertex if `pickable` has them. `GeometryView`
-has the names of `MeshView`, the ComposeUI view for meshes, where both do the same. It does not show
-results, such as fields or deformations: use a `MeshView` for them.
+![The view: a bearing in colors on a transparent model, the axes, and the name of the part under the mouse](../images/geometry-view.png)
 
-- `cad_model` is the model shown. Set it to `None` to empty the view. A saved study does not contain
-  it.
-- `edges`, `edge_width`, and `edge_color` draw the edges of the faces, except between two faces that
-  continue each other smoothly. The background follows the theme.
-- `file_colors` draws the model in the colors of its file, while no shown group colors the faces.
-  The faces without a color in the file have the color of the view, which follows the theme. With
-  `False`, all the faces have it.
-- `camera` is `None` to fit the model, a `CameraPreset`, such as `FRONT`, `TOP`, or `ISO`, or a
-  `CameraSide` to fit it from a side, or a `MeshCamera`. When the user moves the camera, the view
-  stores a `MeshCamera` and emits `camera_changed`. A saved study contains it. A new model does not
-  change it: call `fit_camera()` to show the whole model again, from the same side.
-- `up` is the axis of the model that points up: `"z"` by default, `"y"`, or `"x"`. Set it when a
-  model appears on its side: `read_step` does not give the axis. It applies when `camera` is `None`
-  or a preset, and when the user clicks an axis. It does not change the points of the model. A
-  `CameraSide` or a `MeshCamera` has its own direction up, and the view stores a `MeshCamera` when
-  the user moves the camera. To apply a new `up` then, set `camera` to `None` or to a preset. A
-  saved study does not contain `up`.
-- `orientation_axes` shows the x, y, and z axes. A click on an end of an axis looks from there.
-- `title` and `description` name the view. `can_enlarge` adds a button that gives the view the whole
-  window. The save button writes a PNG image, with the title, on a white background and at twice the
-  size of the view. If this fails, the reason is in the Python log.
-- `clicked` emits a `GeometryPick`: what the user clicked (`item`), the `point`, the groups that
-  have it, and its `part`. By default, the user can click only faces. `pickable` changes this, for
-  example `["faces", "edges", "vertices"]`, with [the same rules as in the
-  widget](qt-widget.md#click-an-edge-or-a-vertex). The point is in millimeters: `read_step` converts
-  the lengths of the file. Enter clicks at the center of the view.
-- `hover_texts` changes the text shown where the mouse rests. By default, it gives the name of the
-  part, if it has one, the number of the face, the edge, or the vertex (its `index`), and the point.
-  `{"face": "Face {number}"}` keeps only the line of a face: an edge or a vertex then shows nothing.
-  An empty dictionary shows nothing at all.
-- `groups` names groups of faces, edges, and vertices, `shown_groups` gives each of the named groups
-  a color, and `other_faces` draws the other faces transparent, opaque, or not at all
-  (`OtherCells`):
+*The view with two [groups](#color-groups-of-faces), and the mouse on a part.*
 
-  ```python
-  housing, bushing = cad_model.parts[1:3]
-  self.geometry.groups = {"housing": housing.faces, "bushing": bushing.faces}
-  self.geometry.shown_groups = ["housing", "bushing"]
-  ```
+The user turns the model with the left button, moves it with the middle button, and zooms with the
+wheel. The save button writes a PNG image, with the title, on a white background and at twice the
+size of the view. If this fails, the reason is in the Python log.
 
-  While the shown groups have edges or vertices but no face, the faces keep their own colors.
+> **For now, only the Qt backend shows the view.** It also needs a version of ComposeUI after 0.7.0,
+> which is not released yet. In this repository, `uv sync --group dev` installs it from Git. In
+> another project, give the same Git source as `[tool.uv.sources]` in `pyproject.toml`.
 
-  The view ignores the items of another model than `cad_model`, but `groups` keeps their model in
-  memory: set `groups` again with a new model. A saved study contains `shown_groups` and
-  `other_faces`, but not `groups`.
-- `failed` emits the reason when the view cannot show the model. The reason is also in the Python
-  log. The view tries again when `cad_model` changes. To set the same model again, set `None` first.
-  When a new model fails, the view becomes empty. Without a context that
-  [the viewer can use](qt-widget.md#opengl-on-each-system), each try fails: correct the cause, then
-  restart the application.
-- `height` is the height in pixels, 400 by default. It has no effect if the field fills the column:
+The next three examples are lines to add at the end of `__attrs_post_init__`, where `self.geometry`
+is the view.
 
-  ```python
-  geometry: cad.GeometryView = attrs.field(
-      default=cui.child(cad.GeometryView), metadata={cui.FILL: True}
-  )
-  ```
+## Color groups of faces
 
-`examples/composeui_app.py` reads the files in a task, so that the window stays responsive. Set
-`cad_model` on the thread of the window: the `finished` signal of a task runs there. The view shows
-an incomplete model without a warning: check `missing_shapes` in the application.
+`groups` names some faces, edges, or vertices. `shown_groups` gives each of the named groups a
+color, and `other_faces` draws the other faces transparent, opaque, or not at all:
 
-The view can share a page with a `MeshView`, which needs the `vtk` extra of ComposeUI. ComposeUI
-imports the renderer of the view before it creates its first widget. On X11, this import selects EGL
-for the whole application, as the import of `composeui_cad.qtcadwidget` does. The renderer loads the
-viewer when the view first shows.
+```python
+housing, bushing = self.geometry.cad_model.parts[1:3]
+self.geometry.groups = {"housing": housing.faces, "bushing": bushing.faces}
+self.geometry.shown_groups = ["housing", "bushing"]
+self.geometry.other_faces = cui.OtherCells.TRANSPARENT
+```
+
+With a new model, set `groups` again: the view ignores the items of another model, but `groups`
+keeps their model in memory.
+
+## React to a click
+
+`clicked` gives what the user clicked (`item`), its `part`, the `point` in millimeters, and the
+`groups` that have it:
+
+```python
+self.geometry.clicked.connect(lambda pick: print(pick.part.name, "at", pick.point))
+self.geometry.pickable = ["faces", "edges", "vertices"]
+```
+
+By default, the user can click only faces. [The same
+rules](clicks-and-colors.md#what-the-user-cannot-click) as in the Qt widget apply to edges and
+vertices. Enter clicks at the center of the view.
+
+## Choose the side
+
+```python
+self.geometry.camera = cui.CameraPreset.FRONT
+self.geometry.up = "y"
+```
+
+- `camera` is `None` to fit the model, a `CameraPreset`, such as `FRONT`, `TOP`, or `ISO`, a
+  `CameraSide` to fit it from another side, or a `MeshCamera`.
+- When the user moves the camera, the view stores a `MeshCamera` and emits `camera_changed`. A new
+  model does not change it: call `fit_camera()` to show the whole model again.
+- `up` is the axis of the model that points up, `"z"` by default. Set it when a model appears on its
+  side: the file does not give it. It has no effect on a `CameraSide` or a `MeshCamera`. After the
+  user moved the camera, set `camera` to `None` or to a preset to apply it.
+
+## Give the view the whole window
+
+By default, the view is 400 pixels high, which `height` changes. To fill the column instead, replace
+the field of the first example:
+
+```python
+import attrs
+
+
+@cui.define_view
+class AppView(cui.MainView):
+    geometry: cad.GeometryView = attrs.field(
+        default=cui.child(cad.GeometryView, can_enlarge=True), metadata={cui.FILL: True}
+    )
+```
+
+`can_enlarge` adds a button that gives the view the whole window.
+
+## Read a large file
+
+Read the file in a task, so that the window stays responsive. Its `finished` signal runs on the
+thread of the window, where you can set `cad_model`:
+
+```python
+import composeui as cui
+
+import composeui_cad as cad
+
+
+def read_file(job: cui.Job[cad.CadModel], path: str) -> cad.CadModel:
+    return cad.read_step(path)
+
+
+@cui.define_view
+class AppView(cui.MainView):
+    geometry: cad.GeometryView = cui.child(cad.GeometryView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.reader = self.build_task(read_file, debounce=0)
+        self.reader.finished.connect(self.show_model)
+        self.reader.failed.connect(print)
+        self.reader.start_latest("examples/shaft_support.step")
+
+    def show_model(self, cad_model: cad.CadModel) -> None:
+        self.geometry.cad_model = cad_model
+
+
+cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
+```
+
+[`examples/composeui_app.py`](../../examples/composeui_app.py) is a complete app, with the tree of
+the parts.
+
+## Good to know
+
+- `failed` emits the reason when the view cannot show the model. The reason is also in the
+  Python log. The view is then empty, and tries
+  again when `cad_model` changes. To set the same model again, set `None` first. See [When the 3D
+  view stays empty](opengl.md).
+- The view shows an incomplete model without a warning: check
+  [`missing_shapes`](damaged-files.md) in the app.
+- A saved study contains `camera`, `shown_groups`, and `other_faces`. It does not contain
+  `cad_model`, `groups`, or `up`.
+- `hover_texts` changes the text under the mouse. `{"face": "Face {number}"}` keeps only the line of
+  a face, and an empty dictionary shows nothing.
+- If the whole model is on the screen, it turns around its center of gravity. Else, it turns around
+  the point under the mouse, or around the center of gravity if the mouse is beside the model.
+- `GeometryView` has the names of `MeshView`, the ComposeUI view for meshes, where both do the same.
+  It does not show results, such as fields or deformations: use a `MeshView` for them. Both can be
+  on the same page. A `MeshView` needs the `vtk` extra of ComposeUI.
+- The `ui` extra installs ComposeUI without Qt: a program can then define the view, but not show it.
+
+The [API reference](../api/display.md) describes each attribute, such as `edges` or `file_colors`.

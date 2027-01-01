@@ -1,3 +1,8 @@
+/* The images of the models have a white background, also in the dark theme. */
+article img {
+  border-radius: 0.5rem;
+}
+
 /* The popup of an image: the image at its own size, at most the window's. */
 .image-popup-link {
   cursor: zoom-in;

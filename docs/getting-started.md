@@ -18,23 +18,6 @@ uv sync --group dev
 
 [Development](technical-guide/development.md) explains this build and its options.
 
-## Import the package
-
-`import composeui_cad as cad` gives all the public names, such as `cad.read_step`,
-`cad.QtCadWidget`, and `cad.GeometryView`. The names that need Qt, OpenGL, or ComposeUI load them on
-their first use, and the import does not. If a name needs an extra that is not installed, its first
-use raises an `ImportError` that names the extra:
-
-| Extra | Installs | For |
-| --- | --- | --- |
-| none | nothing more | Read, measure, change, and write models |
-| `qt` | QtPy, PySide6 | `QtCadWidget`, in a Qt app |
-| `ui` | ComposeUI | Define a `GeometryView`, without Qt |
-| `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a ComposeUI app |
-
-The 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
-[OpenGL on each system](user-guide/qt-widget.md#opengl-on-each-system).
-
 ## Read a first model
 
 The repository has a small assembly, a pulley on a shaft. Save this script as `first_model.py` in
@@ -56,6 +39,8 @@ It prints a line for each of the 11 parts:
 2 bushing #d9a441 4 faces
 ...
 ```
+
+![A bearing in colors, on a transparent model, with the number and the name of each part](images/parts.png)
 
 `index` is the place of the part in `model.parts`. Several parts can have the same name.
 
@@ -81,6 +66,8 @@ Between the two housings: 82.0 mm
 11 parts became 8
 ```
 
+![The two housings of the model, with a line of 82 mm between them](images/distance.png)
+
 `fused.step` is a STEP file that other CAD programs can open.
 
 ## Show it
@@ -94,9 +81,26 @@ uv run python -m examples.composeui_app
 
 ![The example app: the list of files, the model, and the tree of its parts](images/composeui-app.png)
 
+## Choose what to install in your project
+
+`import composeui_cad as cad` gives all the public names, such as `cad.read_step`,
+`cad.QtCadWidget`, and `cad.GeometryView`. The names that need Qt, OpenGL, or ComposeUI load them on
+their first use, and the import does not. If a name needs an extra that is not installed, its first
+use raises an `ImportError` that names the extra:
+
+| Extra | Installs | For |
+| --- | --- | --- |
+| none | nothing more | Read, measure, change, and write models |
+| `qt` | QtPy, PySide6 | `QtCadWidget`, in a Qt app |
+| `ui` | ComposeUI | Define a `GeometryView`, without Qt |
+| `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a ComposeUI app |
+
+The 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
+[When the 3D view stays empty](user-guide/opengl.md).
+
 ## Go on
 
-- [Show a model in a Qt window](user-guide/qt-widget.md) or [in a ComposeUI
+- The [user guide](user-guide.md) has a page for each thing that you can do.
+- To show a model in your own app, start with [a Qt window](user-guide/qt-widget.md) or [a ComposeUI
   app](user-guide/composeui-view.md).
-- [Read a STEP file](user-guide/read.md) says what to do with a damaged file.
-- [Fuse, split, and check parts](user-guide/operations.md) says how to check a result.
+- If your file is damaged, read [Damaged files](user-guide/damaged-files.md).
