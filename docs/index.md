@@ -1,5 +1,8 @@
 # ComposeUI CAD: open, show, measure, and change CAD models in Python
 
+> **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release: see
+> [the changelog](../CHANGELOG.md), and [the roadmap](../ROADMAP.md) for what comes next.
+
 ![A pulley on a shaft, with two bearings on a base, in the colors of its file](images/shaft-support.png)
 
 Give it a STEP file, the format that CAD programs use to exchange models. You get its parts, their
@@ -40,9 +43,6 @@ bushing 4976 mm³
 | [Find the holes of a part](user-guide/faces-and-edges.md) | [Measure a distance](user-guide/measures.md) |
 | [![Four parts become one](images/fuse.png)](user-guide/operations.md) | [![An edge in red, with its length](images/clicked-edge.png)](user-guide/clicks-and-colors.md) |
 | [Fuse the parts that touch](user-guide/operations.md) | [Know what the user clicks](user-guide/clicks-and-colors.md) |
-
-> **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release: see
-> [the changelog](../CHANGELOG.md), and [the roadmap](../ROADMAP.md) for what comes next.
 
 The [examples](examples-guide.md) are two small apps to try and to copy. The [API
 reference](api/index.md) describes each class and function. The [technical

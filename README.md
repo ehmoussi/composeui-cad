@@ -11,6 +11,9 @@ You have a STEP file, and you want its volumes, its colors, or a 3D view in your
 CAD does this in a few lines. You don't need a CAD program, and you don't need to learn the CAD
 library behind it.
 
+> **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release. The next
+> steps are on [the roadmap][roadmap].
+
 ![An app made with ComposeUI CAD: the list of files, the model in 3D, and the tree of its parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/composeui-app.png)
 
 *The [example app][examples]. It shows the model, measures the part that you choose, and fuses
@@ -50,9 +53,6 @@ cad.write_step(fused, "fused.step")
 | ![A plate with its four holes in orange](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/holes.png) | ![A distance of 82 mm between two parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/distance.png) | ![Four parts, then a single one](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/fuse.png) |
 
 The geometry needs no display: the same code runs in a script on a server.
-
-> **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release. The next
-> steps are on [the roadmap][roadmap].
 
 ## Installation
 
