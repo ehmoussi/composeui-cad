@@ -31,7 +31,7 @@ from composeui_cad.qtcadwidget import QtCadWidget
 from composeui_cad.viewer import FaceGroup, Pick, ViewerInvalidError
 from tests.approx import approx
 from tests.images import count_red, find_top_dot
-from tests.mouse import move_mouse, project, rest_mouse
+from tests.mouse import check_upright, move_mouse, project, rest_mouse
 from tests.native_context import NATIVE_CONTEXT, get_native_context
 from tests.preload import add_shim
 
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QImage
 
     from composeui_cad import CadModel
+    from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
 
 
@@ -942,7 +943,7 @@ def test_view_controls_follow_the_pointer(qtbot: QtBot) -> None:
     assert viewer is not None
     with patch.object(widget, "_viewer", Mock(wraps=viewer)) as spy:
         _drag(widget, Qt.MouseButton.LeftButton, QPoint(100, 120), QPoint(130, 170))
-    spy.start_rotation.assert_called_once_with(int(100 * scale), int(120 * scale))
+    spy.start_rotation.assert_called_once_with(int(100 * scale), int(120 * scale), (0, 0, 1))
     spy.rotate.assert_called_once_with(int(130 * scale), int(170 * scale))
 
 
@@ -1463,6 +1464,69 @@ def test_drag_across_the_view_is_half_a_turn(
         widget.show()
     _drag(widget, Qt.MouseButton.LeftButton, start, end)
     assert _get_direction(widget) == approx(direction, abs=0.01)
+
+
+def _turn(widget: QtCadWidget, x: int, y: int) -> None:
+    """Drag from the middle with the left button, by this distance."""
+    start = QPoint(400, 300)
+    _drag(widget, Qt.MouseButton.LeftButton, start, start + QPoint(x, y))
+
+
+def _show_antenna(qtbot: QtBot, side: tuple[Vector, Vector], up: UpAxis = "z") -> QtCadWidget:
+    """Show the antenna from a side, with an axis up, and turn it only as the user does."""
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_orientation_axes(is_shown=False, up=up)
+    widget.set_model(read_step(ANTENNA_STEP_FILE))
+    widget.set_side(*side)
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    return widget
+
+
+@pytest.mark.parametrize(
+    ("up", "vertical", "direction"),
+    [("x", (1, 0, 0), (1, 1, -1)), ("y", (0, 1, 0), (1, 1, 1)), ("z", (0, 0, 1), (1, -1, 1))],
+)
+def test_model_stays_upright_when_it_turns(
+    qtbot: QtBot, up: UpAxis, vertical: Vector, direction: Vector
+) -> None:
+    widget = _show_antenna(qtbot, (direction, vertical), up)
+    for x, y in ((200, 0), (200, 90), (-100, -250), (-300, 160)):
+        _turn(widget, x, y)
+        check_upright(widget, vertical)
+
+
+@pytest.mark.parametrize(
+    "side",
+    [((0, -1, 0), (1, 0, 0)), ((0, -1, 1), (0, -1, -1)), ((0, -1, -1), (0, 1, -1))],
+    ids=["lying", "upside down from above", "upside down from below"],
+)
+def test_drag_straightens_a_model_that_leans(qtbot: QtBot, side: tuple[Vector, Vector]) -> None:
+    widget = _show_antenna(qtbot, side)
+    _turn(widget, 0, 10)
+    check_upright(widget, (0, 0, 1))
+    # Only the drag changes the height of the camera: by 3 degrees, half a turn for 600 pixels.
+    (_, y, z), _view_up = side
+    height = math.atan2(z, -y) + math.radians(3)
+    assert _get_direction(widget) == approx((0, -math.cos(height), math.sin(height)), abs=1e-6)
+
+
+@pytest.mark.parametrize(("distance", "height"), [(320, 1), (-320, -1)], ids=["above", "below"])
+def test_camera_stops_above_and_below_the_model(qtbot: QtBot, distance: int, height: int) -> None:
+    widget = _show_antenna(qtbot, ((1, -1, 0), (0, 0, 1)))
+    for _ in range(2):
+        _turn(widget, 0, distance)
+        assert _get_direction(widget) == approx((0, 0, height), abs=1e-6)
+    # There, a drag to the side turns the model on the screen: 200 pixels of 800 are 45 degrees.
+    _turn(widget, 200, 0)
+    camera = widget.camera
+    assert camera is not None
+    assert _get_direction(widget) == approx((0, 0, height), abs=1e-6)
+    assert camera.view_up == approx((0, height, 0), abs=1e-6)
+    _turn(widget, 0, -distance)
+    assert _get_direction(widget)[2] == approx(-height * math.sin(math.radians(6)), abs=1e-3)
 
 
 def test_new_size_does_not_change_the_turn_already_made(qtbot: QtBot) -> None:

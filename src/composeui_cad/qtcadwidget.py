@@ -369,7 +369,9 @@ class QtCadWidget(QOpenGLWidget):
 
         A click on the end of an axis looks at the model from that end. ``up`` is the axis of the
         model that points up: ``"x"``, ``"y"``, or ``"z"``. It then points up on the screen, unless
-        the user clicked one of its own ends. ``up`` does not move the camera before a click.
+        the user clicked one of its own ends. The user also turns the model around this axis, even
+        without the axes in the corner. ``up`` does not move the camera before a click or a drag.
+        Each call sets ``up``: without it, z points up again.
         """
         self._up_axis = up
         self._axes.setVisible(is_shown)
@@ -418,6 +420,7 @@ class QtCadWidget(QOpenGLWidget):
         """Show the whole model from a side, also when the size of the widget changes.
 
         ``direction`` goes from the model to the camera, and ``view_up`` points up on the screen.
+        The user still turns the model around ``up`` of ``set_orientation_axes``.
         Raise a ``ValueError`` if they are parallel or zero. A failure emits ``rendering_failed``.
         A move that the user has not ended wins: ``camera_moved`` tells when it ends.
         """
@@ -646,7 +649,7 @@ class QtCadWidget(QOpenGLWidget):
         with self._input_operation(), self._current_context():
             if press.button == Qt.MouseButton.LeftButton:
                 if is_first:
-                    self._viewer.start_rotation(*self._pixel_position(press.position))
+                    self._start_rotation(self._viewer, press.position)
                 self._viewer.rotate(x, y)
             else:
                 # The corner of the widget, (0, 0), is false.
@@ -655,6 +658,10 @@ class QtCadWidget(QOpenGLWidget):
                 self._viewer.pan(x - last_x, last_y - y)
         self._last_position = event.position()
         self.update()
+
+    def _start_rotation(self, viewer: Viewer, position: QPointF) -> None:
+        vertical = turn_up((0.0, 0.0, 1.0), self._up_axis)
+        viewer.start_rotation(*self._pixel_position(position), vertical)
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -786,7 +793,7 @@ class QtCadWidget(QOpenGLWidget):
                 self._keep_camera(self._viewer)
             elif self._last_position is not None:
                 # The viewer turns from the camera at the start of the rotation, without the zoom.
-                self._viewer.start_rotation(*self._pixel_position(self._last_position))
+                self._start_rotation(self._viewer, self._last_position)
         self._point_again()
         self.update()
 

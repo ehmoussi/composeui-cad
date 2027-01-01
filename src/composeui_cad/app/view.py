@@ -145,7 +145,8 @@ class GeometryView(EnlargeMixin, View):
     #: face without a color in the file, or ``False``, has the color of the view
     file_colors: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the axis of the model that points up: "x", "y", or "z". It applies when ``camera`` is
-    #: ``None`` or a preset, and to a click on an axis. It does not change the model or its points
+    #: ``None`` or a preset, and to a click on an axis. The user always turns the model around it.
+    #: It does not change the model or its points
     up: UpAxis = attrs.field(
         default="z", validator=attrs.validators.in_(("x", "y", "z")), metadata={OMIT: True}
     )

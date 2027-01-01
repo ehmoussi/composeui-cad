@@ -27,7 +27,7 @@ until version 1.0.
   takes parts, faces, edges, and vertices.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.
 - **Show a model in a Qt window** with `QtCadWidget`: rotate, pan, zoom, click a face, an
-  edge, or a vertex, and show groups of them in colors.
+  edge, or a vertex, and show groups of them in colors. The model stays upright when it turns.
 - **Show a model in a ComposeUI app** with `GeometryView`, on Qt.
 - **A documentation site**, with a guide, examples, and the API reference, at
   <https://ehmoussi.github.io/composeui-cad/>.

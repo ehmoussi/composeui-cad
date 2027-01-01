@@ -29,8 +29,9 @@ cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 *The view with two [groups](#color-groups-of-faces), and the mouse on a part.*
 
 The user turns the model with the left button, moves it with the middle button, and zooms with the
-wheel. The save button writes a PNG image, with the title, on a white background and at twice the
-size of the view. If this fails, the reason is in the Python log.
+wheel. The model stays upright when it turns. The save button writes a PNG image, with the title,
+on a white background and at twice the size of the view. If this fails, the reason is in the Python
+log.
 
 > **For now, only the Qt backend shows the view.** It also needs a version of ComposeUI after 0.7.0,
 > which is not released yet. In this repository, `uv sync --group dev` installs it from Git. In
@@ -80,8 +81,9 @@ self.geometry.up = "y"
 - When the user moves the camera, the view stores a `MeshCamera` and emits `camera_changed`. A new
   model does not change it: call `fit_camera()` to show the whole model again.
 - `up` is the axis of the model that points up, `"z"` by default. Set it when a model appears on its
-  side: the file does not give it. It has no effect on a `CameraSide` or a `MeshCamera`. After the
-  user moved the camera, set `camera` to `None` or to a preset to apply it.
+  side: the file does not give it. The user also turns the model around this axis. It does not move
+  a `CameraSide` or a `MeshCamera`. After the user moved the camera, set `camera` to `None` or to a
+  preset to see the model with this axis up at once.
 
 ## Give the view the whole window
 
