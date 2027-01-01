@@ -16,7 +16,7 @@ import composeui_cad as cad
 from tests.approx import approx
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
 STEP_FILES = Path(__file__).parent / "data" / "step"
 RED, GREEN, BLUE, YELLOW = "#ff0000", "#00ff00", "#0000ff", "#ffff00"
@@ -92,6 +92,7 @@ def test_operations_do_not_change_the_model(name: str, tmp_path: Path) -> None:
     cad.move_parts(model, model.parts, offset=(1, 2, 3))
     cad.rotate_parts(model, model.parts, origin=(1, 2, 3), axis=(0, 1, 0), angle=1)
     cad.cut_parts(model, model.parts[:1], tools=model.parts[1:])
+    cad.remove_parts(model, model.parts[:1])
     cad.write_step(model, tmp_path / "written.step")
     assert read_shapes() == before
 
@@ -292,9 +293,6 @@ def test_impossible_rotation_is_refused(
 def test_wrong_move_is_refused(blocks: cad.CadModel) -> None:
     with pytest.raises(ValueError, match="z must be a finite number"):
         cad.move_parts(blocks, blocks.parts, offset=(0, 0, math.inf))
-    stranger = cad.read_step(STEP_FILES / "blocks.step").parts[0]
-    with pytest.raises(ValueError, match="another model"):
-        cad.move_parts(blocks, [stranger], offset=(1, 0, 0))
 
 
 def test_cut_makes_a_hole_with_the_shape_of_the_tool(assembly: cad.CadModel) -> None:
@@ -426,15 +424,50 @@ def test_each_part_is_cut_by_all_the_tools(blocks: cad.CadModel) -> None:
 
 def test_wrong_cut_is_refused(assembly: cad.CadModel, tmp_path: Path) -> None:
     frame, bolt, *_others = assembly.parts
-    stranger = cad.read_step(STEP_FILES / "assembly.step").parts[0]
-    with pytest.raises(ValueError, match="another model"):
-        cad.cut_parts(assembly, [frame], tools=[stranger])
     with pytest.raises(ValueError, match="part 1 cannot be cut and be a tool"):
         cad.cut_parts(assembly, [frame, bolt], tools=[bolt])
     surfaces = _read_open_bolts(tmp_path)
     for cut, tool in ((0, 1), (1, 0)):
         with pytest.raises(ValueError, match="part 1 is not one solid"):
             cad.cut_parts(surfaces, [surfaces.parts[cut]], tools=[surfaces.parts[tool]])
+
+
+def test_removed_parts_leave_the_others(assembly: cad.CadModel, tmp_path: Path) -> None:
+    frame, left, right, other = assembly.parts
+    rest = cad.remove_parts(assembly, [right, left])
+    assert [part.key for part in rest.parts] == [frame.key, other.key]
+    assert [(part.name, part.color, _find_box(part)) for part in rest.parts] == [
+        (part.name, part.color, _find_box(part)) for part in (frame, other)
+    ]
+    assert rest.find_parts(left.key) == ()
+    assert left.assembly is not None
+    (bolts,) = rest.find_assemblies(left.assembly.key)
+    assert list(bolts.parts) == []
+    empty = cad.remove_parts(rest, rest.parts)
+    assert (len(empty.parts), len(empty.faces), len(empty.list_edges())) == (0, 0, 0)
+    saved = tmp_path / "saved.step"
+    saved.write_text("the last result", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        cad.write_step(empty, saved)
+    assert saved.read_text(encoding="utf-8") == "the last result"
+
+
+@pytest.mark.parametrize("name", ["move", "rotate", "cut", "cut with", "remove"])
+def test_part_of_another_model_is_refused(blocks: cad.CadModel, name: str) -> None:
+    # The same number exists in both models.
+    stranger = cad.read_step(STEP_FILES / "blocks.step").parts[0]
+    others = blocks.parts[1:]
+    operations: dict[str, Callable[[], cad.CadModel]] = {
+        "move": lambda: cad.move_parts(blocks, [stranger], offset=(1, 0, 0)),
+        "rotate": lambda: cad.rotate_parts(
+            blocks, [stranger], origin=(0, 0, 0), axis=(0, 0, 1), angle=1
+        ),
+        "cut": lambda: cad.cut_parts(blocks, [stranger], tools=others),
+        "cut with": lambda: cad.cut_parts(blocks, others, tools=[stranger]),
+        "remove": lambda: cad.remove_parts(blocks, [stranger]),
+    }
+    with pytest.raises(ValueError, match="another model"):
+        operations[name]()
 
 
 def _read_open_bolts(tmp_path: Path) -> cad.CadModel:

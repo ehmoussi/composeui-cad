@@ -179,6 +179,19 @@ def rotate_parts(
     return _core.rotate_parts(model, _list_numbers(model, parts), line, angle)
 
 
+def remove_parts(model: CadModel, parts: Iterable[Part]) -> CadModel:
+    """Return a new model without these parts.
+
+    The other parts do not change, and the assemblies stay, also if they have no part left. What
+    belongs to no part, such as a wire, is not in the new model. See ``fuse_parts`` for the threads.
+
+    :param model: the model to start from, which does not change
+    :param parts: the parts to remove
+    :raises ValueError: for a part of another model
+    """
+    return _core.remove_parts(model, _list_numbers(model, parts))
+
+
 def find_invalid_parts(model: CadModel) -> tuple[Part, ...]:
     """Return the parts whose shape is wrong for OCCT.
 

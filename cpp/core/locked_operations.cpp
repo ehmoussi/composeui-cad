@@ -86,6 +86,11 @@ CadModel cut_parts(const CadModel &model, const std::vector<PartNumber> &parts,
   return run_operation([&] { return composeui_cad::cut_parts(model, parts, tools); });
 }
 
+CadModel remove_parts(const CadModel &model, const std::vector<PartNumber> &parts)
+{
+  return run_operation([&] { return composeui_cad::remove_parts(model, parts); });
+}
+
 std::vector<PartNumber> find_invalid_parts(const CadModel &model)
 {
   return run_operation([&] { return composeui_cad::find_invalid_parts(model); });

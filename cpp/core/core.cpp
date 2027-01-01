@@ -726,6 +726,7 @@ void bind_operations(nb::module_ &m)
   m.def("move_parts", &move_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("rotate_parts", &rotate_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("cut_parts", &locked::cut_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("remove_parts", &locked::remove_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,
         nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_area", &locked::measure_area, nb::call_guard<nb::gil_scoped_release>());

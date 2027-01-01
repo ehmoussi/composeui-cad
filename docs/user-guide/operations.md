@@ -117,7 +117,7 @@ for plate in (low.parts[0], cut.parts[0]):
 
 ![The pulley goes down into the base plate. After the cut, the plate has a groove](../images/cut.png)
 
-- The tools stay in the model, and do not change.
+- The tools stay in the model, and do not change. [`remove_parts`](#remove-parts) removes them.
 - A part that a tool only touches does not change.
 - If the tools cut a part in several pieces, each piece is a part with its name and key. A part that
   is entirely in the tools is not in the new model.
@@ -126,6 +126,22 @@ for plate in (low.parts[0], cut.parts[0]):
 - If two cut parts shared a face that a tool crosses, each one then has its own.
 - A part or a tool raises `ValueError` if it is not one solid, or if the file gives one of its faces
   only as triangles.
+
+## Remove parts
+
+`remove_parts` gives a model without some parts, for example without the tool of a cut:
+
+```python
+rest = cad.remove_parts(cut, [cut.parts[10]])
+print(len(cut.parts), "parts became", len(rest.parts))
+```
+
+```text
+11 parts became 10
+```
+
+The assemblies stay, also if they have no part left. `write_step` raises `RuntimeError` for a model
+without a part, and leaves the file as it was.
 
 ## Check the result
 
