@@ -105,3 +105,45 @@ servers](threads.md) gives the rules.
 
 `read_step` also creates the triangles that the widget displays, so that the first display does less
 work. The display of a large model can still block the window for a moment.
+
+## When `leaked` appears at exit
+
+A script can end with a message that starts like this:
+
+```text
+nanobind: leaked 1 instances!
+ - leaked instance 0x7bc2db076418 of type "composeui_cad._core.CadModel"
+```
+
+It appears when a class of your script overrides a method of Qt, and a global variable keeps a
+model. After Qt calls this method, PySide6 no longer releases the global variables of the script at
+exit. This also happens with a window of Qt alone. The widget itself releases its model.
+
+Put the code in a function. Python then releases the model when the function ends:
+
+```python
+from qtpy.QtWidgets import QApplication
+
+import composeui_cad as cad
+
+
+class View(cad.QtCadWidget):
+    def keyPressEvent(self, event):
+        self.fit_all()
+
+
+def main():
+    app = QApplication([])
+    model = cad.read_step("examples/shaft_support.step")
+    view = View()
+    view.set_model(model)
+    view.show()
+    app.exec()
+
+
+main()
+```
+
+The system takes back this memory when the program stops, so the message alone does not show a
+problem. If the memory of a program grows while it runs, please open an
+[issue](https://github.com/ehmoussi/composeui-cad/issues).

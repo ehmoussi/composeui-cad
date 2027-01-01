@@ -175,13 +175,20 @@ def _put_lines(app: str, lines: str, *, instead_of: str = "app.exec()\n") -> str
 
 def test_qt_window_page_works(repository: Path) -> None:
     text = (GUIDE / "qt-widget.md").read_text(encoding="utf-8")
-    first_app, sides, drawing, picture, loader = _list_blocks(text, "python")
+    first_app, sides, drawing, picture, loader, app_with_class = _list_blocks(text, "python")
     app = _put_lines(first_app, sides + drawing + picture)
     assert _run_with_display(app, repository) == "runs: 1\n"
     assert (repository / "model.png").is_file()
     set_model = 'widget.set_model(cad.read_step("examples/shaft_support.step"))\n'
     app = _put_lines(first_app, loader, instead_of=set_model) + "loader.wait()\n"
     assert _run_with_display(app, repository) == "runs: 1\n"
+
+    # PySide6 keeps the global variables only after Qt calls the method of the class.
+    press_key = "    view.show()\n    QTest.keyClick(view, Qt.Key.Key_F)"
+    app = _put_lines(app_with_class, press_key, instead_of="    view.show()\n")
+    app = app.replace("self.fit_all()", "self.fit_all(); print('fit')")
+    app = f"from qtpy.QtCore import Qt\nfrom qtpy.QtTest import QTest\n{app}"
+    assert _run_with_display(app, repository) == "fit\nruns: 1\n"
 
 
 def test_click_page_works(repository: Path) -> None:
