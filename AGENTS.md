@@ -110,8 +110,9 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
 - **A part, a face, an edge, or another item of the Python API is a model and a number.** Python
   creates one when a program reads it. It keeps its model alive, and the model never keeps it. A
   number alone means nothing outside its model: a public function takes the object, and refuses one
-  of another model. A widget ignores it. Only `_core.pyi` and `_viewer.pyi` functions take numbers.
-  A property only reads what the model stores: a search is a `list_` or `find_` method, a conversion
+  of another model. Only the `find_` methods of `CadModel` accept one, from a model that operations
+  link to theirs. A widget ignores it. Only `_core.pyi` and `_viewer.pyi` functions take numbers. A
+  property only reads what the model stores: a search is a `list_` or `find_` method, a conversion
   is a `get_` method, and a measurement is a `measure_` function.
 - **A number has the type of its item,** such as `FaceNumber`, in C++ (`cpp/model/number.h`) and in
   Python (`_numbers.py`), so a compiler or a type checker refuses an edge in place of a face. It
@@ -123,10 +124,14 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
   `cpp-style` skill.
 - **A key identifies an object in its file, and an operation keeps it.** It holds the numbers of the
   STEP entities. Where they are missing or not enough, it adds a place in the file, never a number
-  of the model, which an operation changes. A new operation gives each new part and face its
-  origins, from the history of OCCT. Keep numbers for each face, not a text: `make_face_key` and
-  `make_boundary_key` create it when Python reads it. Users save keys, so a change of their format
-  is a breaking change.
+  of the model, which an operation changes. A new operation links each new item to those of the
+  previous model, from the history of OCCT: the keys and `ModelHistory` come from these links. Keep
+  numbers for each face, not a text: `make_face_key` and `make_boundary_key` create it when Python
+  reads it. Users save keys, so a change of their format is a breaking change.
+- **A model knows the earlier models that it comes from, and never keeps them alive.**
+  `ModelHistory` has the links between their items. An item keeps its model alive, so the next
+  operation joins the links that go through a model that is gone: a long series of operations must
+  not keep a table for each one. `tests/test_memory.py` checks it.
 - **A new file replaces the old one only when it is complete.** Write beside the target, then rename
   it.
 - **The Python widget holds the camera, the colors, the groups, and the labels.** Qt can destroy the

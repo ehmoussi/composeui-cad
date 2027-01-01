@@ -14,6 +14,9 @@ until version 1.0.
 - **`Assembly` objects**, which give the tree of the assemblies and their parts.
 - **Keys to save**: `key` identifies a part, a face, or an assembly in its file. `find_parts`,
   `find_faces`, and `find_assemblies` find it again, also after an operation.
+- **Find an item in another model** with the item itself: `find_parts`, `find_faces`, `find_edges`,
+  `find_vertices`, and `find_assemblies` also take an object. They give what this exact item became
+  after operations, or what it was before them.
 - **`Edge`, `Vertex`, and `Loop` objects**: go from a face to its outlines, holes, edges, and
   vertices, and back. Edges and vertices have a key too.
 - **Surfaces and curves**: `Face.get_surface` and `Edge.get_curve` give the plane, the radius of a

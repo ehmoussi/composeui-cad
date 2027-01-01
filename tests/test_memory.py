@@ -107,7 +107,8 @@ step_file, damaged_file, flat_file, directory, calls = sys.argv[2:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
 split, flat = cad.split_parts(model), cad.read_step(flat_file)
 low = cad.move_parts(model, model.parts[1:3], offset=(0, 0, -4))
-last = [model]
+last = [cad.read_step(step_file)]
+last_of_split = [split]
 pool = ThreadPoolExecutor(4)
 
 def use_model(model):
@@ -118,6 +119,13 @@ def move_again():
     moved = last.pop()
     last.append(cad.move_parts(moved, moved.parts, offset=(1, 2, 3)))
 
+# Nothing keeps the first model of `move_again`. Here it stays, so each call joins the links.
+def move_again_and_find():
+    moved = last_of_split.pop()
+    last_of_split.append(cad.move_parts(moved, moved.parts, offset=(1, 2, 3)))
+    (found,) = last_of_split[0].find_faces(split.faces[0])
+    assert split.find_faces(found) == (split.faces[0],)
+
 operations = {
     "read": lambda: cad.read_step(step_file),
     "read a damaged file": lambda: fail(cad.read_step, damaged_file),
@@ -126,6 +134,7 @@ operations = {
     "split": lambda: cad.split_parts(model),
     "move": lambda: cad.move_parts(model, model.parts, offset=(1, 2, 3)),
     "move the last result": move_again,
+    "move the last result of a model that stays": move_again_and_find,
     "turn": lambda: cad.rotate_parts(
         model, model.parts, origin=(0, 0, 0), axis=(0, 0, 1), angle=1
     ),
@@ -161,6 +170,12 @@ operations = {
         (split.find_faces(face.key), split.find_parts(face.list_parts()[0].key))
         for face in model.faces
     ],
+    "find by item": lambda: [
+        (split.find_faces(face), split.find_parts(face.list_parts()[0]),
+         split.find_edges(face.list_edges()[0]), split.find_vertices(face.list_vertices()[0]))
+        for face in model.faces
+    ],
+    "refuse an item of another model": lambda: fail(model.find_faces, other.faces[0]),
     "assemblies": lambda: [
         (part.sources, part.assembly.parent, split.find_assemblies(part.assembly.key),
          part.assembly.list_all_parts(), list(part.assembly.assemblies))

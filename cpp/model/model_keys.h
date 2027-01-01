@@ -41,7 +41,7 @@ struct FaceOrigin
 struct BoundaryOrigin
 {
   FaceOrigin face;
-  int rank;
+  int rank = 0;
 
   friend bool operator<(const BoundaryOrigin &first, const BoundaryOrigin &second)
   {
@@ -155,6 +155,10 @@ template <typename Key, typename Value> struct Entry
   {
     return std::tie(first.key, first.value) < std::tie(second.key, second.value);
   }
+  friend bool operator==(const Entry &first, const Entry &second)
+  {
+    return std::tie(first.key, first.value) == std::tie(second.key, second.value);
+  }
 };
 
 // The values of the entries that have this key, in a sorted list
@@ -183,6 +187,8 @@ public:
       : _entries(std::move(entries)), _keys(static_cast<std::size_t>(size))
   {
     std::sort(_entries.begin(), _entries.end());
+    // An operation can make one item again from the pieces of another one.
+    _entries.erase(std::unique(_entries.begin(), _entries.end()), _entries.end());
     // The smallest place gives the key: a face that comes from several has the key of the one whose
     // part is first in the file.
     for (auto entry = _entries.rbegin(); entry != _entries.rend(); ++entry)
@@ -200,15 +206,10 @@ public:
   {
     return find_values(_entries, origin);
   }
-  // All the places of each item, which give the next model its keys
-  [[nodiscard]] std::vector<std::vector<Origin>> list() const
+  // All the places of all the items, sorted, which give the next model its keys
+  [[nodiscard]] const Entries &entries() const
   {
-    std::vector<std::vector<Origin>> origins(_keys.size());
-    for (const auto &[origin, number] : _entries)
-    {
-      origins.at(number.index()).push_back(origin);
-    }
-    return origins;
+    return _entries;
   }
 
 private:

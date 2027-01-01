@@ -39,7 +39,49 @@ The result is a tuple, which is empty if the model does not have the item:
 
 A `Loop` has no key: save the one of its face.
 
-## After an operation
+## In the models of one program
+
+Use a key to save a choice, and to find it after you read the file again. While the program runs,
+search with the object itself. The same methods take it:
+
+```python
+split = cad.split_parts(model)
+pieces = split.find_faces(model.parts[0].faces[7])
+
+moved = cad.move_parts(split, split.parts, offset=(0, 0, 20))
+print(len(moved.find_faces(pieces[0])), "face after the move")
+print(len(moved.find_faces(pieces[0].key)), "faces with its key")
+```
+
+```text
+1 face after the move
+5 faces with its key
+```
+
+The object finds only what this exact piece became. The key finds all that comes from the face of
+the file, so it cannot tell the pieces from each other.
+
+The search also goes back, for example to find the face that the user chose before the cut:
+
+```python
+(whole,) = model.find_faces(pieces[0])
+print(whole == model.parts[0].faces[7])
+```
+
+```text
+True
+```
+
+- A face that two parts share finds the faces of both in a model before the split.
+- It also works for an edge or a vertex that an operation created, which has no key. The result is
+  empty in the models before this operation.
+- One of the two models must come from the other, by one or several operations. Otherwise, the
+  search raises a `ValueError`. This is the case for two results of the same model, and after you
+  read the file again: then use the key.
+- You do not need to keep the models between the two. An object keeps its own model in memory; a key
+  does not.
+
+## After an operation, with a key
 
 An operation keeps the keys. If it cuts a part, a face, or an edge, the key finds all its pieces:
 

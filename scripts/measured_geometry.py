@@ -64,6 +64,14 @@ def list_operations(directory: Path) -> dict[str, Operation]:
         model = cad.read_step(curved)
         return lambda: cad.move_parts(model, model.parts, offset=(1, 2, 3))
 
+    # The model between the first and the last one is gone, so the operation joins two steps.
+    def move_parts_again() -> Callable[[], object]:
+        first = cad.read_step(curved)
+        last = first
+        for _ in range(2):
+            last = cad.move_parts(last, last.parts, offset=(1, 2, 3))
+        return lambda: (cad.move_parts(last, last.parts, offset=(1, 2, 3)), first)
+
     def measure() -> Callable[[], object]:
         model = cad.read_step(curved)
         return lambda: (cad.measure_area(model.faces), cad.measure_volume(model.parts[0]))
@@ -75,6 +83,7 @@ def list_operations(directory: Path) -> dict[str, Operation]:
         "fuse parts": Operation(fuse_parts, calls=2),
         "cut parts": Operation(cut_parts, calls=2),
         "move parts": Operation(move_parts, calls=4),
+        "move parts again": Operation(move_parts_again, calls=4),
         "measure an area and a volume": Operation(measure, calls=2),
     }
 

@@ -1,6 +1,7 @@
 #include "model/model.h"
 
 #include "model/model_edges.h"
+#include "model/model_history.h"
 #include "model/model_keys.h"
 #include "model/number.h"
 
@@ -27,7 +28,8 @@ CadModel::CadModel(TopoDS_Shape shape, PartList list, MissingShapes missing_shap
       _part_of_face(static_cast<std::size_t>(_faces->size())),
       _parts_of_assembly(_file->assemblies.size()),
       _boundaries(std::make_shared<LazyBoundaries>(_shape, _faces, _face_origins,
-                                                   std::move(list.changed_origins)))
+                                                   std::move(list.changed_origins))),
+      _history(std::move(list.history))
 {
   for (std::size_t index = 0; index < _parts.size(); ++index)
   {
