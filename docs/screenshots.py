@@ -13,12 +13,12 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import composeui as cui
-from qtpy.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from qtpy.QtGui import QBitmap, QColor, QFontMetricsF, QImage, QPainter, QPen, QRegion, QVector3D
+from qtpy.QtCore import QPoint, QRectF, Qt, QTimer
+from qtpy.QtGui import QBitmap, QColor, QFontMetricsF, QImage, QPainter, QRegion
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
@@ -28,7 +28,7 @@ from examples import composeui_app
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
-    from qtpy.QtGui import QPixmap
+    from qtpy.QtGui import QFont, QPixmap
     from qtpy.QtWidgets import QWidget
 
 IMAGES = Path(__file__).parent / "images"
@@ -118,16 +118,6 @@ def take_view(geometry: cad.GeometryView) -> QPixmap:
     return widget.grab()
 
 
-class Label(NamedTuple):
-    """A text beside a model, with a line to one of its points."""
-
-    text: str
-    point: cad.Vector
-    #: from the point to the middle of the text, in pixels
-    shift: tuple[int, int]
-    color: str = DARK
-
-
 @dataclass(frozen=True)
 class Scene:
     """What a picture shows."""
@@ -136,8 +126,7 @@ class Scene:
     camera: cad.Camera
     groups: Sequence[cad.FaceGroup] = ()
     other_opacity: float = 1
-    labels: Sequence[Label] = ()
-    distance: cad.Distance | None = None
+    labels: Sequence[cad.Label | cad.DistanceLabel] = ()
     size: tuple[int, int] = (1100, 560)
 
 
@@ -148,6 +137,7 @@ class Studio:
         """Show an empty widget."""
         self._failures: list[str] = []
         self._widget = cad.QtCadWidget()
+        self._widget.setFont(make_font(self._widget.font()))
         self._widget.initialization_failed.connect(self._failures.append)
         self._widget.rendering_failed.connect(self._failures.append)
         self._widget.show()
@@ -162,15 +152,12 @@ class Studio:
         self._widget.set_model(scene.model)
         self._widget.set_edges(is_shown=True, width=1.5)
         self._widget.set_groups(scene.groups, other_opacity=scene.other_opacity)
+        self._widget.set_labels(scene.labels)
         self._widget.set_camera(*scene.camera)
         QTest.qWait(100)
         if self._failures:
             raise RuntimeError(self._failures[0])
-        image = self._widget.image().convertToFormat(QImage.Format.Format_RGB32)
-        if scene.distance is not None:
-            draw_distance(image, scene.camera, scene.distance)
-        draw_labels(image, scene.camera, scene.labels)
-        return trim(image)
+        return trim(self._widget.image().convertToFormat(QImage.Format.Format_RGB32))
 
 
 def trim(image: QImage) -> QImage:
@@ -183,17 +170,11 @@ def trim(image: QImage) -> QImage:
     return image.copy(shown.adjusted(-MARGIN, -MARGIN, MARGIN, MARGIN) & image.rect())
 
 
-def find_pixel(image: QImage, camera: cad.Camera, point: cad.Vector) -> QPointF:
-    """Give the place of a point of the model on a picture."""
-    eye = QVector3D(*camera.position)
-    forward = (QVector3D(*camera.focal_point) - eye).normalized()
-    right = QVector3D.crossProduct(forward, QVector3D(*camera.view_up)).normalized()
-    offset = QVector3D(*point) - eye
-    x = QVector3D.dotProduct(offset, right)
-    y = QVector3D.dotProduct(offset, QVector3D.crossProduct(right, forward))
-    depth = QVector3D.dotProduct(offset, forward)
-    scale = image.height() / 2 / math.tan(VIEW_ANGLE / 2) / depth
-    return QPointF(image.width() / 2 + x * scale, image.height() / 2 - y * scale)
+def make_font(font: QFont) -> QFont:
+    """Give a font the size of the texts of the images."""
+    font.setPixelSize(FONT_SIZE)
+    font.setBold(True)
+    return font
 
 
 @contextlib.contextmanager
@@ -201,50 +182,12 @@ def paint_on(image: QImage) -> Generator[QPainter]:
     """Give a painter with the font of the texts."""
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    font = painter.font()
-    font.setPixelSize(FONT_SIZE)
-    font.setBold(True)
-    painter.setFont(font)
+    painter.setFont(make_font(painter.font()))
     painter.setPen(QColor(DARK))
     try:
         yield painter
     finally:
         painter.end()
-
-
-def draw_labels(image: QImage, camera: cad.Camera, labels: Iterable[Label]) -> None:
-    """Write each text on a picture, with a line to its point."""
-    with paint_on(image) as painter:
-        for label in labels:
-            start = find_pixel(image, camera, label.point)
-            end = start + QPointF(*label.shift)
-            painter.setPen(QPen(QColor(label.color), 2))
-            painter.drawLine(start, end)
-            painter.setBrush(QColor(label.color))
-            painter.drawEllipse(start, 4, 4)
-            frame = QFontMetricsF(painter.font()).boundingRect(label.text)
-            frame.adjust(-9, -4, 9, 4)
-            frame.moveCenter(end)
-            painter.setBrush(QColor("white"))
-            painter.drawRoundedRect(frame, 5, 5)
-            painter.drawText(frame, Qt.AlignmentFlag.AlignCenter, label.text)
-
-
-def draw_distance(image: QImage, camera: cad.Camera, gap: cad.Distance) -> None:
-    """Draw the line of a distance on a picture, with its value."""
-    (x, y, z), (other_x, other_y, other_z) = gap.points
-    with paint_on(image) as painter:
-        painter.setPen(QPen(QColor(RED), 4))
-        painter.drawLine(*(find_pixel(image, camera, point) for point in gap.points))
-    labels = [
-        Label(
-            f"{gap.value:.1f} mm",
-            ((x + other_x) / 2, (y + other_y) / 2, (z + other_z) / 2),
-            (0, 50),
-            RED,
-        ),
-    ]
-    draw_labels(image, camera, labels)
 
 
 def put_in_row(pictures: Mapping[str, QImage]) -> QImage:
@@ -296,10 +239,10 @@ def take_reading(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         color_parts(model.parts[1:5], (BLUE, ORANGE, GREEN, GREEN)),
         other_opacity=0.12,
         labels=[
-            Label("1  housing", (-64, 8, 38), (-210, -20), BLUE),
-            Label("2  bushing", (-64, 11, 62), (-190, -60), ORANGE),
-            Label("3  bolt", (-55, -25, 29), (120, 70), GREEN),
-            Label("4  bolt", (-60, 29, 27), (-130, 20), GREEN),
+            cad.Label("1  housing", at=model.parts[1], color=BLUE),
+            cad.Label("2  bushing", at=model.parts[2], color=ORANGE),
+            cad.Label("3  bolt", at=model.parts[3], color=GREEN),
+            cad.Label("4  bolt", at=model.parts[4], color=GREEN),
         ],
     )
     left, right, rotor = model.assemblies[0].assemblies
@@ -312,9 +255,9 @@ def take_reading(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         WHOLE_MODEL,
         groups,
         labels=[
-            Label("left bearing", (-57, -15, 50), (-130, 40), BLUE),
-            Label("right bearing", (70, 0, 50), (150, -60), GREEN),
-            Label("rotor", (8, 0, 97), (150, -20), ORANGE),
+            cad.Label("left bearing", at=left.list_all_parts()[0], color=BLUE),
+            cad.Label("right bearing", at=right.list_all_parts()[0], color=GREEN),
+            cad.Label("rotor", at=rotor.list_all_parts()[1], color=ORANGE),
         ],
     )
     with tempfile.TemporaryDirectory() as directory:
@@ -332,7 +275,9 @@ def take_reading(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         "assemblies.png": studio.take(assemblies),
         "missing-face.png": studio.take(
             Scene(
-                incomplete, WHOLE_MODEL, labels=[Label("Missing face", (0, -25, 1), (-60, 90), RED)]
+                incomplete,
+                WHOLE_MODEL,
+                labels=[cad.Label("Missing face", at=(0, -25, 12), color=RED)],
             )
         ),
     }
@@ -360,9 +305,9 @@ def take_faces(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         ],
         other_opacity=0,
         labels=[
-            Label("Face", (0, 0, 12), (0, -45), BLUE),
-            Label("Edge", (-20, -33, 12), (-60, 80), ORANGE),
-            Label("Vertex", (-88, -25, 12), (-70, 60), RED),
+            cad.Label("Face", at=top, color=BLUE),
+            cad.Label("Edge", at=(-20, -33, 12), color=ORANGE),
+            cad.Label("Vertex", at=(-88, -25, 12), color=RED),
         ],
     )
     loops = Scene(
@@ -375,8 +320,8 @@ def take_faces(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         ],
         other_opacity=0,
         labels=[
-            Label("Outer loop", (-20, -33, 12), (-60, 80), BLUE),
-            Label("Loop of a hole", (-55, 20.5, 12), (110, 20), ORANGE),
+            cad.Label("Outer loop", at=(-20, -33, 12), color=BLUE),
+            cad.Label("Loop of a hole", at=(-55, 20.5, 12), color=ORANGE),
         ],
     )
     surfaces = {face: face.get_surface() for face in model.faces}
@@ -393,7 +338,7 @@ def take_faces(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         BASE_PLATE,
         [pale, color_faces(holes, ORANGE)],
         other_opacity=0,
-        labels=[Label(f"Diameter: {diameter:g} mm", (55, -20.5, 11), (90, 110), ORANGE)],
+        labels=[cad.Label(f"Diameter: {diameter:g} mm", at=(55, -20.5, 11), color=ORANGE)],
     )
     colors = {cad.Plane: BLUE, cad.Cylinder: ORANGE, cad.Cone: GREEN, cad.Torus: PURPLE}
     kinds = Scene(
@@ -404,10 +349,10 @@ def take_faces(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
             for kind, color in colors.items()
         ],
         labels=[
-            Label("Plane", (0, -28, 12), (-110, 60), BLUE),
-            Label("Cylinder", (35, 0, 72), (110, -60), ORANGE),
-            Label("Cone", (99, -6, 62), (80, -50), GREEN),
-            Label("Torus", (86, -31, 11.5), (90, 30), PURPLE),
+            cad.Label("Plane", at=(0, -28, 12), color=BLUE),
+            cad.Label("Cylinder", at=(35, 0, 72), color=ORANGE),
+            cad.Label("Cone", at=(99, -6, 62), color=GREEN),
+            cad.Label("Torus", at=(86.5, -31.5, 12), color=PURPLE),
         ],
     )
     return {
@@ -426,7 +371,7 @@ def take_operations(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         WHOLE_MODEL,
         housings,
         other_opacity=0.15,
-        distance=cad.measure_distance(model.parts[1], model.parts[5]),
+        labels=[cad.DistanceLabel(cad.measure_distance(model.parts[1], model.parts[5]), color=RED)],
     )
     half = (500, 500)
     fused = cad.fuse_parts(model, {"left bearing": model.parts[1:5]})
@@ -529,11 +474,21 @@ def take_display(studio: Studio, model: cad.CadModel) -> dict[str, QImage]:
         model,
         WHOLE_MODEL,
         [color_edges([edge], RED)],
-        labels=[Label(f"{cad.measure_length(edge):.0f} mm", (0, -33, 12), (-90, 70), RED)],
+        labels=[cad.Label(f"{cad.measure_length(edge):.0f} mm", at=edge, color=RED)],
+    )
+    names = {0: "Base plate", 1: "Housing", 9: "Shaft", 10: "Pulley"}
+    labeled = Scene(
+        model,
+        WHOLE_MODEL,
+        labels=[
+            *(cad.Label(name, at=model.parts[index]) for index, name in names.items()),
+            cad.DistanceLabel(cad.measure_distance(model.parts[1], model.parts[5]), color=RED),
+        ],
     )
     return {
         "other-faces.png": put_in_row({t: studio.take(scene) for t, scene in opacities.items()}),
         "sides.png": put_in_row({t: studio.take(scene) for t, scene in sides.items()}),
+        "labels.png": studio.take(labeled),
         "clicked-edge.png": studio.take(clicked),
         "shaft-support.png": studio.take(Scene(model, WHOLE_MODEL, size=(1200, 860))),
     }

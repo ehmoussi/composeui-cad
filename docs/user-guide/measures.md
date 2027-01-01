@@ -35,6 +35,9 @@ print(gap.value, "mm, between", *gap.points)
 
 ![The two housings of the model, with a line of 82 mm between them](../images/distance.png)
 
+[`DistanceLabel`](labels.md#show-a-distance) shows this distance in the 3D view, with a line beside
+the model.
+
 The distance is 0 if the two touch, overlap, or if one is inside a part. A bolt in its hole is not
 inside the part that has the hole.
 

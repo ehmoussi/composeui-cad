@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
-    from composeui_cad import CadModel
+    from composeui_cad import CadModel, DistanceLabel, Label
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.app._qgeometry import QGeometry
     from composeui_cad.app.view import GeometryView
@@ -56,6 +56,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
             {
                 "cad_model": self._refresh_cad_model,
                 "groups": self._refresh_groups,
+                "labels": self._refresh_labels,
                 "pickable": self._refresh_pickable,
                 "shown_groups": self._refresh_shown_groups,
                 "other_faces": self._refresh_other_faces,
@@ -174,6 +175,12 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self, view: GeometryView, widget: QGeometry, value: OtherCells
     ) -> None:
         self._show_groups(widget, view.groups, view.shown_groups, value)
+
+    @staticmethod
+    def _refresh_labels(
+        _view: GeometryView, widget: QGeometry, value: list[Label | DistanceLabel]
+    ) -> None:
+        widget.canvas.set_labels(value)
 
     @staticmethod
     def _refresh_pickable(_view: GeometryView, widget: QGeometry, value: Collection[str]) -> None:

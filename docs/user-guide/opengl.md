@@ -41,7 +41,8 @@ programs that it starts. With `import composeui_cad as cad`, it happens at the f
 
 ## After an error
 
-`QtCadWidget` keeps the model, the camera, the colors, and the groups when the viewer fails.
+`QtCadWidget` keeps the model, the camera, the colors, the groups, and the labels when the viewer
+fails.
 
 | Attribute | What happened | What to call |
 | --- | --- | --- |

@@ -14,11 +14,13 @@
 #include "viewer/style.h"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include <Bnd_Box.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
@@ -120,6 +122,25 @@ std::optional<PickTuple<VertexNumber>> pick_vertex(Viewer &viewer, const std::ar
   return to_tuple(viewer.pick_vertex(place, reach));
 }
 
+std::optional<std::size_t> find_visible_point(Viewer &viewer, const std::vector<Vector> &points)
+{
+  std::vector<gp_Pnt> places;
+  places.reserve(points.size());
+  for (const Vector &point : points)
+  {
+    places.push_back(std::make_from_tuple<gp_Pnt>(point));
+  }
+  return viewer.find_visible_point(places);
+}
+
+std::optional<std::pair<Vector, Vector>> find_box(Viewer &viewer)
+{
+  const Bnd_Box box = viewer.find_box();
+  return box.IsVoid() ? std::nullopt
+                      : std::optional(std::pair(to_tuple(box.CornerMin().XYZ()),
+                                                to_tuple(box.CornerMax().XYZ())));
+}
+
 void display(Viewer &viewer, const CadModel &model, std::optional<std::vector<FaceTuple>> groups,
              std::optional<std::vector<MarkTuple>> marks)
 {
@@ -185,6 +206,8 @@ NB_MODULE(_viewer, m)
       .def("pick", &pick)
       .def("pick_edge", &pick_edge)
       .def("pick_vertex", &pick_vertex)
+      .def("find_visible_point", &find_visible_point)
+      .def("find_box", &find_box)
       .def("redraw", &Viewer::redraw)
       .def("resize", &Viewer::resize);
 

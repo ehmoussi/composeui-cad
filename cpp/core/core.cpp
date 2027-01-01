@@ -7,6 +7,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "core/item_bindings.h"
+#include "core/label_points.h"
 #include "core/locked_operations.h"
 #include "core/model_items.h"
 #include "core/part_measures.h"
@@ -678,6 +679,15 @@ std::pair<double, std::pair<Point, Point>> measure_distance(const CadModel &mode
 }
 
 // It runs without the GIL: it must not use a Python object.
+std::vector<Point> list_label_points(const CadModel &model, const MeasuredTuple &item)
+{
+  const std::vector<gp_Pnt> found = composeui_cad::list_label_points(model, to_measured(item));
+  std::vector<Point> points(found.size());
+  std::transform(found.begin(), found.end(), points.begin(), to_array);
+  return points;
+}
+
+// It runs without the GIL: it must not use a Python object.
 CadModel fuse_parts(const CadModel &model,
                     const std::vector<std::pair<std::string, std::vector<PartNumber>>> &groups)
 {
@@ -733,6 +743,7 @@ void bind_operations(nb::module_ &m)
   m.def("measure_length", &locked::measure_length, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_volume", &locked::measure_volume, nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_distance", &measure_distance, nb::call_guard<nb::gil_scoped_release>());
+  m.def("list_label_points", &list_label_points, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_step", &locked::write_step, nb::call_guard<nb::gil_scoped_release>());
   m.def("write_brep", &locked::write_brep, nb::call_guard<nb::gil_scoped_release>());
   m.def("read_step", &locked::read_step, nb::call_guard<nb::gil_scoped_release>(), R"pbdoc(

@@ -41,6 +41,7 @@ from composeui_cad._geometry import (
     Surface,
     Torus,
 )
+from composeui_cad._labels import DistanceLabel, Label
 from composeui_cad._measures import (
     Distance,
     measure_area,
@@ -116,12 +117,14 @@ __all__ = [
     "Curve",
     "Cylinder",
     "Distance",
+    "DistanceLabel",
     "Edge",
     "Ellipse",
     "Face",
     "FaceGroup",
     "GeometryPick",
     "GeometryView",
+    "Label",
     "Line",
     "Loop",
     "OtherCurve",

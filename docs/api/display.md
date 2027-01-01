@@ -12,6 +12,8 @@ The [user guide](../user-guide.md#show-a-model) shows how to use these names.
    GeometryPick
    QtCadWidget
    FaceGroup
+   Label
+   DistanceLabel
    Pick
    Camera
    Viewer
@@ -33,6 +35,8 @@ The [user guide](../user-guide.md#show-a-model) shows how to use these names.
 .. autoclass:: composeui_cad.QtCadWidget
    :no-inherited-members:
 .. autoclass:: composeui_cad.FaceGroup
+.. autoclass:: composeui_cad.Label
+.. autoclass:: composeui_cad.DistanceLabel
 .. autoclass:: composeui_cad.Pick
 .. autoclass:: composeui_cad.Camera
 .. autodata:: composeui_cad.Vector

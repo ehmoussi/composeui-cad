@@ -37,7 +37,7 @@ log.
 > which is not released yet. In this repository, `uv sync --group dev` installs it from Git. In
 > another project, give the same Git source as `[tool.uv.sources]` in `pyproject.toml`.
 
-The next three examples are lines to add at the end of `__attrs_post_init__`, where `self.geometry`
+The next four examples are lines to add at the end of `__attrs_post_init__`, where `self.geometry`
 is the view.
 
 ## Color groups of faces
@@ -68,6 +68,21 @@ self.geometry.pickable = ["faces", "edges", "vertices"]
 By default, the user can click only faces. [The same
 rules](clicks-and-colors.md#what-the-user-cannot-click) as in the Qt widget apply to edges and
 vertices. Enter clicks at the center of the view.
+
+## Write names and distances
+
+`labels` writes texts on the model, each with a line to what it names, and the lines of distances.
+A text made with `cui.T` follows the language of the app:
+
+```python
+parts = self.geometry.cad_model.parts
+self.geometry.labels = [
+    cad.Label(cui.T("Base plate"), at=parts[0]),
+    cad.DistanceLabel(cad.measure_distance(parts[1], parts[5])),
+]
+```
+
+[The page about labels](labels.md) gives their rules, which are the same in the Qt widget.
 
 ## Choose the side
 
@@ -143,7 +158,7 @@ the parts.
 - The view shows an incomplete model without a warning: check
   [`missing_shapes`](damaged-files.md) in the app.
 - A saved study contains `camera`, `shown_groups`, and `other_faces`. It does not contain
-  `cad_model`, `groups`, or `up`.
+  `cad_model`, `groups`, `labels`, or `up`.
 - `hover_texts` changes the text under the mouse. `{"face": "Face {number}"}` keeps only the line of
   a face, and an empty dictionary shows nothing.
 - If the whole model is on the screen, it turns around its center of gravity. Else, it turns around

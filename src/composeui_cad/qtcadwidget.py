@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from qtpy import compat
-from qtpy.QtCore import QEvent, QPointF, Qt, QTimer, Signal
+from qtpy.QtCore import QEvent, QPointF, QSizeF, Qt, QTimer, Signal
 from qtpy.QtGui import (
     QCloseEvent,
     QColor,
@@ -17,6 +17,7 @@ from qtpy.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QOpenGLContext,
+    QPainter,
     QPaintEvent,
     QPalette,
     QResizeEvent,
@@ -28,6 +29,8 @@ from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QApplication
 from typing_extensions import override
 
+from composeui_cad._label_layer import LabelLayer, Scene, draw_scene
+from composeui_cad._labels import Shape, make_mark
 from composeui_cad._numbers import ColoredFaces, ColoredMarks
 from composeui_cad._orientation_axes import OrientationAxes
 from composeui_cad._qt_platform import explain_missing_context, select_egl
@@ -47,7 +50,8 @@ if TYPE_CHECKING:
 
     from qtpy.QtWidgets import QWidget
 
-    from composeui_cad import CadModel, Edge, Face, Vertex
+    from composeui_cad import CadModel, DistanceLabel, Edge, Face, Label, Vertex
+    from composeui_cad._labels import Mark
     from composeui_cad._numbers import EdgeNumber, FaceNumber, VertexNumber
     from composeui_cad._up_axis import UpAxis
     from composeui_cad.viewer import Vector
@@ -251,6 +255,8 @@ class QtCadWidget(QOpenGLWidget):
         self._groups: tuple[FaceGroup, ...] = ()
         self._other_opacity = 1.0
         self._has_file_colors = True
+        self._marks: tuple[Mark, ...] = ()
+        self._label_layer = LabelLayer(self)
         self._axes = OrientationAxes(self)
         self._axes.hide()
         self._up_axis: UpAxis = "z"
@@ -272,12 +278,13 @@ class QtCadWidget(QOpenGLWidget):
         if isinstance(self._view, Camera):
             self._view = _get_side(self._view)  # The viewer fits a new model.
         self._point_again()
-        self.update()
+        self._update_picture()
 
     def clear_model(self) -> None:
         """Remove the model and leave the widget empty.
 
-        The groups stay, and keep the model of their items in memory: see ``set_groups``.
+        The groups and the labels stay, and keep the model of their items in memory: see
+        ``set_groups`` and ``set_labels``. A label on a point, or of a distance, still shows.
 
         A removal that fails invalidates the viewer and raises a ``RuntimeError``, such as
         ``ViewerInvalidError``. A viewer that is already invalid stays invalid, without an error. In
@@ -296,7 +303,7 @@ class QtCadWidget(QOpenGLWidget):
                 raise
         self._model = None
         self._point_again()
-        self.update()
+        self._update_picture()
 
     def set_edges(self, *, is_shown: bool, width: float = 1.0, color: str = "#404040") -> None:
         """Draw the edges of the model or not.
@@ -335,6 +342,44 @@ class QtCadWidget(QOpenGLWidget):
         # change it, and so does a mark on one of them, which can be clicked.
         if hid_faces or self._hides_faces():
             self._point_again()
+
+    def set_labels(self, labels: Iterable[Label | DistanceLabel]) -> None:
+        """Show texts over the model, each with a line to what it names. They replace the others.
+
+        The widget places the texts around the model, and moves them when the camera moves. A text
+        covers another one only when there is no more room. A label also shows when its point is
+        behind a part. The mouse goes through the labels.
+
+        The widget ignores a label on an item of another model than the one it shows, as for
+        ``set_groups``, but keeps that model in memory until the next call. A label on a point, or
+        of a distance, shows with any model.
+        """
+        marks = (make_mark(label) for label in labels)
+        self._marks = tuple(mark for mark in marks if mark is not None)
+        self._update_picture()
+
+    def _find_scene(self, viewer: Viewer) -> Scene | None:
+        """Find what the labels need from the viewer, or nothing without a label to draw."""
+        marks = [mark for mark in self._marks if mark.model is None or mark.model is self._model]
+        if not marks:
+            return None
+        seen = [0 if mark.is_distance else viewer.find_visible_point(mark.points) for mark in marks]
+        box = viewer.find_box() if any(mark.is_distance for mark in marks) else None
+        return Scene(
+            [
+                mark if mark.is_distance else mark.show_point(index)
+                for mark, index in zip(marks, seen)
+            ],
+            [index is None for index in seen],
+            Camera(*viewer.camera()),
+            None if box is None else Shape(*box),
+        )
+
+    def _update_picture(self) -> None:
+        """Ask for a paint of the model and its labels together: else the labels come later."""
+        self.update()
+        if self._marks:
+            self._label_layer.update()
 
     def set_file_colors(self, *, is_shown: bool) -> None:
         """Draw the model in the colors of its file, or in one color.
@@ -395,11 +440,23 @@ class QtCadWidget(QOpenGLWidget):
                 viewer.resize(width, height)
                 self._apply_colors(viewer, QPalette(QColor("white")), scale)
                 self._draw(viewer, buffer.handle(), width, height)
-                return buffer.toImage()
+                picture = buffer.toImage()
+                scene = self._find_scene(viewer)
+                if scene is not None:
+                    self._draw_labels(picture, scene, scale)
+                return picture
             finally:
                 viewer.resize(*self._get_pixel_size())
                 self._apply_colors(viewer)
                 self.update()
+
+    def _draw_labels(self, picture: QImage, scene: Scene, scale: int) -> None:
+        painter = QPainter(picture)
+        ratio = self.devicePixelRatioF() * scale
+        painter.scale(ratio, ratio)
+        painter.setFont(self.font())
+        draw_scene(painter, scene, QSizeF(self.size()), QPalette(QColor("white")))
+        painter.end()
 
     def fit_all(self) -> None:
         """Show the whole model from the side that the camera looks from.
@@ -414,7 +471,7 @@ class QtCadWidget(QOpenGLWidget):
             with self._current_context():
                 self._place_camera(self._viewer)
             self._point_again()
-            self.update()
+            self._update_picture()
 
     def set_side(self, direction: Vector, view_up: Vector) -> None:
         """Show the whole model from a side, also when the size of the widget changes.
@@ -485,6 +542,7 @@ class QtCadWidget(QOpenGLWidget):
                     widget._model = None  # noqa: SLF001
                     # Their faces would keep the model in memory.
                     widget._groups = ()  # noqa: SLF001
+                    widget._marks = ()  # noqa: SLF001
                     widget._hovered_pick = None  # noqa: SLF001
                     widget.viewer_size = None
                     widget._forget_press()  # noqa: SLF001
@@ -504,24 +562,29 @@ class QtCadWidget(QOpenGLWidget):
         super().paintEvent(event)
         # Qt does not call initializeGL() when it cannot create an OpenGL context.
         if not self.isValid():
+            self._label_layer.show_scene(None)
             self._report_initialization_error(
                 self._explain_missing_context("could not create an OpenGL context")
             )
 
     @override
     def paintGL(self) -> None:
+        self._label_layer.show_scene(self._paint_model())
+
+    def _paint_model(self) -> Scene | None:
+        """Draw the model, and return the labels to draw over it: none if this fails."""
         if self.rendering_error is not None:
-            return
+            return None
         if self._viewer is None and (
             self.initialization_error is not None or not self._initialize_viewer()
         ):
-            return
+            return None
         viewer = self._viewer
         assert viewer is not None
         try:
             width, height = self._get_pixel_size()
             if width <= 0 or height <= 0:
-                return
+                return None
             if self.viewer_size != (width, height):
                 viewer.resize(width, height)
                 self.viewer_size = (width, height)
@@ -530,11 +593,13 @@ class QtCadWidget(QOpenGLWidget):
             self._draw(viewer, self.defaultFramebufferObject(), width, height)
             if self._axes.isVisible():
                 self._axes.show_camera(Camera(*viewer.camera()))
+            return self._find_scene(viewer)
         except Exception as error:  # noqa: BLE001  # Do not raise across a Qt callback.
             if isinstance(error, (ViewerInvalidError, ContextRestoreError)):
                 self._invalidate_viewer(error)
             else:
                 self._report_rendering_error(error)
+            return None
 
     @override
     def changeEvent(self, event: QEvent) -> None:
@@ -550,7 +615,7 @@ class QtCadWidget(QOpenGLWidget):
         if self._viewer is not None and self.viewer_error is None:
             with self._input_operation(), self._current_context():
                 change(self._viewer)
-            self.update()
+            self._update_picture()
 
     def _draw(self, viewer: Viewer, buffer: int, width: int, height: int) -> None:
         functions = self.context().extraFunctions()
@@ -561,6 +626,7 @@ class QtCadWidget(QOpenGLWidget):
     @override
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+        self._label_layer.resize(self.size())
         self._axes.move(self.width() - self._axes.width(), 0)
         self._point_again()  # The model moves under the pointer.
 
@@ -657,7 +723,7 @@ class QtCadWidget(QOpenGLWidget):
                 last_x, last_y = self._pixel_position(last)
                 self._viewer.pan(x - last_x, last_y - y)
         self._last_position = event.position()
-        self.update()
+        self._update_picture()
 
     def _start_rotation(self, viewer: Viewer, position: QPointF) -> None:
         vertical = turn_up((0.0, 0.0, 1.0), self._up_axis)
@@ -778,7 +844,7 @@ class QtCadWidget(QOpenGLWidget):
                 view_up = turn_up((0.0, 1.0, 0.0), self._up_axis)
             viewer.set_camera(((x, y, z), focal_point, view_up))
             self._keep_camera(viewer)
-        self.update()
+        self._update_picture()
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
@@ -795,7 +861,7 @@ class QtCadWidget(QOpenGLWidget):
                 # The viewer turns from the camera at the start of the rotation, without the zoom.
                 self._start_rotation(self._viewer, self._last_position)
         self._point_again()
-        self.update()
+        self._update_picture()
 
     @override
     def hideEvent(self, event: QHideEvent) -> None:

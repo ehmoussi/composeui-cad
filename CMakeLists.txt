@@ -36,6 +36,7 @@ target_link_libraries(model PRIVATE TKernel TKBRep)
 nanobind_add_module(_core
     cpp/core/core.cpp
     cpp/core/item_bindings.cpp
+    cpp/core/label_points.cpp
     cpp/core/locked_operations.cpp
     cpp/core/missing_shapes.cpp
     cpp/core/model_items.cpp

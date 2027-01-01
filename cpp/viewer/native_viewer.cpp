@@ -163,6 +163,7 @@ void Viewer::set_style(Style style)
     }
     const bool changes_hidden_faces = hides_faces(_style) || hides_faces(style);
     _style = std::move(style);
+    _scene.opaque_walls.reset();
     if (_shape)
     {
       set_look(*_shape, _scene, _style);
@@ -171,6 +172,7 @@ void Viewer::set_style(Style style)
       {
         _scene.gravity_center.reset();
         _scene.walls.reset();
+        _scene.box.reset();
         _context->RecomputeSelectionOnly(_shape);
       }
     }

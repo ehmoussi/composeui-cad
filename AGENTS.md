@@ -129,8 +129,8 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
   is a breaking change.
 - **A new file replaces the old one only when it is complete.** Write beside the target, then rename
   it.
-- **The Python widget holds the camera, the colors, and the groups.** Qt can destroy the context and
-  its viewer at any time. `_create_viewer` gives this state to the next viewer.
+- **The Python widget holds the camera, the colors, the groups, and the labels.** Qt can destroy the
+  context and its viewer at any time. `_create_viewer` gives this state to the next viewer.
 - **A viewer that can be half changed becomes invalid.** Raise `ViewerInvalidError` and let the
   widget create a new viewer. Do not continue with an unknown OCCT state.
 

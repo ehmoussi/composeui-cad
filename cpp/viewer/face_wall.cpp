@@ -9,8 +9,6 @@
 #include <Precision.hxx>
 #include <Standard_Handle.hxx>
 #include <TopLoc_Location.hxx>
-#include <gp_Dir.hxx>
-#include <gp_Lin.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_XYZ.hxx>
@@ -23,21 +21,52 @@ FaceWall::FaceWall(Handle(Poly_Triangulation) triangles, const TopLoc_Location &
 {
   if (_triangles)
   {
-    _triangles->MinMax(_box, gp_Trsf());
+    _triangles->MinMax(_box, location.Transformation());
     _box.Enlarge(Precision::Confusion()); // The box of a flat face has no thickness.
   }
 }
 
 bool FaceWall::hides(const Sight &sight) const
 {
-  const Sight own{sight.eye.Transformed(_to_face), sight.point.Transformed(_to_face)};
-  if (_box.IsOut(gp_Lin(own.eye, gp_Dir(own.point.XYZ() - own.eye.XYZ()))))
+  if (!is_near(sight))
   {
     return false;
   }
+  const Sight own{sight.eye.Transformed(_to_face), sight.point.Transformed(_to_face)};
   const auto triangles = _triangles->MapTriangleArray();
   return std::any_of(triangles->begin(), triangles->end(),
                      [&](const Poly_Triangle &triangle) { return is_crossed(triangle, own); });
+}
+
+// Tells whether the way goes through the box. A model has many more boxes than boxes on the way.
+bool FaceWall::is_near(const Sight &sight) const
+{
+  if (_box.IsVoid())
+  {
+    return false;
+  }
+  const gp_Pnt low = _box.CornerMin();
+  const gp_Pnt high = _box.CornerMax();
+  double first = 0.0;
+  double last = 1.0;
+  for (int axis = 1; axis <= 3; ++axis)
+  {
+    const double start = sight.eye.Coord(axis);
+    const double step = sight.point.Coord(axis) - start;
+    if (step == 0.0)
+    {
+      if (start < low.Coord(axis) || start > high.Coord(axis))
+      {
+        return false;
+      }
+      continue;
+    }
+    const auto [near, far] =
+        std::minmax({(low.Coord(axis) - start) / step, (high.Coord(axis) - start) / step});
+    first = std::max(first, near);
+    last = std::min(last, far);
+  }
+  return first <= last;
 }
 
 bool FaceWall::is_crossed(const Poly_Triangle &triangle, const Sight &sight) const

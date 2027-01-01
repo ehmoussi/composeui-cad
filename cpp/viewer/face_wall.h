@@ -34,12 +34,13 @@ private:
   // rounding.
   static constexpr double WAY = 1.0 - 1e-6;
 
+  [[nodiscard]] bool is_near(const Sight &sight) const;
   [[nodiscard]] bool is_crossed(const Poly_Triangle &triangle, const Sight &sight) const;
 
   Handle(Poly_Triangulation) _triangles;
   // From the space of the model to the one of the triangles
   gp_Trsf _to_face;
-  // Around the triangles
+  // Around the triangles, in the space of the model
   Bnd_Box _box;
 };
 
