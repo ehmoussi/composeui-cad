@@ -81,7 +81,7 @@ class _MainView(cui.MainView):
 
 @cui.define_view
 class _FilledMainView(cui.MainView):
-    geometry: GeometryView = attrs.field(default=cui.child(GeometryView), metadata={cui.FILL: True})
+    geometry: GeometryView = cui.field(GeometryView, fill=True)
 
 
 def _show(qtbot: QtBot, main_view: cui.MainView) -> tuple[QWidget, QtCadWidget]:

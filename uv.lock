@@ -436,8 +436,8 @@ wheels = [
 
 [[package]]
 name = "composeui"
-version = "0.7.1.dev26+ge10d35140"
-source = { git = "https://github.com/ehmoussi/composeui?branch=main#e10d351403359c6187bfb9d5c08dbfccd19d9ab0" }
+version = "0.7.1.dev141+g53fb9f68d"
+source = { git = "https://github.com/ehmoussi/composeui?branch=main#53fb9f68d9450388e4a0a1c51f6606bd666e95e8" }
 dependencies = [
     { name = "attrs" },
     { name = "cattrs", version = "25.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },

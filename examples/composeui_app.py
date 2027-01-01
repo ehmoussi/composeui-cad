@@ -148,8 +148,8 @@ class ToolsView(cui.HorizontalView):
 
     vertical_align = cui.Align.CENTER
 
-    side: cui.RadioGroupView[cui.CameraPreset] = attrs.field(
-        default=cui.child(
+    side: cui.RadioGroupView[cui.CameraPreset] = cui.field(
+        cui.child(
             cui.RadioGroupView[cui.CameraPreset],
             values={
                 "Iso": cui.CameraPreset.ISO,
@@ -158,12 +158,12 @@ class ToolsView(cui.HorizontalView):
             },
             value=cui.CameraPreset.ISO,
         ),
-        metadata={cui.STRETCH: 0},
+        stretch=0,
     )
     # Files do not say which axis points up: moon_buggy_asm, for example, has y up.
-    up: cui.RadioGroupView[str] = attrs.field(
-        default=cui.child(cui.RadioGroupView[str], values={"Z up": "z", "Y up": "y"}, value="z"),
-        metadata={cui.STRETCH: 0},
+    up: cui.RadioGroupView[str] = cui.field(
+        cui.child(cui.RadioGroupView[str], values={"Z up": "z", "Y up": "y"}, value="z"),
+        stretch=0,
     )
     # Each of these three starts from the parts of the file.
     fuse: cui.ButtonView = cui.child(
@@ -201,13 +201,12 @@ class ToolsView(cui.HorizontalView):
 class ModelView(cui.SplitterView):
     """The CAD model, and its parts on the right."""
 
-    geometry: cad.GeometryView = attrs.field(
-        default=cui.child(cad.GeometryView, orientation_axes=True, can_enlarge=True),
-        metadata={cui.FILL: True, cui.STRETCH: 3},
+    geometry: cad.GeometryView = cui.field(
+        cui.child(cad.GeometryView, orientation_axes=True, can_enlarge=True),
+        fill=True,
+        stretch=3,
     )
-    parts: cui.TreeView = attrs.field(
-        default=cui.child(cui.TreeView, has_search=True), metadata={cui.STRETCH: 1}
-    )
+    parts: cui.TreeView = cui.field(cui.child(cui.TreeView, has_search=True), stretch=1)
 
 
 @cui.define_view
@@ -219,7 +218,7 @@ class AppView(cui.MainView):
 
     sidebar: FilesView = cui.child(FilesView)
     tools: ToolsView = cui.child(ToolsView)
-    model: ModelView = attrs.field(default=cui.child(ModelView), metadata={cui.FILL: True})
+    model: ModelView = cui.field(ModelView, fill=True)
     status: cui.LabelView = cui.child(cui.LabelView, text="Choose a file")
 
     @override
