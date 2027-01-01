@@ -3,6 +3,14 @@
 An operation gives a **new model**, and does not change the first one. Its parts, faces, edges, and
 vertices are new objects: use them instead of the old ones.
 
+| To | Use |
+| --- | --- |
+| Make one part of several that touch | [`fuse_parts`](#fuse-parts) |
+| Cut all the parts where they meet | [`split_parts`](#split-parts) |
+| Move parts, or turn them around an axis | [`move_parts`, `rotate_parts`](#move-and-turn-parts) |
+| Remove from a part the volume of another one | [`cut_parts`](#cut-parts-with-other-parts) |
+| Take parts out of the model | [`remove_parts`](#remove-parts) |
+
 ## Fuse parts
 
 `fuse_parts` makes one part of the parts of a group that touch each other. A group is a name and its
@@ -177,6 +185,17 @@ for part in fused.parts:
 ```
 
 [Find an item again](keys.md) explains how a saved face, edge, or part gives what it became.
+
+## Show the result
+
+A 3D view does not follow an operation. Give it the new model, with `widget.set_model` in [a Qt
+window](qt-widget.md) or `cad_model` in [a ComposeUI app](composeui-view.md). Then set the groups of
+colors again, with the parts and faces of the new model.
+
+`set_model` shows the whole model again, from the same side. To keep the same view, read
+`camera = widget.camera` before, and call `widget.set_camera(*camera)` after. `camera` is `None`
+while the widget fits the model: there is then nothing to keep. A `GeometryView` keeps the camera
+that the user moved.
 
 ## Good to know
 
