@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QMouseEvent, QVector3D
 
+from tests.approx import approx
+
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
@@ -54,3 +56,15 @@ def rest_mouse(qtbot: QtBot, widget: QtCadWidget, position: QPoint) -> None:
         return widget.hovered_pick is not None
 
     qtbot.waitUntil(is_found)
+
+
+def check_upright(widget: QtCadWidget, vertical: Vector) -> None:
+    """Check that the vertical, the sight, and the top of the screen are in the same plane."""
+    camera = widget.camera
+    assert camera is not None
+    a, b, c = (at - eye for eye, at in zip(camera.position, camera.focal_point))
+    length = math.hypot(a, b, c)
+    (d, e, f), (g, h, i) = camera.view_up, vertical
+    lean = (b * f - c * e) * g + (c * d - a * f) * h + (a * e - b * d) * i
+    assert lean / length == approx(0, abs=1e-6)
+    assert d * g + e * h + f * i > 0

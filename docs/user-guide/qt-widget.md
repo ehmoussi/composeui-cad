@@ -24,6 +24,10 @@ app.exec()
 | Turns the wheel | Zoom |
 | Clicks | [Choose a face, an edge, or a vertex](clicks-and-colors.md) |
 
+The model stays upright. A drag to the side turns it around its vertical axis. A drag up or down
+moves the camera, which stops directly below or above the model. The z axis is the vertical one,
+unless you [choose another](#choose-the-side). If the model leans, the first drag straightens it.
+
 The widget works on Linux, on Wayland and on X11, and on Windows. If it stays empty, see [When the
 3D view stays empty](opengl.md).
 
@@ -46,8 +50,9 @@ widget.set_side((1, -1, 1), (0, 0, 1))  # from a corner
 - `fit_all()` shows the whole model again, from the current side.
 - `set_orientation_axes(is_shown=True)` shows the x, y, and z axes in a corner. A click on an end of
   an axis looks from there.
-- If the y axis of your model points up, call `set_side((1, 1, 1), (0, 1, 0))`. Also add `up="y"` to
-  `set_orientation_axes`, for the clicks on the axes.
+- If the y axis of your model points up, call `set_side((1, 1, 1), (0, 1, 0))`, and add `up="y"` to
+  `set_orientation_axes`. The user then turns the model around y, and a click on an axis puts y up.
+  To hide the axes, pass `is_shown=False` with `up="y"`: without `up`, z points up again.
 - `set_camera` places the camera exactly. `camera` gives its place, or `None` while the widget fits
   the model. `camera_moved` tells that the user moved it.
 

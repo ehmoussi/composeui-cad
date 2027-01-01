@@ -26,6 +26,7 @@
 #include <OpenGl_Context.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <gp_XYZ.hxx>
@@ -128,8 +129,11 @@ public:
   // Rotate around the center of gravity while the view shows the whole model, else around the point
   // of the model under the pixel: neither leaves the screen. Beside the model, there is no such
   // point: rotate around the center of gravity, even outside the view.
-  void start_rotation(int x, int y);
+  // The model turns around the vertical, which stays up on the screen. A camera that leans
+  // straightens up first.
+  void start_rotation(int x, int y, const gp_Vec &vertical);
 
+  // Nothing before the start
   void rotate(int x, int y);
 
   void zoom(double factor);
@@ -189,9 +193,13 @@ private:
     int width;
     int height;
     gp_Pnt pivot;
+    // The direction of the model that points up
+    gp_Dir vertical;
+    // Where it starts, without a lean
+    Camera camera;
   };
 
-  void begin_rotation(int x, int y);
+  [[nodiscard]] Camera get_camera() const;
 
   // Show the whole model around the center of gravity of the faces shown. The model then turns in
   // place, but can leave more space on one side.

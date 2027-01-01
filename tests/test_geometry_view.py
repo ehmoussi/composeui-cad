@@ -23,10 +23,12 @@ from composeui_cad.app import GeometryPick, GeometryView
 from composeui_cad.qtcadwidget import QtCadWidget
 from tests.approx import approx
 from tests.images import count_red, find_top_dot
-from tests.mouse import project, rest_mouse
+from tests.mouse import check_upright, project, rest_mouse
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
+
+    from composeui_cad.viewer import Vector
 
 DATA = Path(__file__).parent / "data" / "step"
 SCREW_STEP_FILE = DATA / "screw.step"
@@ -265,6 +267,19 @@ def test_presets_follow_the_axis_that_points_up(
     assert widget.grabFramebuffer() == turned
     view.cad_model = read_step(ANTENNA_STEP_FILE)
     assert widget.grabFramebuffer() == turned
+
+
+@pytest.mark.parametrize(("up", "vertical"), [("x", (1, 0, 0)), ("y", (0, 1, 0))])
+def test_drag_keeps_the_axis_that_points_up(
+    qtbot: QtBot, up: Literal["x", "y"], vertical: Vector
+) -> None:
+    main_view = _MainView()
+    view = main_view.geometry
+    view.cad_model = read_step(ANTENNA_STEP_FILE)
+    view.up = up
+    _window, widget = _show(qtbot, main_view)
+    _drag(widget)
+    check_upright(widget, vertical)
 
 
 @pytest.mark.parametrize("changes_later", [False, True])

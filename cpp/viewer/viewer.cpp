@@ -56,6 +56,11 @@ void fit(Viewer &viewer, const Vector &direction, const Vector &view_up)
   viewer.fit(std::make_from_tuple<gp_Vec>(direction), std::make_from_tuple<gp_Vec>(view_up));
 }
 
+void start_rotation(Viewer &viewer, int x, int y, const Vector &vertical)
+{
+  viewer.start_rotation(x, y, std::make_from_tuple<gp_Vec>(vertical));
+}
+
 void set_camera(Viewer &viewer, const CameraTuple &camera)
 {
   const auto &[position, focal_point, view_up] = camera;
@@ -169,7 +174,7 @@ NB_MODULE(_viewer, m)
       .def("clear", &Viewer::clear)
       .def("set_background", &Viewer::set_background)
       .def("set_style", &set_style)
-      .def("start_rotation", &Viewer::start_rotation)
+      .def("start_rotation", &start_rotation)
       .def("rotate", &Viewer::rotate)
       .def("zoom", &Viewer::zoom)
       .def("pan", &Viewer::pan)

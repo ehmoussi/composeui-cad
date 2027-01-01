@@ -150,7 +150,7 @@ else:
     for operation in (
         lambda: native.display(replacement),
         native.clear,
-        lambda: native.start_rotation(1, 1),
+        lambda: native.start_rotation(1, 1, (0, 0, 1)),
         lambda: native.rotate(2, 2),
         lambda: native.zoom(2),
         lambda: native.pan(1, 1),

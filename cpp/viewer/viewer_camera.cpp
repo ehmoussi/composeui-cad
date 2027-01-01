@@ -15,9 +15,12 @@
 #include <Standard_Handle.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
+#include <gp_XY.hxx>
 #include <gp_XYZ.hxx>
 
 #include <nanobind/nanobind.h>
@@ -44,11 +47,48 @@ void check_directions(const gp_Vec &sight, const gp_Vec &view_up)
   }
 }
 
+// Turn the camera around its sight until the vertical is up on the screen. The pivot does not move
+// there. A camera that looks along the vertical has no lean.
+Camera straighten(const Camera &camera, const gp_Pnt &pivot, const gp_Dir &vertical)
+{
+  const gp_Dir sight(gp_Vec(camera.position, camera.focal_point));
+  const gp_Vec right = gp_Vec(sight).Crossed(vertical);
+  if (right.Magnitude() < PARALLEL)
+  {
+    return camera;
+  }
+  gp_Trsf roll;
+  roll.SetRotation(gp_Ax1(pivot, sight), camera.view_up.AngleWithRef(right.Crossed(sight), sight));
+  return {
+      camera.position.Transformed(roll),
+      camera.focal_point.Transformed(roll),
+      camera.view_up.Transformed(roll),
+  };
+}
+
+// Stop the camera above or below the model: further, the model would be upside down. The angle
+// turns the camera around its right side, and a positive one goes down.
+double limit_tilt(double angle, const Camera &camera, const gp_Dir &vertical)
+{
+  const gp_Dir sight(gp_Vec(camera.position, camera.focal_point));
+  const double height = std::asin(std::clamp(-sight.Dot(vertical), -1.0, 1.0));
+  constexpr double quarter_turn = HALF_TURN / 2.0;
+  return std::clamp(angle, height - quarter_turn, height + quarter_turn);
+}
+
 } // namespace
 
-void Viewer::start_rotation(int x, int y)
+void Viewer::start_rotation(int x, int y, const gp_Vec &vertical)
 {
-  run_operation([&] { begin_rotation(x, y); });
+  run_operation([&] {
+    const gp_Pnt pivot = find_pivot(x, y);
+    int width = 0;
+    int height = 0;
+    _window->Size(width, height);
+    const gp_Dir upward(vertical);
+    _rotation =
+        Rotation{x, y, width, height, pivot, upward, straighten(get_camera(), pivot, upward)};
+  });
 }
 
 void Viewer::rotate(int x, int y)
@@ -56,11 +96,21 @@ void Viewer::rotate(int x, int y)
   run_operation([&] {
     if (!_rotation)
     {
-      begin_rotation(x, y);
+      return;
     }
-    const auto &[start_x, start_y, width, height, pivot] = *_rotation;
-    _view->Rotate(HALF_TURN * (x - start_x) / width, HALF_TURN * (start_y - y) / height, 0.0,
-                  pivot.X(), pivot.Y(), pivot.Z(), false);
+    const auto &[start_x, start_y, width, height, pivot, vertical, camera] = *_rotation;
+    const gp_XY drag(static_cast<double>(start_x - x) / width,
+                     static_cast<double>(start_y - y) / height);
+    const gp_Dir right(gp_Vec(camera.position, camera.focal_point).Crossed(camera.view_up));
+    gp_Trsf tilt;
+    tilt.SetRotation(gp_Ax1(pivot, right), limit_tilt(HALF_TURN * drag.Y(), camera, vertical));
+    // Around the vertical of the model, not the one of the screen: else the model leans more at
+    // each turn.
+    gp_Trsf turn;
+    turn.SetRotation(gp_Ax1(pivot, vertical), HALF_TURN * drag.X());
+    turn.Multiply(tilt);
+    look(camera.position.Transformed(turn), camera.focal_point.Transformed(turn),
+         camera.view_up.Transformed(turn));
   });
 }
 
@@ -107,20 +157,13 @@ void Viewer::set_camera(const Camera &camera)
 
 Camera Viewer::camera()
 {
-  return run_operation([&]() -> Camera {
-    const Handle(Graphic3d_Camera) &camera = _view->Camera();
-    return {camera->Eye(), camera->Center(), camera->Up()};
-  });
+  return run_operation([&] { return get_camera(); });
 }
 
-void Viewer::begin_rotation(int x, int y)
+Camera Viewer::get_camera() const
 {
-  const gp_Pnt pivot = find_pivot(x, y);
-  int width = 0;
-  int height = 0;
-  _window->Size(width, height);
-  _rotation = Rotation{x, y, width, height, pivot};
-  _view->Rotate(0.0, 0.0, 0.0, pivot.X(), pivot.Y(), pivot.Z(), true);
+  const Handle(Graphic3d_Camera) &camera = _view->Camera();
+  return {camera->Eye(), camera->Center(), camera->Up()};
 }
 
 void Viewer::fit_shown()
