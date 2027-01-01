@@ -129,8 +129,8 @@ for plate in (low.parts[0], cut.parts[0]):
 - A part that a tool only touches does not change.
 - If the tools cut a part in several pieces, each piece is a part with its name and key. A part that
   is entirely in the tools is not in the new model.
-- A new face, such as the side of the groove, has the color of its part, and the [key](keys.md) of
-  the face of the tool.
+- A new face, such as the side of the groove, has the color of its part, and the
+  [key](keys.md#save-an-item-and-find-it-later) of the face of the tool.
 - If two cut parts shared a face that a tool crosses, each one then has its own.
 - A part or a tool raises `ValueError` if it is not one solid, or if the file gives one of its faces
   only as triangles.
@@ -171,8 +171,8 @@ the surfaces. An empty result does not prove that a shape is the one that you ex
 
 ## Know where a part comes from
 
-`sources` gives the [keys](keys.md) of the parts of the file that a new part comes from, also after
-several operations:
+`sources` gives the [keys](keys.md#save-an-item-and-find-it-later) of the parts of the file that a
+new part comes from, also after several operations:
 
 ```python
 for part in fused.parts:

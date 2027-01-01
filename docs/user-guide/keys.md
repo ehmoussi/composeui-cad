@@ -1,13 +1,87 @@
 # Find an item again
 
-An app often saves what the user chose, such as a face with a load. The number of a face is not
-enough, as an operation changes it. Save its `key`, which is a text:
+An [operation](operations.md) gives a new model, with new parts, faces, and edges. Your app still
+has the face that the user chose in the previous model. Give this face to `find_faces` of the new
+model, and get what it became:
 
 ```python
+import math
+
 import composeui_cad as cad
 
 model = cad.read_step("examples/shaft_support.step")
-saved = model.parts[0].faces[7].key
+top = model.parts[0].faces[7]  # the top of the base plate
+
+split = cad.split_parts(model)
+pieces = split.find_faces(top)
+print(len(pieces), "pieces")
+```
+
+```text
+5 pieces
+```
+
+`split_parts` cuts the parts where they meet, so the top of the plate is now in five pieces.
+
+The user then chooses one of these pieces, and the app turns the parts. The piece finds only itself,
+not the four others:
+
+```python
+chosen = pieces[0]
+turned = cad.rotate_parts(
+    split, split.parts, origin=(0, 0, 0), axis=(0, 0, 1), angle=math.radians(180)
+)
+found = turned.find_faces(chosen)
+print(len(found), "face")
+```
+
+```text
+1 face
+```
+
+![A piece of the top of the plate in orange, then the same piece after a half turn](../images/found-item.png)
+
+The search also goes back, to find the face that was there before the split:
+
+```python
+(whole,) = model.find_faces(chosen)
+print(whole == top)
+```
+
+```text
+True
+```
+
+The result is a tuple, which is empty if the model does not have the item. Each type of item has its
+method. It also takes a key, a text that you can save: see [Save an item, and find it
+later](#save-an-item-and-find-it-later).
+
+| To find | With the item | With its key |
+| --- | --- | --- |
+| Parts | `model.find_parts(part)` | `model.find_parts(key)` |
+| Faces | `model.find_faces(face)` | `model.find_faces(key)` |
+| Edges | `model.find_edges(edge)` | `model.find_edges(key)` |
+| Vertices | `model.find_vertices(vertex)` | `model.find_vertices(key)` |
+| Assemblies | `model.find_assemblies(assembly)` | `model.find_assemblies(key)` |
+
+When you search with the item:
+
+- A face that two parts share finds the faces of both in a model before the split.
+- The search also works for an edge or a vertex that an operation created, which has no key. The
+  result is empty in the models before this operation.
+- One of the two models must come from the other, by one or several operations. Otherwise, the
+  search raises a `ValueError`. This is the case for two results of the same model, and after you
+  read the file again: then use the key.
+- You do not need to keep the models between the two. An object keeps its own model in memory; a key
+  does not.
+
+## Save an item, and find it later
+
+An object is lost when the program stops. To save what the user chose, such as a face with a load,
+save its `key`, which is a text. Do not save its `index`, as an operation changes it:
+
+```python
+saved = top.key
 print(saved)
 ```
 
@@ -27,71 +101,21 @@ print(len(faces), "face of the", faces[0].list_parts()[0].name)
 1 face of the base plate
 ```
 
-The result is a tuple, which is empty if the model does not have the item:
-
-| To find | Use |
-| --- | --- |
-| Parts | `model.find_parts(key)` |
-| Faces | `model.find_faces(key)` |
-| Edges | `model.find_edges(key)` |
-| Vertices | `model.find_vertices(key)` |
-| Assemblies | `model.find_assemblies(key)` |
-
 A `Loop` has no key: save the one of its face.
-
-## In the models of one program
-
-Use a key to save a choice, and to find it after you read the file again. While the program runs,
-search with the object itself. The same methods take it:
-
-```python
-split = cad.split_parts(model)
-pieces = split.find_faces(model.parts[0].faces[7])
-
-moved = cad.move_parts(split, split.parts, offset=(0, 0, 20))
-print(len(moved.find_faces(pieces[0])), "face after the move")
-print(len(moved.find_faces(pieces[0].key)), "faces with its key")
-```
-
-```text
-1 face after the move
-5 faces with its key
-```
-
-The object finds only what this exact piece became. The key finds all that comes from the face of
-the file, so it cannot tell the pieces from each other.
-
-The search also goes back, for example to find the face that the user chose before the cut:
-
-```python
-(whole,) = model.find_faces(pieces[0])
-print(whole == model.parts[0].faces[7])
-```
-
-```text
-True
-```
-
-- A face that two parts share finds the faces of both in a model before the split.
-- It also works for an edge or a vertex that an operation created, which has no key. The result is
-  empty in the models before this operation.
-- One of the two models must come from the other, by one or several operations. Otherwise, the
-  search raises a `ValueError`. This is the case for two results of the same model, and after you
-  read the file again: then use the key.
-- You do not need to keep the models between the two. An object keeps its own model in memory; a key
-  does not.
 
 ## After an operation, with a key
 
-An operation keeps the keys. If it cuts a part, a face, or an edge, the key finds all its pieces:
+An operation keeps the keys. If it cuts a part, a face, or an edge, the key finds all its pieces.
+It cannot tell them from each other:
 
 ```python
-split = cad.split_parts(model)
 print(len(split.find_faces(saved)), "pieces")
+print(len(turned.find_faces(chosen.key)), "pieces after the half turn")
 ```
 
 ```text
 5 pieces
+5 pieces after the half turn
 ```
 
 ![The saved face, then its five pieces after a split, each one in a color](../images/keys.png)
