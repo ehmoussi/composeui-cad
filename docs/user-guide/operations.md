@@ -1,4 +1,4 @@
-# Fuse and split parts
+# Change parts
 
 An operation gives a **new model**, and does not change the first one. Its parts, faces, edges, and
 vertices are new objects: use them instead of the old ones.
@@ -68,6 +68,35 @@ corner 1000 mm³
 The third cube of this file touches the others only at an edge, so it does not change. A split part
 stays in its assembly, and an overlap is in the one of its first part.
 
+## Move and turn parts
+
+`move_parts` moves parts by a distance along x, y, and z, in millimeters. `rotate_parts` turns them
+around an axis, by an angle in radians. A cylinder gives its axis:
+
+```python
+import math
+
+bearing = model.parts[1:5]
+raised = cad.move_parts(model, bearing, offset=(0, 0, 40))
+print("Gap:", round(cad.measure_distance(raised.parts[0], raised.parts[1]).value), "mm")
+
+shaft = model.parts[9].faces[0].get_surface()
+turned = cad.rotate_parts(
+    model, bearing, origin=shaft.origin, axis=shaft.axis, angle=math.radians(90)
+)
+```
+
+```text
+Gap: 40 mm
+```
+
+![Left: the bearing 40 mm above its place. Right: it is turned by 90 degrees around the shaft](../images/move.png)
+
+- The parts keep their shape, name, colors, assembly, and keys.
+- The parts turn counterclockwise when the axis points to you.
+- For an assembly, give `assembly.list_all_parts()`.
+- If a moved part shared a face with a part that stays, each one then has its own.
+
 ## Check the result
 
 OCCT can give a wrong shape without an error, on shapes that are not precise. Check the result of
@@ -105,8 +134,8 @@ for part in fused.parts:
 
 ## Good to know
 
-- A part that is not one solid, such as a surface, does not change. What belongs to no part, such as
-  a wire, is not in the new model.
+- `fuse_parts` and `split_parts` do not change a part that is not one solid, such as a surface.
+- What belongs to no part, such as a wire, is not in the new model.
 - The new model keeps `missing_shapes` and `undefined_references`.
 - `fuse_parts` and `split_parts` raise `RuntimeError` when OCCT fails. `fuse_parts` also does when
   OCCT gives a fused part a tolerance above 1 % of its size, and the parts of its group do not

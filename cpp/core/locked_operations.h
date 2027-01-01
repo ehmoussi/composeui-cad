@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <gp_Trsf.hxx>
+
 // The operations on a model, one at a time. They run without the GIL: they must not use a Python
 // object.
 namespace composeui_cad::locked
@@ -16,6 +18,8 @@ namespace composeui_cad::locked
 
 CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups);
 CadModel split_parts(const CadModel &model);
+CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                    const gp_Trsf &movement);
 std::vector<PartNumber> find_invalid_parts(const CadModel &model);
 
 double measure_area(const CadModel &model, const std::vector<FaceNumber> &faces);

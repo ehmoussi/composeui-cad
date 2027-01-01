@@ -12,7 +12,7 @@ These pages need no display.
 | List the parts of a file, with their names, colors, and assemblies | [Read a file](user-guide/read.md) |
 | Find the holes of a part, or the radius of a cylinder | [Find faces, holes, and edges](user-guide/faces-and-edges.md) |
 | Get a volume, an area, a length, or a distance | [Measure](user-guide/measures.md) |
-| Make one part of several, or cut parts where they meet | [Fuse and split parts](user-guide/operations.md) |
+| Fuse, split, move, or turn parts | [Change parts](user-guide/operations.md) |
 | Save the result for another CAD program | [Write a file](user-guide/write.md) |
 | Save the face that a user chose, and find it later | [Find an item again](user-guide/keys.md) |
 

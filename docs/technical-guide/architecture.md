@@ -36,7 +36,7 @@ with `fork`, nor when the system refuses new threads: it would wait for them for
 
 ```text
 src/composeui_cad/__init__.py        # public Python API
-src/composeui_cad/_operations.py     # fuse, split, check, and write the parts of a model
+src/composeui_cad/_operations.py     # change, check, and write the parts of a model
 src/composeui_cad/_measures.py       # measure areas, lengths, volumes, and distances
 src/composeui_cad/_geometry.py       # values that describe surfaces and curves
 src/composeui_cad/_numbers.py        # types of the numbers of the items, and colored groups
@@ -66,7 +66,7 @@ cpp/core/nameless_shapes.h           # stops OCCT from naming the shapes that ha
 cpp/core/missing_shapes.h, .cpp      # counts what OCCT could not read in a file
 cpp/core/part_reader.h, .cpp         # reads the parts and assemblies of a file: names, colors, keys
 cpp/core/part_writer.h, .cpp         # writes a STEP or BREP file
-cpp/core/part_operations.h, .cpp     # fuses, splits, and checks the parts of a model
+cpp/core/part_operations.h, .cpp     # changes and checks the parts of a model
 cpp/core/part_measures.h, .cpp       # measures areas, lengths, volumes, and distances
 cpp/core/model_items.h, .cpp         # the parts, faces, edges, and other items that Python sees
 cpp/core/shape_geometry.h, .cpp      # reads outlines, surfaces, and curves for Python

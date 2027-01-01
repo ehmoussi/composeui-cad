@@ -28,7 +28,7 @@ bushing 4976 mm³
 ## Where do you want to use it?
 
 - **In a script or on a server,** without a display: [read a file](user-guide/read.md),
-  [measure](user-guide/measures.md), [fuse and split](user-guide/operations.md), then [write the
+  [measure](user-guide/measures.md), [change parts](user-guide/operations.md), then [write the
   result](user-guide/write.md).
 - **In a Qt app:** [show the model](user-guide/qt-widget.md), and [react to
   clicks](user-guide/clicks-and-colors.md).

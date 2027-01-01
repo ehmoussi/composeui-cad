@@ -99,11 +99,16 @@ def fail(operation, *arguments):
 step_file, damaged_file, directory, calls = sys.argv[2:]
 model, other = cad.read_step(step_file), cad.read_step(step_file)
 split = cad.split_parts(model)
+last = [model]
 pool = ThreadPoolExecutor(4)
 
 def use_model(model):
     fused = cad.fuse_parts(model, {"all": model.parts[:3]})
     return cad.measure_volume(fused.parts[0]), [face.list_loops() for face in model.faces]
+
+def move_again():
+    moved = last.pop()
+    last.append(cad.move_parts(moved, moved.parts, offset=(1, 2, 3)))
 
 operations = {
     "read": lambda: cad.read_step(step_file),
@@ -111,6 +116,11 @@ operations = {
     "fuse": lambda: cad.fuse_parts(model, {"all": model.parts[:3]}),
     "fuse a part of another model": lambda: fail(cad.fuse_parts, model, {"all": other.parts}),
     "split": lambda: cad.split_parts(model),
+    "move": lambda: cad.move_parts(model, model.parts, offset=(1, 2, 3)),
+    "move the last result": move_again,
+    "turn": lambda: cad.rotate_parts(
+        model, model.parts, origin=(0, 0, 0), axis=(0, 0, 1), angle=1
+    ),
     "check": lambda: cad.find_invalid_parts(model),
     "area": lambda: cad.measure_area(model.faces[:2]),
     "volume": lambda: cad.measure_volume(model.parts[0]),

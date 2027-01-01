@@ -28,7 +28,11 @@
 #include <Message.hxx>
 #include <Message_Printer.hxx>
 #include <TopoDS.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 
 namespace nb = nanobind;
 namespace locked = composeui_cad::locked;
@@ -151,8 +155,8 @@ void bind_part_content(nb::class_<PartItem> &part)
             return nb::tuple(keys);
           },
           R"pbdoc(
-      The keys of the parts of the file that ``fuse_parts`` or ``split_parts`` made this one from,
-      also after several operations. It is empty for a part that ``read_step`` gave.
+      The keys of the parts of the file that an operation, such as ``fuse_parts``, made this one
+      from, also after several operations. It is empty for a part that ``read_step`` gave.
   )pbdoc")
       .def_prop_ro(
           "color", [](const PartItem &item) { return to_text(item.part().color); }, R"pbdoc(
@@ -318,8 +322,8 @@ void bind_edge_identity(nb::class_<EdgeItem> &edge)
       .def_prop_ro("key", &find_key<EdgeItem>, R"pbdoc(
       A text that identifies the edge in its file, to save. ``CadModel.find_edges`` finds the edge
       again in a model that comes from the same file, also after an operation, as for ``Face.key``.
-      ``None`` for an edge that is not in the file: ``fuse_parts`` or ``split_parts`` created it
-      where two faces cross.
+      ``None`` for an edge that is not in the file: an operation, such as ``split_parts``, created
+      it where two faces cross.
   )pbdoc")
       .def(
           "list_faces",
@@ -479,8 +483,8 @@ void bind_assembly_content(nb::class_<AssemblyItem> &assembly)
                                           item.model().parts_of_assembly(item.number()));
           },
           R"pbdoc(
-      The parts directly in this assembly, in the order of ``CadModel.parts``. It can be
-      empty, for example if the assembly contains only other assemblies, or after ``fuse_parts``.
+      The parts directly in this assembly, in the order of ``CadModel.parts``. It can be empty, for
+      example if the assembly contains only other assemblies, or after an operation.
   )pbdoc")
       .def(
           "list_all_parts",
@@ -514,9 +518,9 @@ void bind_model_content(nb::class_<CadModel> &model)
             return ItemSequence<PartItem>(self, model, model.parts().size());
           },
           R"pbdoc(
-      The parts of the model, in the order of the file. After ``fuse_parts`` or ``split_parts``, a
-      new part is at the place of the first part that it comes from. Each face belongs to one part,
-      or to those that share it.
+      The parts of the model, in the order of the file. After an operation, a new part is at the
+      place of the first part that it comes from. Each face belongs to one part, or to those that
+      share it.
   )pbdoc")
       .def_prop_ro(
           "faces",
@@ -685,6 +689,30 @@ CadModel fuse_parts(const CadModel &model,
   return locked::fuse_parts(model, part_groups);
 }
 
+// A point, a vector, or a direction of OCCT
+template <typename Coordinates> Coordinates to_occt(const Point &point)
+{
+  return {point.at(0), point.at(1), point.at(2)};
+}
+
+// It runs without the GIL: it must not use a Python object.
+CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                    const Point &offset)
+{
+  gp_Trsf movement;
+  movement.SetTranslation(to_occt<gp_Vec>(offset));
+  return locked::move_parts(model, parts, movement);
+}
+
+// The axis is a point and a unit vector. It runs without the GIL: it must not use a Python object.
+CadModel rotate_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                      const std::pair<Point, Point> &axis, double angle)
+{
+  gp_Trsf movement;
+  movement.SetRotation(gp_Ax1(to_occt<gp_Pnt>(axis.first), to_occt<gp_Dir>(axis.second)), angle);
+  return locked::move_parts(model, parts, movement);
+}
+
 void bind_operations(nb::module_ &m)
 {
   nb::enum_<ItemType>(m, "ItemType")
@@ -694,6 +722,8 @@ void bind_operations(nb::module_ &m)
       .value("VERTEX", ItemType::vertex);
   m.def("fuse_parts", &fuse_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("split_parts", &locked::split_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("move_parts", &move_parts, nb::call_guard<nb::gil_scoped_release>());
+  m.def("rotate_parts", &rotate_parts, nb::call_guard<nb::gil_scoped_release>());
   m.def("find_invalid_parts", &locked::find_invalid_parts,
         nb::call_guard<nb::gil_scoped_release>());
   m.def("measure_area", &locked::measure_area, nb::call_guard<nb::gil_scoped_release>());

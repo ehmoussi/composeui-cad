@@ -35,6 +35,8 @@ These names need no display. The [user guide](../user-guide.md) shows how to use
    Distance
    fuse_parts
    split_parts
+   move_parts
+   rotate_parts
    find_invalid_parts
 ```
 
@@ -92,5 +94,7 @@ These names need no display. The [user guide](../user-guide.md) shows how to use
 ```{eval-rst}
 .. autofunction:: composeui_cad.fuse_parts
 .. autofunction:: composeui_cad.split_parts
+.. autofunction:: composeui_cad.move_parts
+.. autofunction:: composeui_cad.rotate_parts
 .. autofunction:: composeui_cad.find_invalid_parts
 ```

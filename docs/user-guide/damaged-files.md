@@ -54,7 +54,7 @@ This protection has limits:
 
 - A crash while OCCT reads the names or the colors loses only these.
 - The memory that OCCT used for the lost shapes is not released.
-- It does not cover a crash while OCCT parses the file, fuses, splits, checks, or writes parts, a
+- It does not cover a crash while OCCT parses the file, changes, checks, or writes parts, a
   crash in the viewer, or another type of crash. These still end the process.
 - OCCT can also crash while it creates the triangles of a face. `read_step` then keeps the face, but
   the viewer can display it incompletely, and `missing_shapes` does not count it.

@@ -51,6 +51,8 @@ from composeui_cad._measures import (
 from composeui_cad._operations import (
     find_invalid_parts,
     fuse_parts,
+    move_parts,
+    rotate_parts,
     split_parts,
     write_brep,
     write_step,
@@ -139,7 +141,9 @@ __all__ = [
     "measure_distance",
     "measure_length",
     "measure_volume",
+    "move_parts",
     "read_step",
+    "rotate_parts",
     "split_parts",
     "write_brep",
     "write_step",

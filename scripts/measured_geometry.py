@@ -55,6 +55,10 @@ def list_operations(directory: Path) -> dict[str, Operation]:
         model = cad.read_step(STEP_FILES / "assembly.step")
         return lambda: cad.fuse_parts(model, {"all": model.parts})
 
+    def move_parts() -> Callable[[], object]:
+        model = cad.read_step(curved)
+        return lambda: cad.move_parts(model, model.parts, offset=(1, 2, 3))
+
     def measure() -> Callable[[], object]:
         model = cad.read_step(curved)
         return lambda: (cad.measure_area(model.faces), cad.measure_volume(model.parts[0]))
@@ -64,6 +68,7 @@ def list_operations(directory: Path) -> dict[str, Operation]:
         LIST_EDGES: Operation(list_edges, calls=4),
         LIST_EDGES_OF_TWICE: Operation(list_edges_of_twice, calls=4),
         "fuse parts": Operation(fuse_parts, calls=2),
+        "move parts": Operation(move_parts, calls=4),
         "measure an area and a volume": Operation(measure, calls=2),
     }
 

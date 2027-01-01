@@ -42,7 +42,8 @@ cad.write_step(fused, "fused.step")
   ([Faces, edges, and vertices][faces])
 - **Measure** areas, lengths, volumes, and distances, on the exact surfaces. ([Measure][measure])
 - **Fuse** parts that touch, or **split** them where they meet, then **write** a new STEP file.
-  ([Fuse and split][operations])
+  ([Change parts][operations])
+- **Move** and **turn** parts. ([Move and turn][movements])
 - **Show** the model in a Qt window: turn it, zoom, click a face, an edge, or a vertex, and color
   groups of them. ([Show a model][widget], [react to a click][clicks])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
@@ -97,6 +98,7 @@ ComposeUI CAD is under the [MIT license][license], as ComposeUI is. It uses
 [faces]: https://ehmoussi.github.io/composeui-cad/user-guide/faces-and-edges.html
 [measure]: https://ehmoussi.github.io/composeui-cad/user-guide/measures.html
 [operations]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html
+[movements]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html#move-and-turn-parts
 [widget]: https://ehmoussi.github.io/composeui-cad/user-guide/qt-widget.html
 [clicks]: https://ehmoussi.github.io/composeui-cad/user-guide/clicks-and-colors.html
 [app]: https://ehmoussi.github.io/composeui-cad/user-guide/composeui-view.html

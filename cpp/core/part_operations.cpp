@@ -46,6 +46,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 
 namespace composeui_cad
 {
@@ -191,6 +192,44 @@ std::vector<TopoDS_Shape> copy_together(const std::vector<Part> &parts)
 std::vector<TopoDS_Shape> copy_shapes(const std::vector<Part> &parts, int face_count)
 {
   return have_common_shapes(parts, face_count) ? copy_together(parts) : copy_apart(parts);
+}
+
+// The last movement of a shape. OCCT gives the elements of a location from the first movement.
+TopLoc_Location find_last_movement(const TopoDS_Shape &shape)
+{
+  TopLoc_Location location = shape.Location();
+  if (location.IsIdentity())
+  {
+    return location;
+  }
+  while (!location.NextLocation().IsIdentity())
+  {
+    location = location.NextLocation();
+  }
+  return location;
+}
+
+// Move shapes together. Two of them that share a face still share it only if their locations have
+// the same elements, so each one receives the same new element.
+//
+// If all of them had the same last movement, combine it with the new one. Otherwise, a shape that
+// an app moves step by step would keep each step.
+void move_together(const std::vector<TopoDS_Shape *> &shapes, const gp_Trsf &movement)
+{
+  if (shapes.empty())
+  {
+    return;
+  }
+  const TopLoc_Location last = find_last_movement(*shapes.front());
+  const bool is_common = std::all_of(shapes.begin(), shapes.end(), [&](const TopoDS_Shape *shape) {
+    return find_last_movement(*shape) == last;
+  });
+  const TopLoc_Location replaced = is_common ? last : TopLoc_Location();
+  const TopLoc_Location added(movement * replaced.Transformation());
+  for (TopoDS_Shape *shape : shapes)
+  {
+    shape->Location(added * (replaced.Inverted() * shape->Location()));
+  }
 }
 
 // The numbers of the faces of a part, in the order of its shape
@@ -452,10 +491,15 @@ class PartOperation
 {
 public:
   explicit PartOperation(const CadModel &model)
+      : PartOperation(model, copy_shapes(model.parts(), model.faces().size()))
+  {
+  }
+
+  // The copies of the parts can have another place.
+  PartOperation(const CadModel &model, const std::vector<TopoDS_Shape> &copies)
       : _missing_shapes(model.missing_shapes()),
         _undefined_references(model.undefined_references()), _file(model.file())
   {
-    const std::vector<TopoDS_Shape> copies = copy_shapes(model.parts(), model.faces().size());
     _origins = read_origins(model, copies);
     for (const TopoDS_Shape &copy : copies)
     {
@@ -502,6 +546,43 @@ public:
       split_solids(solids);
     }
     return build();
+  }
+
+  // The new model, with what the operation changed
+  CadModel build()
+  {
+    std::vector<Draft> drafts = take_drafts();
+    std::vector<TopoDS_Shape> shapes(drafts.size());
+    std::transform(drafts.begin(), drafts.end(), shapes.begin(),
+                   [](const Draft &draft) { return draft.part.shape; });
+    const TopoDS_Compound shape = make_compound(shapes);
+    const FaceShapes faces(list_shapes(shape, TopAbs_FACE));
+    if (!std::all_of(faces.shapes().begin(), faces.shapes().end(),
+                     [&](const TopoDS_Shape &face) { return _origins.faces.IsBound(face); }))
+    {
+      throw std::runtime_error("OCCT does not tell which face of the file a new one comes from");
+    }
+    std::vector<Part> parts;
+    parts.reserve(drafts.size());
+    for (Draft &draft : drafts)
+    {
+      set_faces(draft, faces);
+      set_sources(draft);
+      _built_from.push_back(std::move(draft.numbers));
+      parts.push_back(std::move(draft.part));
+    }
+    ChangedOrigins changed{
+        collect_origins<EdgeNumber>(list_edges(shape), _origins.edges),
+        collect_origins<VertexNumber>(list_vertices(shape), _origins.vertices),
+    };
+    create_triangles(shape);
+    PartList list{
+        std::move(parts),
+        std::move(_file),
+        collect_origins<FaceNumber>(faces.shapes(), _origins.faces),
+        std::move(changed),
+    };
+    return {shape, std::move(list), std::move(_missing_shapes), _undefined_references};
   }
 
 private:
@@ -727,42 +808,6 @@ private:
     return drafts;
   }
 
-  CadModel build()
-  {
-    std::vector<Draft> drafts = take_drafts();
-    std::vector<TopoDS_Shape> shapes(drafts.size());
-    std::transform(drafts.begin(), drafts.end(), shapes.begin(),
-                   [](const Draft &draft) { return draft.part.shape; });
-    const TopoDS_Compound shape = make_compound(shapes);
-    const FaceShapes faces(list_shapes(shape, TopAbs_FACE));
-    if (!std::all_of(faces.shapes().begin(), faces.shapes().end(),
-                     [&](const TopoDS_Shape &face) { return _origins.faces.IsBound(face); }))
-    {
-      throw std::runtime_error("OCCT does not tell which face of the file a new one comes from");
-    }
-    std::vector<Part> parts;
-    parts.reserve(drafts.size());
-    for (Draft &draft : drafts)
-    {
-      set_faces(draft, faces);
-      set_sources(draft);
-      _built_from.push_back(std::move(draft.numbers));
-      parts.push_back(std::move(draft.part));
-    }
-    ChangedOrigins changed{
-        collect_origins<EdgeNumber>(list_edges(shape), _origins.edges),
-        collect_origins<VertexNumber>(list_vertices(shape), _origins.vertices),
-    };
-    create_triangles(shape);
-    PartList list{
-        std::move(parts),
-        std::move(_file),
-        collect_origins<FaceNumber>(faces.shapes(), _origins.faces),
-        std::move(changed),
-    };
-    return {shape, std::move(list), std::move(_missing_shapes), _undefined_references};
-  }
-
   MissingShapes _missing_shapes;
   int _undefined_references;
   std::shared_ptr<const FileStructure> _file;
@@ -807,6 +852,20 @@ CadModel fuse_parts(const CadModel &model, const std::vector<PartGroup> &groups)
 CadModel split_parts(const CadModel &model)
 {
   return PartOperation(model).split();
+}
+
+CadModel move_parts(const CadModel &model, const std::vector<PartNumber> &parts,
+                    const gp_Trsf &movement)
+{
+  std::vector<TopoDS_Shape> copies = copy_shapes(model.parts(), model.faces().size());
+  std::vector<TopoDS_Shape *> moved;
+  moved.reserve(parts.size());
+  for (const PartNumber number : parts)
+  {
+    moved.push_back(&copies.at(number.index()));
+  }
+  move_together(moved, movement);
+  return PartOperation(model, copies).build();
 }
 
 std::vector<PartNumber> find_invalid_parts(const CadModel &model)
