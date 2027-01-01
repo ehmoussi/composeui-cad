@@ -43,6 +43,8 @@ bushing 4976 mm³
 | [Find the holes of a part](user-guide/faces-and-edges.md) | [Measure a distance](user-guide/measures.md) |
 | [![Four parts become one](images/fuse.png)](user-guide/operations.md) | [![An edge in red, with its length](images/clicked-edge.png)](user-guide/clicks-and-colors.md) |
 | [Fuse the parts that touch](user-guide/operations.md) | [Know what the user clicks](user-guide/clicks-and-colors.md) |
+| [![A bearing above its place, then turned around the shaft](images/move.png)](user-guide/operations.md#move-and-turn-parts) | [![A plate under a pulley, then with a groove](images/cut.png)](user-guide/operations.md#cut-parts-with-other-parts) |
+| [Move and turn parts](user-guide/operations.md#move-and-turn-parts) | [Cut a part with another one](user-guide/operations.md#cut-parts-with-other-parts) |
 
 The [examples](examples-guide.md) are two small apps to try and to copy. The [API
 reference](api/index.md) describes each class and function. The [technical

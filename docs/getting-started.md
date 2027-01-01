@@ -70,6 +70,9 @@ Between the two housings: 82.0 mm
 
 `fused.step` is a STEP file that other CAD programs can open.
 
+You can also split, move, turn, cut, and remove parts: see [Change
+parts](user-guide/operations.md).
+
 ## Show it
 
 Run the example app, and choose `shaft_support` in its list. It shows the model in 3D, with the tree

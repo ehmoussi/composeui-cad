@@ -43,8 +43,8 @@ cad.write_step(fused, "fused.step")
 - **Measure** areas, lengths, volumes, and distances, on the exact surfaces. ([Measure][measure])
 - **Fuse** parts that touch, or **split** them where they meet, then **write** a new STEP file.
   ([Change parts][operations])
-- **Move** and **turn** parts, or **cut** a part with another one. ([Move and turn][movements],
-  [cut][cuts])
+- **Move**, **turn**, or **remove** parts, or **cut** a part with another one. ([Move and
+  turn][movements], [cut][cuts], [remove][removals])
 - **Show** the model in a Qt window: turn it, zoom, click a face, an edge, or a vertex, and color
   groups of them. ([Show a model][widget], [react to a click][clicks])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
@@ -53,6 +53,10 @@ cad.write_step(fused, "fused.step")
 | Find the holes | Measure a distance | Fuse the parts that touch |
 | --- | --- | --- |
 | ![A plate with its four holes in orange](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/holes.png) | ![A distance of 82 mm between two parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/distance.png) | ![Four parts, then a single one](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/fuse.png) |
+
+| Move or turn parts | Cut a part with another one | Split parts where they meet |
+| --- | --- | --- |
+| ![A bearing above its place, then turned around the shaft](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/move.png) | ![A plate under a pulley, then with a groove](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/cut.png) | ![Two cubes that overlap, then three parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/split.png) |
 
 The geometry needs no display: the same code runs in a script on a server.
 
@@ -101,6 +105,7 @@ ComposeUI CAD is under the [MIT license][license], as ComposeUI is. It uses
 [operations]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html
 [movements]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html#move-and-turn-parts
 [cuts]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html#cut-parts-with-other-parts
+[removals]: https://ehmoussi.github.io/composeui-cad/user-guide/operations.html#remove-parts
 [widget]: https://ehmoussi.github.io/composeui-cad/user-guide/qt-widget.html
 [clicks]: https://ehmoussi.github.io/composeui-cad/user-guide/clicks-and-colors.html
 [app]: https://ehmoussi.github.io/composeui-cad/user-guide/composeui-view.html

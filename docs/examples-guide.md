@@ -12,7 +12,8 @@ shaft, two bearings, and a base. You can use it under the license of the project
 
 `composeui_app.py` shows a list of files, the model, and the tree of its parts. It measures the part
 that you choose. It can fuse the parts of the same color, split the parts where they meet, and save
-the result as a STEP file:
+the result as a STEP file. [Change parts](user-guide/operations.md) describes these operations and
+the others, such as a move or a cut:
 
 ```bash
 uv run python -m examples.composeui_app

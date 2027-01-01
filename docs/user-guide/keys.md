@@ -54,8 +54,10 @@ print(len(split.find_faces(saved)), "pieces")
 
 ![The saved face, then its five pieces after a split, each one in a color](../images/keys.png)
 
+- After `move_parts` or `rotate_parts`, a key finds the item at its new place.
 - After `fuse_parts`, the key of a part finds the part that contains it.
-- The result is empty if the operation removed the item, for example a face between two fused parts.
+- The result is empty if the operation removed the item, for example a face between two fused
+  parts, or a part that `remove_parts` took out.
 - A face that two parts share has one `key`, but the keys of both first faces find it.
 - After `cut_parts`, the key of a face, an edge, or a vertex of a tool also finds what it made in the
   cut parts.
