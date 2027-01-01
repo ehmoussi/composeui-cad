@@ -184,7 +184,8 @@ for part in fused.parts:
 ['housing', 'bushing', 'bolt', 'bolt']
 ```
 
-[Find an item again](keys.md) explains how a saved face, edge, or part gives what it became.
+[Find an item again](keys.md) explains how a face, an edge, or a part gives what it became, or what
+it was before.
 
 ## Show the result
 

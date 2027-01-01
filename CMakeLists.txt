@@ -22,6 +22,7 @@ endif()
 add_library(model STATIC
     cpp/model/model.cpp
     cpp/model/model_edges.cpp
+    cpp/model/model_history.cpp
     cpp/model/model_keys.cpp
     cpp/model/part_faces.cpp
 )

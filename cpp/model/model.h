@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/model_edges.h"
+#include "model/model_history.h"
 #include "model/model_keys.h"
 #include "model/number.h"
 
@@ -53,6 +54,8 @@ struct PartList
   FaceOrigins::Entries face_origins;
   // Those of the edges and vertices, if an operation made the parts
   std::optional<ChangedOrigins> changed_origins;
+  // The earlier models, if an operation made the parts
+  ModelHistory history;
 };
 
 // `_core` creates a model and `_viewer` displays it: they share this type. nanobind finds a type by
@@ -116,6 +119,11 @@ public:
     const std::optional<FaceOrigin> origin = parse_face_key(*_file, key);
     return origin ? _face_origins->find(*origin) : std::vector<FaceNumber>();
   }
+  // The earlier models that this one comes from, which find the items of another model in it
+  [[nodiscard]] const ModelHistory &history() const
+  {
+    return _history;
+  }
   // The places of the faces in the file
   [[nodiscard]] const FaceOrigins &face_origins() const
   {
@@ -175,6 +183,7 @@ private:
   // Sorted, for the searches by key: a part can come from several of the file
   std::vector<Entry<FilePartNumber, PartNumber>> _parts_by_key;
   std::shared_ptr<LazyBoundaries> _boundaries;
+  ModelHistory _history;
 };
 
 } // namespace composeui_cad

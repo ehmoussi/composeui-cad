@@ -15,6 +15,7 @@
 #include "core/shape_geometry.h"
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/model_history.h"
 #include "model/number.h"
 #include "model/number_caster.h" // IWYU pragma: keep
 
@@ -43,11 +44,13 @@ using composeui_cad::bind_copies;
 using composeui_cad::bind_item;
 using composeui_cad::bind_sequence;
 using composeui_cad::CadModel;
+using composeui_cad::check_related;
 using composeui_cad::EdgeItem;
 using composeui_cad::EdgeNumber;
 using composeui_cad::FaceItem;
 using composeui_cad::FaceNumber;
 using composeui_cad::FilePartNumber;
+using composeui_cad::find_by_item;
 using composeui_cad::find_by_key;
 using composeui_cad::find_key;
 using composeui_cad::ItemSequence;
@@ -606,6 +609,45 @@ void bind_model_boundaries(nb::class_<CadModel> &model)
   )pbdoc");
 }
 
+// The same searches, with an item of an earlier or a later model instead of a key
+void bind_model_links(nb::class_<CadModel> &model)
+{
+  model
+      .def("find_parts", &find_by_item<PartItem>, nb::arg("part"), R"pbdoc(
+      Find what a part of another model became in this one, or what it was. The part can come from
+      an earlier model, which operations changed into this one, or from a later one. Only this exact
+      part counts, not the others that have its key. The result is empty if the part is not in this
+      model. It raises ``ValueError`` if neither model comes from the other, for example for two
+      results of the same model, or after you read the file again: then use the key.
+  )pbdoc")
+      .def("find_faces", &find_by_item<FaceItem>, nb::arg("face"), R"pbdoc(
+      Find what a face of another model became in this one, or what it was. It works as
+      ``find_parts``. A piece of a face finds what this piece became, not the other pieces, and finds
+      the whole face in a model before the cut. A face that two parts share finds the face of each
+      part in a model before they shared it.
+  )pbdoc")
+      .def(
+          "find_assemblies",
+          [](const nb::object &self, const AssemblyItem &assembly) {
+            const auto &model = nb::cast<const CadModel &>(self);
+            // An operation does not change the assemblies.
+            check_related(model.history(), assembly.model().history());
+            return make_items<AssemblyItem>(self, model, {assembly.number()});
+          },
+          nb::arg("assembly"), R"pbdoc(
+      Find an assembly of another model in this one. The result always has one assembly, as an
+      operation does not change them. It raises ``ValueError`` as ``find_parts`` does.
+  )pbdoc")
+      .def("find_edges", &find_by_item<EdgeItem>, nb::arg("edge"), R"pbdoc(
+      Find what an edge of another model became in this one, or what it was. It works as
+      ``find_faces``, also for an edge that an operation created, which has no key.
+  )pbdoc")
+      .def("find_vertices", &find_by_item<VertexItem>, nb::arg("vertex"), R"pbdoc(
+      Find what a vertex of another model became in this one, or what it was. It works as
+      ``find_edges``.
+  )pbdoc");
+}
+
 void bind_model_losses(nb::class_<CadModel> &model)
 {
   model
@@ -630,6 +672,7 @@ void bind_model(const nb::module_ &m)
   bind_model_content(model);
   bind_model_search(model);
   bind_model_boundaries(model);
+  bind_model_links(model);
   bind_model_losses(model);
 }
 

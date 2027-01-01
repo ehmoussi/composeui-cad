@@ -84,8 +84,8 @@ it cannot read the file, or if the file gives nothing to display.
 ## Good to know
 
 - All lengths are in millimeters: `read_step` converts those of the file.
-- `index` is the place of a part in `model.parts`. An operation changes it: to find a part again
-  later, save its [key](keys.md).
+- `index` is the place of a part in `model.parts`. An operation changes it: to find a part again,
+  see [Find an item again](keys.md).
 - Compare two parts or two faces with `==`, not with `is`. They are equal if they are the same item
   of the same model. They also work in a `set` or a `dict`. The same file read twice gives two
   models, whose items are all different.

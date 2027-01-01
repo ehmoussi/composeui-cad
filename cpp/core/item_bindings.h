@@ -65,6 +65,15 @@ nanobind::tuple find_by_key(const nanobind::object &owner, const std::string &ke
                                  : std::vector<typename ItemSequence<Item>::ItemNumber>());
 }
 
+// What an item of an earlier or a later model is in this one
+template <typename Item>
+nanobind::tuple find_by_item(const nanobind::object &owner, const Item &item)
+{
+  const auto &model = nanobind::cast<const CadModel &>(owner);
+  return make_items<Item>(owner, model,
+                          model.history().find(item.model().history(), item.number()));
+}
+
 template <typename Item> std::optional<std::string> find_key(const Item &item)
 {
   const std::optional<BoundaryOrigin> &origin =

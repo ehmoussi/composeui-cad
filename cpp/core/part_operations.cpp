@@ -4,6 +4,7 @@
 #include "core/triangles.h"
 #include "model/model.h"
 #include "model/model_edges.h"
+#include "model/model_history.h"
 #include "model/model_keys.h"
 #include "model/number.h"
 #include "model/part_faces.h"
@@ -60,14 +61,14 @@ using ShapeMap = NCollection_DataMap<TopoDS_Shape, Value, TopTools_ShapeMapHashe
 using ShapeColors = ShapeMap<std::optional<FileColor>>;
 using SolidOfFace = ShapeMap<TopoDS_Shape>;
 
-// For each shape, the places in the file that it comes from
-template <typename Origin> using OriginMap = ShapeMap<std::vector<Origin>>;
+// For each shape, the faces, edges, or vertices of the previous model that it comes from
+template <typename ItemNumber> using OriginMap = ShapeMap<std::vector<ItemNumber>>;
 
 struct PartOrigins
 {
-  OriginMap<FaceOrigin> faces;
-  OriginMap<BoundaryOrigin> edges;
-  OriginMap<BoundaryOrigin> vertices;
+  OriginMap<FaceNumber> faces;
+  OriginMap<EdgeNumber> edges;
+  OriginMap<VertexNumber> vertices;
 };
 
 // A part of the next model, before its faces have their numbers. A face that is not in `colors` has
@@ -246,16 +247,16 @@ std::vector<FaceNumber> list_face_numbers(const CadModel &model, const Part &par
   return numbers;
 }
 
-// Give the origins of these shapes of the model to their copies, which have the same order.
-template <typename ItemNumber, typename Origin>
-void copy_origins(const std::vector<ItemNumber> &numbers, const ShapeIndex &copies,
-                  const std::vector<std::vector<Origin>> &origins, OriginMap<Origin> &result)
+// Give the numbers of these items of the model to their copies, which have the same order.
+template <typename ItemNumber>
+void set_origins(const std::vector<ItemNumber> &numbers, const ShapeIndex &copies,
+                 OriginMap<ItemNumber> &result)
 {
   int place = 0;
   for (const ItemNumber number : numbers)
   {
     ++place;
-    result.TryBind(copies(place), origins.at(number.index()));
+    result.TryBind(copies(place), {number});
   }
 }
 
@@ -264,19 +265,14 @@ PartOrigins read_origins(const CadModel &model, const std::vector<TopoDS_Shape> 
 {
   const EdgeIndex &edges = model.boundaries().edges();
   const VertexIndex &vertices = model.boundaries().vertices();
-  const std::vector<std::vector<FaceOrigin>> face_origins = model.face_origins().list();
-  const std::vector<std::vector<BoundaryOrigin>> edge_origins = edges.origins().list();
-  const std::vector<std::vector<BoundaryOrigin>> vertex_origins = vertices.origins().list();
   PartOrigins result;
   auto copy = copies.begin();
   for (const Part &part : model.parts())
   {
-    copy_origins(list_face_numbers(model, part), list_shapes(*copy, TopAbs_FACE), face_origins,
-                 result.faces);
-    copy_origins(edges.find_numbers(list_edges(part.shape)), list_edges(*copy), edge_origins,
-                 result.edges);
-    copy_origins(vertices.find_numbers(list_vertices(part.shape)), list_vertices(*copy),
-                 vertex_origins, result.vertices);
+    set_origins(list_face_numbers(model, part), list_shapes(*copy, TopAbs_FACE), result.faces);
+    set_origins(edges.find_numbers(list_edges(part.shape)), list_edges(*copy), result.edges);
+    set_origins(vertices.find_numbers(list_vertices(part.shape)), list_vertices(*copy),
+                result.vertices);
     ++copy;
   }
   return result;
@@ -421,9 +417,9 @@ void add_missing(std::vector<Value> &values, const std::vector<Value> &added)
   }
 }
 
-template <typename Origin>
-void add_origins(const std::vector<Origin> &added, const TopoDS_Shape &image,
-                 OriginMap<Origin> &result)
+template <typename ItemNumber>
+void add_origins(const std::vector<ItemNumber> &added, const TopoDS_Shape &image,
+                 OriginMap<ItemNumber> &result)
 {
   if (!result.IsBound(image))
   {
@@ -435,14 +431,14 @@ void add_origins(const std::vector<Origin> &added, const TopoDS_Shape &image,
 
 // Give the origins of these faces, edges, or vertices to what they became, in `result`. It can be
 // the same map.
-template <typename Origin>
-void follow(BOPAlgo_Builder &builder, const ShapeIndex &shapes, const OriginMap<Origin> &origins,
-            OriginMap<Origin> &result)
+template <typename ItemNumber>
+void follow(BOPAlgo_Builder &builder, const ShapeIndex &shapes,
+            const OriginMap<ItemNumber> &origins, OriginMap<ItemNumber> &result)
 {
   for (const TopoDS_Shape &shape : shapes)
   {
-    // An edge that an earlier operation created has no origin.
-    if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
+    // An edge that this operation created has no origin.
+    if (const std::vector<ItemNumber> *own = origins.Seek(shape); own != nullptr)
     {
       for (const TopoDS_Shape &image : find_images(builder, shape))
       {
@@ -462,13 +458,13 @@ void follow_shape(BOPAlgo_Builder &builder, const TopoDS_Shape &shape, const Par
 }
 
 // Add the origins that some of these shapes have in another map.
-template <typename Origin>
-void add_known_origins(const ShapeIndex &shapes, const OriginMap<Origin> &known,
-                       OriginMap<Origin> &result)
+template <typename ItemNumber>
+void add_known_origins(const ShapeIndex &shapes, const OriginMap<ItemNumber> &known,
+                       OriginMap<ItemNumber> &result)
 {
   for (const TopoDS_Shape &shape : shapes)
   {
-    if (const std::vector<Origin> *own = known.Seek(shape); own != nullptr)
+    if (const std::vector<ItemNumber> *own = known.Seek(shape); own != nullptr)
     {
       add_origins(*own, shape, result);
     }
@@ -483,16 +479,16 @@ struct CopiedSolid
 
 // Give the origins of the faces, edges, or vertices of a solid to those of its copy, which have the
 // same order.
-template <typename Origin>
+template <typename ItemNumber>
 void share_origins(const CopiedSolid &copied, TopAbs_ShapeEnum type,
-                   const OriginMap<Origin> &origins, OriginMap<Origin> &result)
+                   const OriginMap<ItemNumber> &origins, OriginMap<ItemNumber> &result)
 {
   const ShapeIndex copies = list_shapes(copied.copy, type);
   int place = 0;
   for (const TopoDS_Shape &shape : list_shapes(copied.solid, type))
   {
     ++place;
-    if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
+    if (const std::vector<ItemNumber> *own = origins.Seek(shape); own != nullptr)
     {
       result.Bind(copies(place), *own);
     }
@@ -634,26 +630,42 @@ Draft make_piece(const Draft &whole, const TopoDS_Shape &shape, const ShapeColor
   return piece;
 }
 
-// The origins of these faces, edges, or vertices of the new model
-template <typename ItemNumber, typename Origin>
-typename OriginIndex<Origin, ItemNumber>::Entries collect_origins(const ShapeIndex &shapes,
-                                                                  const OriginMap<Origin> &origins)
+// The links from the previous model to these faces, edges, or vertices of the new one
+template <typename ItemNumber>
+ItemLinks<ItemNumber> make_links(const ShapeIndex &shapes, const OriginMap<ItemNumber> &origins)
 {
-  typename OriginIndex<Origin, ItemNumber>::Entries result;
+  typename ItemLinks<ItemNumber>::Entries result;
   result.reserve(static_cast<std::size_t>(shapes.Extent()));
   ItemNumber number;
   for (const TopoDS_Shape &shape : shapes)
   {
-    if (const std::vector<Origin> *own = origins.Seek(shape); own != nullptr)
+    if (const std::vector<ItemNumber> *own = origins.Seek(shape); own != nullptr)
     {
-      for (const Origin &origin : *own)
+      for (const ItemNumber origin : *own)
       {
         result.push_back({origin, number});
       }
     }
     ++number;
   }
-  return result;
+  return ItemLinks<ItemNumber>(std::move(result));
+}
+
+// The same for the parts: `origins` has the parts of the previous model, by the number of the new
+// one.
+ItemLinks<PartNumber> make_part_links(const std::vector<std::vector<PartNumber>> &origins)
+{
+  ItemLinks<PartNumber>::Entries result;
+  PartNumber number;
+  for (const std::vector<PartNumber> &own : origins)
+  {
+    for (const PartNumber origin : own)
+    {
+      result.push_back({origin, number});
+    }
+    ++number;
+  }
+  return ItemLinks<PartNumber>(std::move(result));
 }
 
 // Give a part the numbers of its faces in the new model, and their colors.
@@ -686,9 +698,7 @@ public:
   }
 
   // The copies of the parts can have another place.
-  PartOperation(const CadModel &model, const std::vector<TopoDS_Shape> &copies)
-      : _missing_shapes(model.missing_shapes()),
-        _undefined_references(model.undefined_references()), _file(model.file())
+  PartOperation(const CadModel &model, const std::vector<TopoDS_Shape> &copies) : _model(&model)
   {
     _origins = read_origins(model, copies);
     for (const TopoDS_Shape &copy : copies)
@@ -774,7 +784,7 @@ public:
     if (!std::all_of(faces.shapes().begin(), faces.shapes().end(),
                      [&](const TopoDS_Shape &face) { return _origins.faces.IsBound(face); }))
     {
-      throw std::runtime_error("OCCT does not tell which face of the file a new one comes from");
+      throw std::runtime_error("OCCT does not tell which face a new one comes from");
     }
     std::vector<Part> parts;
     parts.reserve(drafts.size());
@@ -785,18 +795,25 @@ public:
       _built_from.push_back(std::move(draft.numbers));
       parts.push_back(std::move(draft.part));
     }
-    ChangedOrigins changed{
-        collect_origins<EdgeNumber>(list_edges(shape), _origins.edges),
-        collect_origins<VertexNumber>(list_vertices(shape), _origins.vertices),
-    };
+    const auto links = std::make_shared<const ModelLinks>(ModelLinks{
+        make_part_links(_built_from),
+        make_links(faces.shapes(), _origins.faces),
+        make_links(list_edges(shape), _origins.edges),
+        make_links(list_vertices(shape), _origins.vertices),
+    });
     create_triangles(shape);
+    const Boundaries &previous = _model->boundaries();
     PartList list{
         std::move(parts),
-        std::move(_file),
-        collect_origins<FaceNumber>(faces.shapes(), _origins.faces),
-        std::move(changed),
+        _model->file(),
+        follow_entries(_model->face_origins().entries(), links->faces),
+        ChangedOrigins{
+            follow_entries(previous.edges().origins().entries(), links->edges),
+            follow_entries(previous.vertices().origins().entries(), links->vertices),
+        },
+        _model->history().add(links),
     };
-    return {shape, std::move(list), std::move(_missing_shapes), _undefined_references};
+    return {shape, std::move(list), _model->missing_shapes(), _model->undefined_references()};
   }
 
 private:
@@ -1096,9 +1113,8 @@ private:
     return drafts;
   }
 
-  MissingShapes _missing_shapes;
-  int _undefined_references;
-  std::shared_ptr<const FileStructure> _file;
+  // The previous model, which lives longer than the operation
+  const CadModel *_model;
   std::vector<Draft> _drafts;
   // For each part of the previous model, those of the file that it comes from
   std::vector<std::vector<FilePartNumber>> _sources;
