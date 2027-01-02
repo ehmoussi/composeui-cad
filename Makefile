@@ -47,14 +47,45 @@ mypy:
 	uv run --locked --all-extras mypy
 
 # Each one is strict. `pyproject.toml` lists the files that they read.
-.PHONY: typecheck pyright pyrefly
-typecheck: mypy pyright pyrefly
+.PHONY: typecheck pyright pyrefly js-check
+typecheck: mypy pyright pyrefly js-check
 
 pyright:
 	uv run --locked --all-extras pyright
 
 pyrefly:
 	uv run --locked --all-extras pyrefly check
+
+# TypeScript's compiler, a program without Node. ComposeUI uses the same version and options.
+TSC_VERSION := 7.0.2
+TSC_PLATFORM ?= linux-$(if $(filter aarch64,$(shell uname -m)),arm64,x64)
+TSC_SHA256_linux-x64 := 7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3
+TSC_SHA256_linux-arm64 := c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea
+TSC_DIR := vendors/typescript-$(TSC_VERSION)-$(TSC_PLATFORM)
+TSC_URL := https://github.com/microsoft/TypeScript/releases/download/v$(TSC_VERSION)
+
+$(TSC_DIR)/lib/tsc:
+	mkdir -p $(TSC_DIR)
+	curl -fsSL --retry 3 -o $(TSC_DIR).tgz $(TSC_URL)/typescript-$(TSC_PLATFORM).tgz
+	echo "$(TSC_SHA256_$(TSC_PLATFORM))  $(TSC_DIR).tgz" | sha256sum -c -
+	tar -xzmf $(TSC_DIR).tgz -C $(TSC_DIR) --strip-components=1
+
+# a command that fails leaves no file that the next run would take as complete
+.DELETE_ON_ERROR:
+
+# The types that ComposeUI gives to its scripts, at the commit that uv.lock names. Each commit has
+# its folder, and the link of js/tsconfig.json goes to the last one.
+COMPOSEUI_COMMIT := $(shell sed -n 's/^source = .*composeui?.*\#\([0-9a-f]*\)".*/\1/p' uv.lock)
+COMPOSEUI_URL := https://raw.githubusercontent.com/ehmoussi/composeui/$(COMPOSEUI_COMMIT)/js
+COMPOSEUI_TYPES := vendors/composeui-types-$(COMPOSEUI_COMMIT)
+
+$(COMPOSEUI_TYPES)/%.d.ts:
+	curl -fsSL --retry 3 --create-dirs -o $@.$$$$ $(COMPOSEUI_URL)/$*.d.ts && mv $@.$$$$ $@
+
+# the scripts of the web view, with their JSDoc types and js/composeui_cad.d.ts
+js-check: $(TSC_DIR)/lib/tsc $(patsubst %,$(COMPOSEUI_TYPES)/%.d.ts,composeui htmx uPlot)
+	ln -sfn $(notdir $(COMPOSEUI_TYPES)) vendors/composeui-types
+	$(TSC_DIR)/lib/tsc -p js/tsconfig.json
 
 # git's hooks of .githooks/ in this clone: a commit's branch and message follow AGENTS.md
 .PHONY: hooks

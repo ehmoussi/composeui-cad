@@ -5,7 +5,7 @@
    of their own. `labels.js` draws the labels.
    Each answer of the server can replace the element: the scene then moves into the new one. */
 (() => {
-  const { ComposeUI, ComposeUICad, htmx } = window;
+  const { ComposeUI, ComposeUICad } = window;
 
   /* how near an edge or a vertex is to the pointer when it wins over the face, in pixels */
   const REACH = 5;
@@ -24,24 +24,33 @@
   const MAX_RETRIES = 4;
 
   /* each widget's view, by the id of the widget */
+  /** @type {Map<string, View>} */
   const views = new Map();
 
   /* ---- the data ---- */
 
   /* reads the bytes of `encode_model`: the lists follow each other in the same order */
+  /** @param {ArrayBuffer} buffer @returns {CadModel} */
   function readModel(buffer) {
     const header = new DataView(buffer);
-    const middle = [0, 8, 16].map((at) => header.getFloat64(at, true));
-    const counts = Array.from({ length: 8 }, (_, place) => header.getUint32(24 + 4 * place, true));
-    const [points, triangles, faces, edgePoints, edges, vertices, edgeFaces, vertexFaces] = counts;
+    /** @param {number} place */
+    const count = (place) => header.getUint32(24 + 4 * place, true);
+    const [points, triangles, faces, edgePoints] = [count(0), count(1), count(2), count(3)];
+    const [edges, vertices, edgeFaces, vertexFaces] = [count(4), count(5), count(6), count(7)];
     let at = 56;
+    /**
+     * @template {ArrayBufferView} T
+     * @param {new (buffer: ArrayBuffer, at: number, length: number) => T} Type
+     * @param {number} length
+     */
     const read = (Type, length) => {
       const list = new Type(buffer, at, length);
       at += list.byteLength;
       return list;
     };
     return {
-      middle, faceCount: faces, edgeCount: edges, vertexCount: vertices,
+      middle: [header.getFloat64(0, true), header.getFloat64(8, true), header.getFloat64(16, true)],
+      faceCount: faces, edgeCount: edges, vertexCount: vertices,
       points: read(Float32Array, 3 * points),
       triangles: read(Uint32Array, 3 * triangles),
       faceStarts: read(Uint32Array, faces + 1),
@@ -60,41 +69,64 @@
   }
 
   /* reads the bytes of `encode_groups` */
+  /** @param {ArrayBuffer} buffer @returns {CadGroups} */
   function readGroups(buffer) {
     const numbers = new Uint32Array(buffer);
     let at = 4;
-    const [faces, edges, vertices] = [1, 2, 3].map((place) => {
-      const count = numbers[place];
-      const groups = new Map();
-      for (let item = at; item < at + count; item++) {
-        groups.set(numbers[item], numbers[item + count]);
-      }
+    /* for the faces, the edges, or the vertices: the items, then the group of each one */
+    /** @param {number} place @returns {Map<number, number>} */
+    const read = (place) => {
+      const count = numbers[place] ?? 0;
+      const items = numbers.subarray(at, at + count);
+      const groups = numbers.subarray(at + count, at + 2 * count);
       at += 2 * count;
-      return groups;
-    });
-    return { colorsFaces: numbers[0] === 1, faces, edges, vertices };
+      return new Map(Array.from(items, (item, rank) => [item, groups[rank] ?? 0]));
+    };
+    return {
+      colorsFaces: numbers[0] === 1, faces: read(1), edges: read(2), vertices: read(3),
+    };
   }
+  /** @type {CadGroups} */
   const NO_GROUPS = { colorsFaces: false, faces: new Map(), edges: new Map(), vertices: new Map() };
 
   /* reads the JSON of `_encode_labels` */
+  /** @param {ArrayBuffer} buffer @returns {CadMark[]} */
   function readLabels(buffer) {
     return JSON.parse(new TextDecoder().decode(buffer));
   }
 
   /* a list that one address gives. `name` is the one of the JSON, `value` what came for it */
+  /** @template T */
   class Load {
     /* without a value to use after a failure, `fallback`, the view fails */
+    /**
+     * @param {View} view @param {string} route @param {(buffer: ArrayBuffer) => T} read
+     * @param {T | null} fallback
+     */
     constructor(view, route, read, fallback = null) {
-      Object.assign(this, {
-        view, route, read, fallback,
-        name: null, value: null, retries: 0, timer: 0, hasFailed: false,
-      });
+      this.view = view;
+      this.route = route;
+      this.read = read;
+      this.fallback = fallback;
+      /** @type {string | null} */
+      this.name = null;
+      /** @type {T | null} */
+      this.value = null;
+      this.retries = 0;
+      this.timer = 0;
+      this.hasFailed = false;
+      /** @type {AbortController | undefined} */
+      this.request = undefined;
     }
 
+    /** @param {string | null} name */
     want(name) {
       if (name === this.name) return;
       this.stop();
-      Object.assign(this, { name, value: null, retries: 0, hasFailed: false });
+      this.name = name;
+      this.value = null;
+      this.retries = 0;
+      this.hasFailed = false;
       if (name !== null) this.ask();
     }
 
@@ -129,6 +161,7 @@
       }
     }
 
+    /** @param {AbortController} request @param {() => void} again */
     retry(request, again) {
       if (this.request !== request) return;
       if (this.retries === MAX_RETRIES && this.fallback !== null) {
@@ -142,16 +175,21 @@
         this.view.fail("data");
         return;
       }
-      this.timer = setTimeout(again, RETRY_DELAY * 2 ** this.retries);
+      this.timer = window.setTimeout(again, RETRY_DELAY * 2 ** this.retries);
       this.retries += 1;
     }
   }
 
   /* ---- what the user points at ---- */
 
+  /** @param {SceneVector} a @param {SceneVector} b */
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
   /* the place of the last start that is not after `place` */
+  /**
+   * @param {any} starts a Uint32Array: a type would ask for a check at each number
+   * @param {number} place
+   */
   function findItem(starts, place) {
     let low = 0;
     let high = starts.length - 1;
@@ -166,6 +204,12 @@
   /* the lines within reach of the pointer, each at its nearest place, the nearest one first. A line
      goes from the point `starts[n]` to the one before `starts[n + 1]`; one point alone is a dot.
      This reads each point at each rest of the mouse, so it makes no object for the far ones */
+  /**
+   * @param {any} points a Float32Array
+   * @param {any} starts a Uint32Array: a type would ask for a check at each number
+   * @param {(item: number) => boolean} isShown
+   * @param {SceneRay} ray
+   */
   function findNear(points, starts, isShown, ray) {
     const [fx, fy, fz] = ray.from;
     const [[sx, sy, sz], [rx, ry, rz], [ux, uy, uz]] = [ray.sight, ray.right, ray.up];
@@ -175,6 +219,7 @@
     const found = [];
     for (let item = 0; item + 1 < starts.length; item++) {
       let best = REACH * REACH;
+      /** @type {{ x: number, y: number, depth: number } | null} */
       let place = null; // the best one, from the pointer in pixels, and its depth
       let lastX = 0;
       let lastY = 0;
@@ -216,7 +261,9 @@
       }
       if (place === null || !isShown(item)) continue;
       const { x, y, depth } = place;
-      const toward = ray.toward.map((way, axis) => way + x * ray.right[axis] + y * ray.up[axis]);
+      const [wx, wy, wz] = ray.toward;
+      /** @type {SceneVector} */
+      const toward = [wx + x * rx + y * ux, wy + x * ry + y * uy, wz + x * rz + y * uz];
       found.push({ item, depth, toward, step: Math.floor(Math.sqrt(best) / SAME_PLACE) });
     }
     // as in Qt: of two at the same place of the screen, the one in front comes first
@@ -225,6 +272,11 @@
 
   /* the triangles that can hide a place within reach of the pointer: many edges can be there, and
      each one searches only in these */
+  /**
+   * @param {any} points a Float32Array
+   * @param {any} triangles a Uint32Array: a type would ask for a check at each number
+   * @param {SceneRay} ray
+   */
   function findTriangles(points, triangles, ray) {
     const reach = REACH * ray.pixel;
     const [fx, fy, fz] = ray.from;
@@ -253,8 +305,13 @@
 
   /* the center of gravity of the surface, as in the Qt view: the one of the box can be far from the
      matter. Null without a surface */
+  /**
+   * @param {any} points a Float32Array
+   * @param {any} triangles a Uint32Array: a type would ask for a check at each number
+   * @returns {SceneVector | null}
+   */
   function findCenter(points, triangles) {
-    const sum = [0, 0, 0];
+    let [x, y, z] = [0, 0, 0];
     let weight = 0;
     for (let first = 0; first < triangles.length; first += 3) {
       const a = 3 * triangles[first];
@@ -267,15 +324,22 @@
       const vy = points[c + 1] - points[a + 1];
       const vz = points[c + 2] - points[a + 2];
       const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
-      for (let axis = 0; axis < 3; axis++) {
-        sum[axis] += area * (points[a + axis] + points[b + axis] + points[c + axis]) / 3;
-      }
+      x += area * (points[a] + points[b] + points[c]) / 3;
+      y += area * (points[a + 1] + points[b + 1] + points[c + 1]) / 3;
+      z += area * (points[a + 2] + points[b + 2] + points[c + 2]) / 3;
       weight += area;
     }
-    return weight > 0 ? sum.map((value) => value / weight) : null;
+    return weight > 0 ? [x / weight, y / weight, z / weight] : null;
   }
 
   /* whether the view shows all these triangles. `ray` goes through its middle */
+  /**
+   * @param {any} points a Float32Array: a type would ask for a check at each number
+   * @param {Uint32Array} triangles
+   * @param {SceneRay} ray
+   * @param {number} width
+   * @param {number} height
+   */
   function isWhole(points, triangles, ray, width, height) {
     const [fx, fy, fz] = ray.from;
     const [[sx, sy, sz], [rx, ry, rz], [ux, uy, uz]] = [ray.sight, ray.right, ray.up];
@@ -294,23 +358,32 @@
   /* ---- a view ---- */
 
   class View {
-    constructor(element, scenes) {
-      this.id = element.dataset.widget;
+    /** @param {HTMLElement} element @param {Scenes} scenes @param {ComposeUICad} parts */
+    constructor(element, scenes, { Labels }) {
+      this.id = nameWidget(element);
       this.address = `/_composeui/widget/${this.id}`;
       this.scenes = scenes;
       this.model = new Load(this, "model", readModel);
       this.groups = new Load(this, "groups", readGroups);
       this.labels = new Load(this, "labels", readLabels, []); // without them, the model still shows
-      this.layer = new ComposeUICad.Labels(this);
+      /** @type {number[]} */
+      this.background = [255, 255, 255]; // until `dress`
+      this.layer = new Labels(this);
+      /** @type {CadShape[]} */
       this.shapes = [];
+      /** @type {CadPoints | null} */
+      this.points = null; // those that the shapes share
+      /** @type {CadDrawn | null} */
       this.drawn = null; // the data and the JSON of the image
+      /** @type {SceneVector} */
       this.middle = [0, 0, 0];
+      /** @type {string | null} */
       this.camera = null; // what names the camera shown
       this.isFitted = false;
       this.isMoving = false; // the user moved the camera, and the server does not know it yet
       this.timer = 0;
       this.element = element;
-      this.spec = JSON.parse(element.dataset.geometry);
+      this.spec = readSpec(element);
       this.moves = this.spec.move;
       this.scene = scenes.create(element, {
         ambient: this.spec.ambient, lamp: this.spec.lamp, hasMiddlePan: true,
@@ -330,16 +403,16 @@
     }
 
     /* the first element of the widget, or the one that replaces it */
+    /** @param {HTMLElement} element */
     take(element) {
       if (element !== this.element) {
         this.element = element;
         this.scene.moveInto(element);
       }
-      this.spec = JSON.parse(element.dataset.geometry);
+      this.spec = readSpec(element);
       const isOther = this.model.name !== null && this.spec.model !== this.model.name;
       const { spec, scene } = this;
-      element.closest("figure").querySelector("[data-geometry-save]").onclick =
-        () => this.saveImage();
+      findPart(element, "[data-geometry-save]").onclick = () => this.saveImage();
       scene.setEnabled(spec.enabled);
       scene.setVertical({ up: spec.up, back: spec.back });
       scene.showAxes(spec.axis_colors);
@@ -381,16 +454,19 @@
         spec.group_colors, spec.model_colors, spec.other_colors, spec.other_opacity,
         spec.file_colors, spec.edges, spec.edge_width, spec.edge_color,
       ]);
-      const { drawn } = this;
+      let { drawn } = this;
       let isNew = false;
       if (drawn === null || drawn.model !== model || drawn.groups !== groups ||
           drawn.look !== look) {
-        this.drawn = { model, groups, look, name: spec.model, labels: drawn?.labels ?? null };
-        this.rebuild(isOther);
+        drawn = this.drawn = {
+          model, groups, look, name: spec.model, labels: drawn?.labels ?? null,
+          wall: NO_WALL, hidesFaces: false,
+        };
+        this.rebuild(drawn, isOther);
         isNew = true;
       }
-      const labels = this.labels.isReady ? this.labels.value : this.drawn.labels;
-      if (isNew || this.drawn.labels !== labels) this.showLabels(labels, isOther);
+      const labels = this.labels.isReady ? this.labels.value : drawn.labels;
+      if (isNew || drawn.labels !== labels) this.showLabels(drawn, labels, isOther);
       if (model === null) {
         this.camera = null; // the next model gets its own, also if it is the same one again
         this.isFitted = false;
@@ -401,6 +477,7 @@
       this.scene.draw();
     }
 
+    /** @param {string} reason */
     fail(reason) {
       showFailure(this.element);
       report(this.element, reason);
@@ -408,12 +485,13 @@
 
     /* the server has another view than the page, such as after a change in another tab */
     askAgain() {
-      const figure = this.element.closest("figure");
+      const figure = findFigure(this.element);
       htmx.ajax("get", this.address, { source: figure, target: figure, swap: "outerHTML" });
     }
 
-    showLabels(labels, isOther) {
-      const { drawn } = this;
+    /** @param {CadDrawn} drawn @param {CadMark[] | null} labels @param {boolean} isOther */
+    showLabels(drawn, labels, isOther) {
+      const { model, groups } = drawn;
       const isSame = labels === drawn.labels && !isOther;
       drawn.labels = labels;
       if (!isSame) {
@@ -421,14 +499,17 @@
           ...mark, points: mark.points.map((point) => this.scenes.along(point, -1, this.middle)),
         })));
       }
-      if (drawn.model === null) return;
+      if (model === null) {
+        this.layer.setFaces(null); // nothing keeps the last model
+        return;
+      }
       if (drawn.faces === undefined) {
         // as in Qt, a transparent part hides nothing
-        const isClear = drawn.groups.colorsFaces && this.spec.other_opacity < 1;
-        const inGroups = () => [...drawn.groups.faces.keys()].sort((a, b) => a - b);
+        const isClear = groups.colorsFaces && this.spec.other_opacity < 1;
+        const inGroups = () => [...groups.faces.keys()].sort((a, b) => a - b);
         drawn.faces = {
-          points: drawn.model.points, seen: drawn.wall,
-          opaque: isClear ? gather(drawn.model, inGroups()) : drawn.wall,
+          points: model.points, seen: drawn.wall,
+          opaque: isClear ? gather(model, inGroups()) : drawn.wall,
         };
       }
       this.layer.setFaces(drawn.faces);
@@ -436,8 +517,9 @@
 
     /* ---- the shapes ---- */
 
-    rebuild(isOther) {
-      const { model } = this.drawn;
+    /** @param {CadDrawn} drawn @param {boolean} isOther */
+    rebuild(drawn, isOther) {
+      const { model, groups } = drawn;
       const last = this.shapes;
       this.shapes = [];
       if (isOther) {
@@ -450,26 +532,31 @@
           vertices: this.scenes.newPoints(model.vertices),
         };
       }
-      if (model !== null) {
-        this.addFaces();
-        this.addEdges();
-        this.addMarks();
+      if (model !== null && this.points !== null) {
+        this.addFaces(model, drawn, this.points.faces);
+        this.addEdges(model, groups, this.points.edges);
+        this.addMarks(model, groups, this.points);
       }
       last.forEach(({ shape }) => shape.remove()); // after the new ones: they share the points
     }
 
     /* keeps a shape with its two colors, for a light and a dark background */
+    /** @param {SceneShape} shape @param {CadColors} colors */
     add(shape, colors, opacity = 1) {
-      this.shapes.push({ shape, colors: colors.map(this.scenes.rgb), opacity });
+      this.shapes.push({ shape, colors: colors.map((color) => this.scenes.rgb(color)), opacity });
     }
 
     /* one shape for each color */
-    addFaces() {
-      const { spec, drawn: { model, groups } } = this;
+    /** @param {CadModel} model @param {CadDrawn} drawn @param {ScenePoints} points */
+    addFaces(model, drawn, points) {
+      const { spec } = this;
+      const { groups } = drawn;
+      /** @type {Map<string, { colors: CadColors, opacity: number, faces: number[] }>} */
       const looks = new Map();
+      /** @type {number[]} */
       const shown = [];
       for (let face = 0; face < model.faceCount; face++) {
-        const look = this.findLook(face);
+        const look = this.findLook(face, model, groups);
         if (look.opacity === 0) continue;
         shown.push(face);
         const key = `${look.colors} ${look.opacity}`;
@@ -480,36 +567,45 @@
       for (const { colors, opacity, faces } of looks.values()) {
         const { triangles } = gather(model, faces);
         if (triangles.length > 0) {
-          const shape = this.scene.addFaces(this.points.faces, triangles, model.normals);
+          const shape = this.scene.addFaces(points, triangles, model.normals);
           this.add(shape, colors, opacity);
         }
       }
-      this.drawn.hidesFaces = groups.colorsFaces && spec.other_opacity === 0;
+      drawn.hidesFaces = groups.colorsFaces && spec.other_opacity === 0;
       // what the user can point at, and what hides the edges
-      this.drawn.wall = this.drawn.hidesFaces
+      drawn.wall = drawn.hidesFaces
         ? gather(model, shown)
         : { triangles: model.triangles, starts: model.faceStarts, faces: null };
     }
 
-    findLook(face) {
-      const { spec, drawn: { model, groups } } = this;
+    /**
+     * @param {number} face
+     * @param {CadModel} model
+     * @param {CadGroups} groups
+     * @returns {{ colors: CadColors, opacity: number }}
+     */
+    findLook(face, model, groups) {
+      const { spec } = this;
       if (groups.colorsFaces) {
         const group = groups.faces.get(face);
-        return group === undefined
-          ? { colors: spec.other_colors, opacity: spec.other_opacity }
-          : { colors: spec.group_colors[group], opacity: 1 };
+        const colors = group === undefined ? undefined : spec.group_colors[group];
+        return colors === undefined
+          ? { colors: spec.other_colors, opacity: spec.other_opacity } : { colors, opacity: 1 };
       }
-      const [red, green, blue, isSet] = model.faceColors.subarray(4 * face, 4 * face + 4);
-      if (!spec.file_colors || isSet === 0) return { colors: spec.model_colors, opacity: 1 };
-      const color = "#" + [red, green, blue].map((value) => value.toString(16).padStart(2, "0"))
-        .join("");
+      const isSet = model.faceColors[4 * face + 3] !== 0;
+      if (!spec.file_colors || !isSet) return { colors: spec.model_colors, opacity: 1 };
+      const channels = Array.from(model.faceColors.subarray(4 * face, 4 * face + 3));
+      const color = "#" + channels.map((value) => value.toString(16).padStart(2, "0")).join("");
       return { colors: [color, color], opacity: 1 };
     }
 
     /* the edges of the faces, but for those in no group; an edge of no face always shows */
-    addEdges() {
-      const { spec, drawn: { model, groups } } = this;
+    /** @param {CadModel} model @param {CadGroups} groups @param {ScenePoints} points */
+    addEdges(model, groups, points) {
+      const { spec } = this;
+      /** @type {number[]} */
       const borders = [];
+      /** @type {number[]} */
       const loose = [];
       for (let edge = 0; edge < model.edgeCount; edge++) {
         const faces = model.edgeFaces.subarray(
@@ -521,36 +617,46 @@
         }
       }
       const colors = groups.colorsFaces ? spec.other_colors : spec.model_colors;
-      this.addLines(borders, [spec.edge_color, spec.edge_color], spec.edge_width);
-      this.addLines(loose, colors, spec.edge_width);
+      this.addLines(model, points, borders, [spec.edge_color, spec.edge_color], spec.edge_width);
+      this.addLines(model, points, loose, colors, spec.edge_width);
     }
 
-    addLines(edges, colors, width) {
-      const { model } = this.drawn;
+    /**
+     * @param {CadModel} model
+     * @param {ScenePoints} points
+     * @param {number[]} edges
+     * @param {CadColors} colors
+     * @param {number} width
+     */
+    addLines({ edgeStarts }, points, edges, colors, width) {
       const segments = [];
       for (const edge of edges) {
-        for (let point = model.edgeStarts[edge]; point + 1 < model.edgeStarts[edge + 1]; point++) {
+        const end = edgeStarts[edge + 1] ?? 0;
+        for (let point = edgeStarts[edge] ?? end; point + 1 < end; point++) {
           segments.push(point, point + 1);
         }
       }
       if (segments.length === 0) return;
-      const shape = this.scene.addLines(this.points.edges, Uint32Array.from(segments));
+      const shape = this.scene.addLines(points, Uint32Array.from(segments));
       shape.setLit(false);
       shape.width = width;
       this.add(shape, colors);
     }
 
     /* the edges and the vertices of the groups */
-    addMarks() {
-      const { spec, drawn: { model, groups } } = this;
+    /** @param {CadModel} model @param {CadGroups} groups @param {CadPoints} points */
+    addMarks(model, groups, points) {
+      const { spec } = this;
       spec.group_colors.forEach((colors, group) => {
+        /** @param {Map<number, number>} items @param {number} count */
         const list = (items, count) => [...items.keys()].filter(
           (item) => items.get(item) === group && item < count);
         this.addLines(
-          list(groups.edges, model.edgeCount), colors, MARK_WIDTH_SHARE * spec.edge_width);
+          model, points.edges, list(groups.edges, model.edgeCount), colors,
+          MARK_WIDTH_SHARE * spec.edge_width);
         const vertices = list(groups.vertices, model.vertexCount);
         if (vertices.length === 0) return;
-        const shape = this.scene.addDots(this.points.vertices, Uint32Array.from(vertices));
+        const shape = this.scene.addDots(points.vertices, Uint32Array.from(vertices));
         shape.width = MARK_SIZE_SHARE * spec.edge_width;
         this.add(shape, colors);
       });
@@ -562,7 +668,7 @@
       this.background = background;
       this.scene.setBackground(background.map((value) => value / 255));
       this.shapes.forEach(({ shape, colors, opacity }) => {
-        shape.setColor(colors[isDark ? 1 : 0], opacity);
+        shape.setColor(colors[isDark ? 1 : 0] ?? [], opacity);
       });
     }
 
@@ -577,6 +683,7 @@
     /* ---- the camera ---- */
 
     /* the scene counts from the middle of the model, and the server from its origin */
+    /** @param {CadCamera} camera */
     setCamera({ position, focal_point, view_up }) {
       const { along } = this.scenes;
       this.scene.setCamera({
@@ -585,6 +692,7 @@
       }, this.spec.angle);
     }
 
+    /** @returns {CadCamera} */
     readCamera() {
       const { along } = this.scenes;
       const { position, focalPoint, viewUp } = this.scene.camera();
@@ -595,9 +703,10 @@
     }
 
     /* the camera of the JSON, unless it shows already: the user's own comes back in each answer */
+    /** @param {boolean} isNew */
     showCamera(isNew) {
       const { camera, model } = this.spec;
-      const name = camera.position ? nameCamera(camera) : JSON.stringify([camera, model]);
+      const name = "position" in camera ? nameCamera(camera) : JSON.stringify([camera, model]);
       // a new image can show other faces
       if (name === this.camera && !(isNew && this.isFitted)) return;
       this.camera = name;
@@ -606,13 +715,14 @@
 
     placeCamera() {
       const { camera, angle } = this.spec;
-      this.isFitted = camera.position === undefined;
-      if (this.isFitted) {
-        this.scene.setCamera(this.scene.fitted({
-          direction: camera.direction, viewUp: camera.view_up, angle, center: this.center,
-        }), angle);
-      } else {
+      this.isFitted = !("position" in camera);
+      if ("position" in camera) {
         this.setCamera(camera);
+      } else {
+        this.scene.setCamera(this.scene.fitted({
+          direction: camera.direction, viewUp: camera.view_up, angle,
+          center: this.findMiddle() ?? undefined,
+        }), angle);
       }
     }
 
@@ -630,7 +740,7 @@
       this.camera = nameCamera(camera);
       const move = ++this.moves;
       const settle = () => { if (this.moves === move) this.isMoving = this.scene.isMoving(); };
-      this.timer = setTimeout(() => {
+      this.timer = window.setTimeout(() => {
         htmx.ajax("post", this.address, {
           source: this.element, swap: "none",
           values: {
@@ -644,82 +754,93 @@
     /* ---- the pointer ---- */
 
     /* the nearest triangle that shows, its face, and the depth; null beside the model */
-    findFace(ray) {
-      const { triangles, starts, faces } = this.drawn.wall;
-      const { points } = this.drawn.model;
+    /**
+     * @param {CadModel} model @param {CadWall} wall @param {SceneRay} ray
+     * @returns {CadHit | null}
+     */
+    findFace({ points }, { triangles, starts, faces }, ray) {
       const hit = this.scenes.nearestTriangle(points, triangles, ray);
       if (hit === null) return null;
       const place = findItem(starts, hit.index);
-      return { item: faces === null ? place : faces[place], depth: hit.depth, toward: ray.toward };
+      return { item: faces?.[place] ?? place, depth: hit.depth, toward: ray.toward };
     }
 
     /* the first of these places that no face hides */
-    findVisible(near, ray) {
-      if (near.length === 0) return undefined;
-      const { points } = this.drawn.model;
-      const walls = findTriangles(points, this.drawn.wall.triangles, ray);
+    /**
+     * @param {CadHit[]} near @param {CadModel} model @param {CadWall} wall @param {SceneRay} ray
+     * @returns {CadHit | null}
+     */
+    findVisible(near, { points }, { triangles }, ray) {
+      if (near.length === 0) return null;
+      const walls = findTriangles(points, triangles, ray);
       return near.find(({ depth, toward }) => {
-        const wall = this.scenes.nearestTriangle(points, walls, { ...ray, toward });
-        return wall === null || wall.depth >= depth * (1 - SAME_DEPTH);
-      });
+        const hit = this.scenes.nearestTriangle(points, walls, { ...ray, toward });
+        return hit === null || hit.depth >= depth * (1 - SAME_DEPTH);
+      }) ?? null;
     }
 
     /* the vertex, else the edge, else the face at a place of the page, as `pickable` has them */
+    /** @param {number} clientX @param {number} clientY @returns {CadPick | null} */
     findPick(clientX, clientY) {
       const { drawn, spec } = this;
-      if (drawn === null || drawn.model === null || drawn.name !== spec.model ||
-          this.scene.isLost()) return null;
-      const { model, groups, hidesFaces } = drawn;
+      if (drawn === null || drawn.model === null || drawn.name === null ||
+          drawn.name !== spec.model || this.scene.isLost()) return null;
+      const { model, groups, wall, hidesFaces } = drawn;
       const ray = this.scene.rayAt(clientX, clientY);
       // an item shows with one of its faces. No style hides one that is in no face
+      /** @param {number} item @param {Uint32Array} faces @param {Uint32Array} starts */
       const isShown = (item, faces, starts) => {
         if (!hidesFaces || starts[item] === starts[item + 1]) return true;
         return faces.subarray(starts[item], starts[item + 1])
           .some((face) => groups.faces.has(face));
       };
-      const finders = {
-        vertex: () => this.findVisible(findNear(
+      /** @type {[string, string, () => CadHit | null][]} */
+      const finders = [
+        ["vertex", "vertices", () => this.findVisible(findNear(
           model.vertices, model.vertexStarts,
           (item) => groups.vertices.has(item) ||
-            isShown(item, model.vertexFaces, model.vertexFaceStarts), ray), ray),
-        edge: () => this.findVisible(findNear(
+            isShown(item, model.vertexFaces, model.vertexFaceStarts), ray), model, wall, ray)],
+        ["edge", "edges", () => this.findVisible(findNear(
           model.edgePoints, model.edgeStarts,
           (item) => groups.edges.has(item) || model.smoothEdges[item] === 0 &&
-            isShown(item, model.edgeFaces, model.edgeFaceStarts), ray), ray),
-        face: () => this.findFace(ray),
-      };
-      const names = { vertex: "vertices", edge: "edges", face: "faces" };
-      for (const [kind, find] of Object.entries(finders)) {
-        const hit = spec.pickable.includes(names[kind]) ? find() : null;
-        if (hit) {
+            isShown(item, model.edgeFaces, model.edgeFaceStarts), ray), model, wall, ray)],
+        ["face", "faces", () => this.findFace(model, wall, ray)],
+      ];
+      for (const [kind, name, find] of finders) {
+        const hit = spec.pickable.includes(name) ? find() : null;
+        if (hit !== null) {
           const point = this.scenes.along(
             this.scenes.along(ray.from, hit.depth, hit.toward), 1, this.middle);
-          return { model: spec.model, kind, number: hit.item, point: point.join(",") };
+          return { model: drawn.name, kind, number: String(hit.item), point: point.join(",") };
         }
       }
       return null;
     }
 
     /* the point in the middle of a fitted view, around which a whole model turns */
-    get center() {
+    /** @returns {SceneVector | null} */
+    findMiddle() {
       const { drawn } = this;
+      if (drawn === null || drawn.model === null) return null;
       if (drawn.center === undefined) {
         drawn.center = findCenter(drawn.model.points, drawn.wall.triangles);
       }
-      return drawn.center ?? undefined;
+      return drawn.center;
     }
 
+    /** @param {number} clientX @param {number} clientY @returns {SceneVector | null} */
     findPivot(clientX, clientY) {
       if (this.drawn === null || this.drawn.model === null) return null;
       const { model, wall } = this.drawn;
       const { x, y, width, height } = this.element.getBoundingClientRect();
       const middle = this.scene.rayAt(x + width / 2, y + height / 2);
-      if (isWhole(model.points, wall.triangles, middle, width, height)) return this.center;
+      if (isWhole(model.points, wall.triangles, middle, width, height)) return this.findMiddle();
       const ray = this.scene.rayAt(clientX, clientY);
-      const hit = this.findFace(ray);
-      return hit === null ? this.center : this.scenes.along(ray.from, hit.depth, hit.toward);
+      const hit = this.findFace(model, wall, ray);
+      return hit === null ? this.findMiddle() : this.scenes.along(ray.from, hit.depth, hit.toward);
     }
 
+    /** @param {number} clientX @param {number} clientY */
     click(clientX, clientY) {
       const pick = this.findPick(clientX, clientY);
       if (pick === null) return;
@@ -728,6 +849,7 @@
       });
     }
 
+    /** @param {number} clientX @param {number} clientY @param {AbortSignal} signal */
     writeText(clientX, clientY, signal) {
       if (Object.keys(this.spec.hover_texts).length === 0) return null;
       const pick = this.findPick(clientX, clientY);
@@ -737,48 +859,68 @@
     }
   }
 
+  /** @param {CadCamera} camera */
   function nameCamera({ position, focal_point, view_up }) {
     return [...position, ...focal_point, ...view_up].join(",");
   }
 
+  /** @type {CadWall} */
+  const NO_WALL = { triangles: new Uint32Array(), starts: new Uint32Array(1), faces: [] };
+
   /* the triangles of these faces, and the place of the first one of each */
+  /** @param {CadModel} model @param {number[]} faces @returns {CadWall} */
   function gather(model, faces) {
+    const parts = faces.map((face) => model.triangles.subarray(
+      3 * (model.faceStarts[face] ?? 0), 3 * (model.faceStarts[face + 1] ?? 0)));
     const starts = new Uint32Array(faces.length + 1);
-    faces.forEach((face, place) => {
-      starts[place + 1] = starts[place] + model.faceStarts[face + 1] - model.faceStarts[face];
-    });
-    const triangles = new Uint32Array(3 * starts[faces.length]);
-    faces.forEach((face, place) => {
-      triangles.set(
-        model.triangles.subarray(3 * model.faceStarts[face], 3 * model.faceStarts[face + 1]),
-        3 * starts[place]);
+    const triangles = new Uint32Array(parts.reduce((sum, { length }) => sum + length, 0));
+    let at = 0;
+    parts.forEach((part, place) => {
+      triangles.set(part, at);
+      at += part.length;
+      starts[place + 1] = at / 3;
     });
     return { triangles, starts, faces };
   }
 
   /* ---- the elements of the page ---- */
 
+  /* the template of `WebGeometryRenderer` gives each element all of these */
+  /** @param {HTMLElement} element */
+  const nameWidget = (element) => /** @type {string} */ (element.dataset.widget);
+  /** @param {HTMLElement} element @returns {CadSpec} */
+  const readSpec = (element) => JSON.parse(/** @type {string} */ (element.dataset.geometry));
+  /** @param {HTMLElement} element */
+  const findFigure = (element) => /** @type {HTMLElement} */ (element.closest("figure"));
+  /** @param {HTMLElement} element @param {string} selector */
+  const findPart = (element, selector) => /** @type {HTMLElement} */ (
+    findFigure(element).querySelector(selector));
+
+  /** @param {HTMLElement} element */
   function showFailure(element) {
-    const figure = element.closest("figure");
     element.hidden = true;
-    figure.querySelector("[data-geometry-save]").hidden = true;
-    figure.querySelector("[data-geometry-failure]").hidden = false;
-    document.getElementById(element.getAttribute("aria-describedby")).classList.remove("sr-only");
+    findPart(element, "[data-geometry-save]").hidden = true;
+    findPart(element, "[data-geometry-failure]").hidden = false;
+    document.getElementById(element.getAttribute("aria-describedby") ?? "")
+      ?.classList.remove("sr-only");
   }
 
+  /** @param {HTMLElement} element @param {string} reason */
   function report(element, reason) {
-    const { model, enabled } = JSON.parse(element.dataset.geometry);
+    const { model, enabled } = readSpec(element);
     if (model === null || !enabled) return;
-    htmx.ajax("post", `/_composeui/widget/${element.dataset.widget}`, {
+    htmx.ajax("post", `/_composeui/widget/${nameWidget(element)}`, {
       source: element, swap: "none", values: { event: "failed", model, reason },
     });
   }
 
   /* the elements that wait for the 3D scripts, or for a width: a hidden tab has none */
+  /** @type {Set<HTMLElement>} */
   const waiting = new Set();
   const watched = new WeakSet(); // to watch one again calls back, which would never end
   const sizes = new ResizeObserver(() => sync());
 
+  /** @param {HTMLElement} element */
   async function create(element) {
     if (waiting.has(element)) return;
     waiting.add(element);
@@ -796,10 +938,15 @@
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY * 2 ** retries));
       }
     }
+    if (ComposeUICad === undefined) { // `labels.js` did not come
+      showFailure(element);
+      report(element, "data");
+      return;
+    }
     try {
-      if (!element.isConnected || views.has(element.dataset.widget)) return;
+      if (!element.isConnected || views.has(nameWidget(element))) return;
       if (!scenes.isAvailable()) throw new Error("No WebGL 2");
-      views.set(element.dataset.widget, new View(element, scenes));
+      views.set(nameWidget(element), new View(element, scenes, ComposeUICad));
     } catch {
       showFailure(element);
       report(element, "webgl");
@@ -809,8 +956,10 @@
   /* gives each new element its view, and ends the views whose widget left the page */
   function sync() {
     const shown = new Set();
-    document.querySelectorAll("[data-geometry]").forEach((element) => {
-      const id = element.dataset.widget;
+    /** @type {NodeListOf<HTMLElement>} */
+    const elements = document.querySelectorAll("[data-geometry]");
+    elements.forEach((element) => {
+      const id = nameWidget(element);
       const view = views.get(id);
       shown.add(id);
       if (view === undefined) {

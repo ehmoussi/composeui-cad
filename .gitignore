@@ -17,3 +17,5 @@ vendors/occt/
 vendors/occt-install/
 vendors/occt-egl-install/
 vendors/step-examples/
+vendors/typescript-*
+vendors/composeui-types*
