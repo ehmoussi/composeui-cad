@@ -33,6 +33,18 @@ HTMLCanvasElement.prototype.getContext = function (kind, ...others) {
   return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...others);
 };
 """
+NO_LABELS_SCRIPT = """
+Object.defineProperty(window, "ComposeUICad", { get: () => undefined, set: () => {} });
+"""
+WATCH_MODELS = """
+window.models = [];
+const { arrayBuffer } = Response.prototype;
+Response.prototype.arrayBuffer = async function () {
+  const buffer = await arrayBuffer.call(this);
+  if (this.url.includes("/data/model")) window.models.push(new WeakRef(buffer));
+  return buffer;
+};
+"""
 
 
 @pytest.fixture(scope="module")
@@ -444,7 +456,17 @@ def test_user_saves_an_image(browser: Browser, cube: cad.CadModel) -> None:
     assert _is_blue((color[0], color[1], color[2]))
 
 
-def test_browser_without_webgl_says_so(browser: Browser, cube: cad.CadModel) -> None:
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        (NO_WEBGL, "The browser cannot draw in 3D: it has no WebGL 2"),
+        (NO_LABELS_SCRIPT, "The browser cannot load the CAD model"),
+    ],
+    ids=["webgl", "script"],
+)
+def test_browser_that_cannot_show_the_view_says_why(
+    browser: Browser, cube: cad.CadModel, script: str, message: str
+) -> None:
     failures: list[str] = []
 
     def prepare(main_view: WebMainView) -> None:
@@ -452,11 +474,27 @@ def test_browser_without_webgl_says_so(browser: Browser, cube: cad.CadModel) -> 
         main_view.geometry.cad_model = cube
         main_view.geometry.failed.connect(failures.append)
 
-    with open_page(browser, prepare, script=NO_WEBGL, is_shown=False) as web:
+    with open_page(browser, prepare, script=script, is_shown=False) as web:
         web.page.get_by_text("This browser cannot show the 3D view.").wait_for()
         assert web.page.get_by_text("A cube").is_visible()
         web.wait_until(lambda: bool(failures))
-    assert failures == ["The browser cannot draw in 3D: it has no WebGL 2"]
+    assert failures == [message]
+
+
+def test_browser_releases_a_model_that_the_view_no_longer_shows(
+    browser: Browser, cube: cad.CadModel
+) -> None:
+    with open_page(browser, _look_at_cube(cube), script=WATCH_MODELS) as web:
+
+        def count_models() -> int:
+            web.page.request_gc()
+            count = web.page.evaluate("window.models.filter((model) => model.deref()).length")
+            assert isinstance(count, int)
+            return count
+
+        assert count_models() == 1
+        web.change(cad_model=None)
+        web.wait_until(lambda: count_models() == 0)
 
 
 def test_page_asks_again_for_data_that_it_did_not_get(browser: Browser, cube: cad.CadModel) -> None:

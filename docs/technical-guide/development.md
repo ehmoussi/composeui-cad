@@ -165,7 +165,13 @@ also refuse the code of a function in a header, except a template, a `constexpr`
 short function. A `NOLINT` must name its checks and give its reason.
 
 `make typecheck` runs mypy, Pyright, and Pyrefly in their strict modes, on the package, the
-examples, the scripts, `docs/screenshots.py`, and the tests.
+examples, the scripts, `docs/screenshots.py`, and the tests. It then runs `make js-check`.
+
+`make js-check` checks the types of the scripts of the web view with the compiler of TypeScript, in
+its strict mode. It changes no script: the browser reads them as they are. Write their types in
+JSDoc comments, and those of the data that the server sends in `js/composeui_cad.d.ts`. The types of
+the page and of the 3D scenes come from ComposeUI, at the commit that `uv.lock` names. The command
+downloads the compiler and these types into `vendors/`. It works on Linux, without Node.
 
 ## Compare the performance
 

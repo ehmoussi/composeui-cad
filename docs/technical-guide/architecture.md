@@ -99,6 +99,8 @@ src/composeui_cad/_qt_platform.py    # selects EGL on X11, and explains a missin
 src/composeui_cad/app/view.py        # GeometryView, the view for ComposeUI, without a toolkit
 src/composeui_cad/app/web.py         # its web renderer: the page, the data, and the events
 src/composeui_cad/app/static/        # scripts and style of the web view
+js/composeui_cad.d.ts                # types of these scripts and of their data
+js/tsconfig.json                     # options of `make js-check`, which checks these types
 src/composeui_cad/app/_qgeometry.py  # Qt widget of the view: title, buttons, and QtCadWidget
 src/composeui_cad/app/qt.py          # its Qt renderer, which a `composeui.renderers` entry gives
 src/composeui_cad/py.typed           # marks the package as typed

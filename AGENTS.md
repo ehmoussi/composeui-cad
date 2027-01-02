@@ -27,7 +27,7 @@ make lint                 # format, and fix Python lint
 make check                # check formatting, lint, and types without modifying files
 make check-python         # the same, for Python only
 make check-cpp            # check C and C++: clang-format, clang-tidy, and the NOLINT comments
-make typecheck            # mypy, Pyright, and Pyrefly
+make typecheck            # mypy, Pyright, and Pyrefly, and TypeScript for the web scripts
 make test-memory-errors   # run the tests on X11 with C++ code that finds its memory errors
 make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
@@ -58,6 +58,7 @@ it.
 src/composeui_cad/          # Python API: models, operations, measures, and the Qt widget
 src/composeui_cad/app/      # GeometryView, the view for ComposeUI, and its Qt and web renderers
 src/composeui_cad/*.pyi     # type stubs of the two extensions
+js/                         # types of the web scripts, for `make js-check`
 cpp/model/                  # the model that _core creates and _viewer displays
 cpp/core/                   # _core extension: reads, changes, measures, and writes, without OpenGL
 cpp/viewer/                 # _viewer extension: the native viewer, with OpenGL
@@ -178,11 +179,12 @@ change. Do not assume that a feature mentioned as a future example is already im
 - Import Qt through `qtpy`, never directly from `PySide6` or `PyQt*`.
 - Do not name a parameter `model`, `view`, or `main_view` in a method that receives a signal's
   argument through ComposeUI. ComposeUI reserves these names and does not pass the argument.
-- **Never make a check less strict without the user's agreement.** mypy, Pyright, and Pyrefly stay
-  strict, and Ruff keeps `ALL`. Do not change a mode, turn off a rule, add an exception, or remove a
-  file from a check, in `pyproject.toml`, the `Makefile`, `.github/`, or a comment for a whole file.
-  Correct the code, even if a new version of a tool finds many errors. If you cannot, show the user
-  the error and the exception that you propose, and wait for the answer.
+- **Never make a check less strict without the user's agreement.** mypy, Pyright, Pyrefly, and
+  TypeScript stay strict, and Ruff keeps `ALL`. Do not change a mode, turn off a rule, add an
+  exception, or remove a file from a check, in `pyproject.toml`, `js/tsconfig.json`, the `Makefile`,
+  `.github/`, or a comment for a whole file. Correct the code, even if a new version
+  of a tool finds many errors. If you cannot, show the user the error and the exception that you
+  propose, and wait for the answer.
 - Correct a type instead of adding `type: ignore`. When a library gives no types, name its function
   once with a type, as `tests/approx.py` does.
 - Fix a lint error instead of adding `noqa`. A justified `noqa` gives its reason, for example
