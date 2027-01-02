@@ -49,6 +49,13 @@ uv run python app.py --backend web
 Then open <http://127.0.0.1:8000>. `--port` changes the port. To always use a browser, write
 `default_backend=cui.RendererType.WEB`.
 
+By default, ComposeUI shows the page as a narrow column in the middle of the window. To give the
+model the whole width, add this line to your `MainView`. It changes nothing with Qt:
+
+```python
+web = cui.WebPage(width=cui.PageWidth.FULL)
+```
+
 The browser receives the triangles of the model and draws them itself, with WebGL 2. The server
 needs neither OpenGL nor a display. A move of the camera or a new color does not send the model
 again. Each user has an `AppView` of their own, so this example reads the file for each one. To share

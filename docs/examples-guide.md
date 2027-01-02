@@ -19,6 +19,14 @@ the others, such as a move or a cut:
 uv run python -m examples.composeui_app
 ```
 
+The same app runs in a browser:
+
+```bash
+uv run python -m examples.composeui_app --backend web
+```
+
+Then open <http://127.0.0.1:8000>.
+
 ## A Qt window
 
 `qt_window.py` uses `QtCadWidget` without ComposeUI, and reads the files on a thread. Press Space

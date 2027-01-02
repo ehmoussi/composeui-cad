@@ -214,6 +214,8 @@ class AppView(cui.MainView):
     """The files, the CAD model with its parts, and a status."""
 
     app_title = "CAD viewer"
+    # In a browser, the page is a narrow column by default, which leaves little room for a model.
+    web = cui.WebPage(width=cui.PageWidth.FULL)
     has_file_menu = False  # The application has no study to save.
 
     sidebar: FilesView = cui.child(FilesView)
