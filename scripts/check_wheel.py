@@ -22,7 +22,10 @@ def check(name: str, value: object, expected: object) -> None:
 
 
 def main() -> None:
-    """Use the geometry on the example assembly."""
+    """Use the geometry on the example assembly, and look for the files of the web view."""
+    static = Path(cad.__file__).parent / "app/static"
+    names = sorted(path.name for path in static.iterdir())
+    check("Files of the web view", names, ["geometry.css", "geometry.js"])
     model = cad.read_step(sys.argv[1])
     check("Parts", len(model.parts), PART_COUNT)
     check("Missing shapes", model.missing_shapes, {})

@@ -49,7 +49,8 @@ cad.write_step(fused, "fused.step")
   groups of them. ([Show a model][widget], [react to a click][clicks])
 - **Write names and distances** on the model. ([Labels][labels])
 - **Build an app** with [ComposeUI](https://github.com/ehmoussi/composeui), a Python framework for
-  apps. The 3D view is one line in your page. ([In a ComposeUI app][app])
+  apps. The 3D view is one line in your page, in a window or in a browser. ([In a ComposeUI
+  app][app])
 
 | Find the holes | Measure a distance | Fuse the parts that touch |
 | --- | --- | --- |

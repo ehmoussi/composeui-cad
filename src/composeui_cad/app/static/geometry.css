@@ -1,0 +1,5 @@
+/* The model takes the height that the title leaves, in a view that fills its column. */
+[data-fill] > [data-cui="geometry"] > [data-geometry] {
+  flex: 1 1 0;
+  min-height: 0;
+}

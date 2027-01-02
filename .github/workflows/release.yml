@@ -35,6 +35,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           python-version: "3.13"
+      - run: make install-browser BROWSER_ARGS=--with-deps
       - run: make test
 
   # Wheels only: a source archive would need a build of OCCT on the user's computer
@@ -126,14 +127,14 @@ jobs:
           done
           echo "::error::TestPyPI doesn't serve composeui-cad $version"
           exit 1
-      # The extras `ui` and `pyside6` need a version of ComposeUI that is on PyPI
+      # The extras `ui`, `pyside6`, and `web` need a version of ComposeUI that is on PyPI
       - name: Install it without an extra, then with each one, with the dependencies from PyPI
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0
           wheel=$(ls testpypi/composeui_cad-*.whl)
           uv venv --python ${{ matrix.python-version }} base
           uv pip install --python base "$wheel"
-          for extra in qt ui pyside6; do
+          for extra in qt ui pyside6 web; do
             uv venv --python ${{ matrix.python-version }} "$extra"
             uv pip install --python "$extra" "${wheel}[$extra]"
           done
@@ -141,12 +142,13 @@ jobs:
         run: |
           installed=$(base/bin/python -c "from importlib.metadata import version; print(version('composeui-cad'))")
           [ "$installed" = "$VERSION" ] || { echo "::error::installed $installed, built $VERSION"; exit 1; }
-          for environment in base qt ui pyside6; do
+          for environment in base qt ui pyside6 web; do
             "$environment/bin/python" scripts/check_wheel.py examples/shaft_support.step
           done
           export QT_QPA_PLATFORM=offscreen
           qt/bin/python -c "import composeui_cad as cad; cad.QtCadWidget"
           ui/bin/python -c "import composeui_cad as cad; cad.GeometryView"
+          web/bin/python -c "import composeui_cad.app.web"
           pyside6/bin/python -c "import composeui_cad as cad; [getattr(cad, n) for n in cad.__all__]"
 
   pypi:

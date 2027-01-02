@@ -6,7 +6,7 @@ ComposeUI CAD has three layers. Each one works without those below it in this ta
 | --- | --- | --- |
 | Geometry | `_core`, in `cpp/core/`, and `composeui_cad` | OCCT |
 | Viewer | `_viewer`, in `cpp/viewer/`, and `QtCadWidget` | OCCT, EGL on Linux or WGL on Windows, Qt for the widget |
-| App | `composeui_cad.app`, with `GeometryView` | ComposeUI, and Qt to show the view |
+| App | `composeui_cad.app`, with `GeometryView` | ComposeUI, and Qt or a browser to show the view |
 
 `_core` and `_viewer` are C++ extensions made with
 [nanobind](https://nanobind.readthedocs.io/). Both use Open CASCADE Technology (OCCT), the CAD
@@ -33,11 +33,11 @@ the next section does not wait for the others.
 
 ## The data for a browser
 
-The web view is not implemented yet. A browser cannot use `_viewer`, which needs OCCT and the OpenGL
-of the system, so `_core` prepares what such a view will draw: `make_display_data` gives the
-triangles that `read_step` or an operation created, the normals of the surfaces, the lines of the
-edges, the vertices, and the colors of the file. The items have the order of their numbers, so a
-click will give back the number of a face.
+A browser cannot use `_viewer`, which needs OCCT and the OpenGL of the system, so `_core` prepares
+what it draws: `make_display_data` gives the triangles that `read_step` or an operation created, the
+normals of the surfaces, the lines of the edges, the vertices, the faces of each edge and vertex,
+and the colors of the file. The items have the order of their numbers, so a click gives back the
+number of a face.
 
 - **`make_display_data` only reads the model,** and does not take the lock of the operations: a
   server can prepare a model while it reads another file. OCCT stores the normals in the triangles
@@ -50,6 +50,26 @@ click will give back the number of a face.
   details of a model far from the origin.
 - **`encode_model` makes the bytes once for each model,** also when several users show it. They are
   released with the model.
+
+## The web view
+
+`app/web.py` runs on the server, and `app/static/geometry.js` in the browser. ComposeUI gives the 3D
+scene, which uses three.js: the camera, the mouse, the axes, and the saved image. The script adds
+the model, its colors, and what the user points at.
+
+- **The page receives three things.** The element has the style and the camera as JSON. The model and
+  the groups have an address each, which changes with them, so the browser asks for the model again
+  only when it changes.
+- **An address never names two models.** The browser keeps what it receives, also after the server
+  starts again. Thus the name of a model is random: see `name_model`.
+- **The old image stays until all the new data is there.** Each answer of the server can replace the
+  element, so the script keeps the scene and moves it into the new element.
+- **The browser finds the vertex, the edge, or the face under the mouse,** as `near_items.h` does for
+  Qt. The server receives its number and the point. `_read_place` refuses an item that the model does
+  not have, or that `pickable` does not allow, and a point that is not three finite numbers. It does
+  not check that the point is on the item.
+- **The user's camera wins,** except after a new model. The page numbers its moves. An answer with
+  an older number does not move the camera back.
 
 ## The files
 
@@ -72,6 +92,8 @@ src/composeui_cad/_orientation_axes.py  # draws the axes in the corner of the wi
 src/composeui_cad/_up_axis.py        # turns the sides of a model that has another axis than z up
 src/composeui_cad/_qt_platform.py    # selects EGL on X11, and explains a missing context
 src/composeui_cad/app/view.py        # GeometryView, the view for ComposeUI, without a toolkit
+src/composeui_cad/app/web.py         # its web renderer: the page, the data, and the events
+src/composeui_cad/app/static/        # script and style of the web view
 src/composeui_cad/app/_qgeometry.py  # Qt widget of the view: title, buttons, and QtCadWidget
 src/composeui_cad/app/qt.py          # its Qt renderer, which a `composeui.renderers` entry gives
 src/composeui_cad/py.typed           # marks the package as typed

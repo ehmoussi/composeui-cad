@@ -15,7 +15,7 @@ from typing_extensions import override
 from composeui_cad import Edge, Face, Vertex
 from composeui_cad._qt_platform import select_egl
 from composeui_cad._up_axis import turn_up
-from composeui_cad.app.view import GeometryPick, write_hover_text
+from composeui_cad.app.view import make_pick, write_hover_text
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -309,10 +309,7 @@ class QtGeometryRenderer(QtWidgetRenderer["GeometryView", "QGeometry"]):
         self._reported_error = _get_error(widget.canvas)
 
     def _click(self, pick: Pick) -> None:
-        view = self._view
-        groups = tuple(name for name, faces in view.groups.items() if pick.item in faces)
-        group = next((name for name in reversed(view.shown_groups) if name in groups), None)
-        view.clicked.emit(GeometryPick(pick.item, pick.point, group, groups, pick.part))
+        self._view.clicked.emit(make_pick(self._view, pick.item, pick.point))
 
     def _hover(self, pick: Pick | None) -> None:
         if pick is not None:  # else the widget hides the text

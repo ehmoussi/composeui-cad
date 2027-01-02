@@ -61,6 +61,13 @@ pyrefly:
 hooks:
 	git config core.hooksPath .githooks
 
+# Chromium, which tests/test_web.py uses. BROWSER_ARGS=--with-deps also installs its system packages
+BROWSER_ARGS ?=
+
+.PHONY: install-browser
+install-browser:
+	uv run playwright install $(BROWSER_ARGS) --only-shell chromium
+
 TEST_RUNNER ?= xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX"
 PYTEST_ARGS ?=
 

@@ -189,7 +189,8 @@ if not TYPE_CHECKING:
             extra = _EXTRAS.get(error.name or "")
             if extra is None:
                 raise
-            msg = f"{name} needs the `{extra}` extra of composeui-cad, or the `pyside6` one"
+            others = "`pyside6` or `web`" if extra == "ui" else "`pyside6`"
+            msg = f"{name} needs the `{extra}` extra of composeui-cad, or the {others} one"
             raise ImportError(msg) from error
         globals()[name] = value
         return value

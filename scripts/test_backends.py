@@ -159,6 +159,8 @@ def stage_package(directory: Path, extensions: list[Path], root: Path = ROOT) ->
         target = package / source.relative_to(sources)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.symlink_to(source)
+    # The web server refuses a file whose link leaves its folder, so link the folder.
+    (package / "app/static").symlink_to(sources / "app/static")
     for extension in extensions:
         (package / extension.name).symlink_to(extension)
     (directory / "sitecustomize.py").write_text(SITE_CUSTOMIZE, encoding="utf-8")
@@ -260,6 +262,9 @@ def run_sanitized_tests(pytest_args: list[str], env: dict[str, str]) -> None:
         "--capture=sys",
         # AddressSanitizer replaces malloc, so the count of the kept memory is always 0.
         "--ignore=tests/test_memory.py",
+        # The browser would load AddressSanitizer too. tests/test_display_data.py checks the C++
+        # code that the web view uses.
+        "--ignore=tests/test_web.py",
         *pytest_args,
     ]
     run_tests(["tests"], arguments, {**env, **SANITIZER_ENV})

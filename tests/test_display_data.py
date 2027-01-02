@@ -15,7 +15,7 @@ import pytest
 
 import composeui_cad as cad
 from composeui_cad import _core
-from composeui_cad._display_data import encode_model
+from composeui_cad._display_data import encode_groups, encode_model, name_model
 from tests.approx import approx
 from tests.curves import INFINITE_LINE, add_curve
 
@@ -32,6 +32,7 @@ Point: TypeAlias = tuple[float, float, float]
 # A corner of a triangle: its point, and the normal there
 Corner: TypeAlias = tuple[Point, Point]
 Item = TypeVar("Item")
+GroupItem: TypeAlias = "cad.Face | cad.Edge | cad.Vertex"
 
 
 class Drawing:
@@ -59,7 +60,9 @@ class Drawing:
         self.faces = _cut(triangles, data.face_starts.tolist())
         self.edges = _cut(read_points(data.edge_points), data.edge_starts.tolist())
         self.smooth_edges = data.smooth_edges.tolist()
+        self.edge_faces = _cut(data.edge_faces.tolist(), data.edge_face_starts.tolist())
         self.vertices = read_points(data.vertices)
+        self.vertex_faces = _cut(data.vertex_faces.tolist(), data.vertex_face_starts.tolist())
         self.colors = cast("list[list[int]]", data.face_colors.tolist())
 
 
@@ -290,18 +293,21 @@ def test_triangle_of_a_missing_point_is_left_out(tmp_path: Path, in_file: str, a
 def test_bytes_have_each_list_at_a_multiple_of_its_size(ring: cad.CadModel) -> None:
     content = encode_model(ring)
     data = _core.make_display_data(ring)
-    *middle, points, triangles, faces, edge_points, edges, vertices = struct.unpack_from(
-        "<3d6I", content
-    )
-    assert middle == data.middle
-    offset = struct.calcsize("<3d6I")
+    middle, counts = struct.unpack_from("<3d", content), struct.unpack_from("<8I", content, 24)
+    points, triangles, faces, edge_points, edges, vertices, edge_faces, vertex_faces = counts
+    assert list(middle) == list(data.middle)
+    offset = struct.calcsize("<3d8I")
     for view, count, kind in (
         (data.points, 3 * points, "f"),
         (data.triangles, 3 * triangles, "I"),
         (data.face_starts, faces + 1, "I"),
         (data.edge_points, 3 * edge_points, "f"),
         (data.edge_starts, edges + 1, "I"),
+        (data.edge_faces, edge_faces, "I"),
+        (data.edge_face_starts, edges + 1, "I"),
         (data.vertices, 3 * vertices, "f"),
+        (data.vertex_faces, vertex_faces, "I"),
+        (data.vertex_face_starts, vertices + 1, "I"),
         (data.normals, 3 * points, "h"),
         (data.face_colors, 4 * faces, "B"),
         (data.smooth_edges, edges, "B"),
@@ -363,6 +369,74 @@ def test_bytes_do_not_keep_their_model() -> None:
     del model
     gc.collect()
     assert alive() is None
+
+
+@pytest.mark.parametrize("name", ["ring.step", "assembly.step"])
+def test_edges_and_vertices_have_their_faces(name: str) -> None:
+    model = cad.read_step(STEP_FILES / name)
+    drawing = Drawing(model)
+    for lists, items in (
+        (drawing.edge_faces, model.list_edges()),
+        (drawing.vertex_faces, model.list_vertices()),
+    ):
+        owners: list[set[int]] = [set() for _ in items]
+        for face in model.faces:
+            found = face.list_edges() if items[0] in model.list_edges() else face.list_vertices()
+            for item in found:
+                owners[item.index].add(face.index)
+        assert [set(faces) for faces in lists] == owners
+
+
+def test_each_model_has_a_name_of_its_own(ring: cad.CadModel, blocks: cad.CadModel) -> None:
+    assert name_model(ring) == name_model(ring)
+    assert name_model(ring) != name_model(blocks)
+    assert name_model(ring) != name_model(cad.read_step(STEP_FILES / "ring.step"))
+
+
+def _read_groups(content: bytes) -> tuple[bool, list[dict[int, int]]]:
+    """Return whether the groups color the faces, and the group of each face, edge, and vertex."""
+    colors_faces, *numbers = (number for (number,) in struct.iter_unpack("<I", content))
+    counts, numbers = numbers[:3], numbers[3:]
+    groups: list[dict[int, int]] = []
+    for count in counts:
+        groups.append(dict(zip(numbers[:count], numbers[count : 2 * count])))
+        numbers = numbers[2 * count :]
+    assert not numbers
+    return bool(colors_faces), groups
+
+
+def test_item_of_several_groups_has_the_last_one(blocks: cad.CadModel) -> None:
+    first, second, third = blocks.faces[:3]
+    edge, vertex = blocks.list_edges()[4], blocks.list_vertices()[5]
+    other = cad.read_step(STEP_FILES / "ring.step").faces[3]
+    groups: list[list[GroupItem]] = [[first, second, edge], [second, other, third, vertex]]
+    assert _read_groups(encode_groups(blocks, groups)) == (
+        True,
+        [{first.index: 0, second.index: 1, third.index: 1}, {edge.index: 0}, {vertex.index: 1}],
+    )
+
+
+@pytest.mark.parametrize(
+    ("kinds", "expected"),
+    [
+        ((), False),
+        (("",), True),
+        (("edge",), False),
+        (("edge", "face"), True),
+        (("vertex",), False),
+    ],
+)
+def test_groups_without_a_face_do_not_color_the_faces(
+    blocks: cad.CadModel, kinds: tuple[str, ...], *, expected: bool
+) -> None:
+    items: dict[str, list[GroupItem]] = {
+        "": [],
+        "face": [blocks.faces[0]],
+        "edge": [blocks.list_edges()[0]],
+        "vertex": [blocks.list_vertices()[0]],
+    }
+    colors_faces, _ = _read_groups(encode_groups(blocks, [items[kind] for kind in kinds]))
+    assert colors_faces is expected
 
 
 def test_list_keeps_the_numbers_that_it_shows(blocks: cad.CadModel) -> None:
