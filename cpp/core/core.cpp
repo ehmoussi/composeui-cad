@@ -1,4 +1,5 @@
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
@@ -6,6 +7,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include "core/display_data.h"
 #include "core/item_bindings.h"
 #include "core/label_points.h"
 #include "core/locked_operations.h"
@@ -20,9 +22,12 @@
 #include "model/number_caster.h" // IWYU pragma: keep
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -45,6 +50,7 @@ using composeui_cad::bind_item;
 using composeui_cad::bind_sequence;
 using composeui_cad::CadModel;
 using composeui_cad::check_related;
+using composeui_cad::DisplayData;
 using composeui_cad::EdgeItem;
 using composeui_cad::EdgeNumber;
 using composeui_cad::FaceItem;
@@ -767,6 +773,46 @@ CadModel rotate_parts(const CadModel &model, const std::vector<PartNumber> &part
   return locked::move_parts(model, parts, movement);
 }
 
+// The numbers of a list, which Python reads in place. They keep the object that has the list.
+template <auto LIST> auto view_numbers(const DisplayData &data)
+{
+  const auto &numbers = data.*LIST;
+  using Item = typename std::decay_t<decltype(numbers)>::value_type;
+  if constexpr (std::is_arithmetic_v<Item>)
+  {
+    return nb::ndarray<nb::memview, const Item, nb::ndim<1>>(numbers.data(), {numbers.size()});
+  }
+  else
+  {
+    using Coordinate = typename Item::value_type;
+    constexpr std::size_t size = std::tuple_size_v<Item>;
+    return nb::ndarray<nb::memview, const Coordinate, nb::ndim<2>>(numbers.data(),
+                                                                   {numbers.size(), size});
+  }
+}
+
+template <auto LIST> void bind_numbers(nb::class_<DisplayData> &data, const char *name)
+{
+  data.def_prop_ro(name, &view_numbers<LIST>, nb::rv_policy::reference_internal);
+}
+
+void bind_display_data(nb::module_ &m)
+{
+  auto data = nb::class_<DisplayData>(m, "DisplayData");
+  data.def_ro("middle", &DisplayData::middle);
+  bind_numbers<&DisplayData::points>(data, "points");
+  bind_numbers<&DisplayData::normals>(data, "normals");
+  bind_numbers<&DisplayData::triangles>(data, "triangles");
+  bind_numbers<&DisplayData::face_starts>(data, "face_starts");
+  bind_numbers<&DisplayData::face_colors>(data, "face_colors");
+  bind_numbers<&DisplayData::edge_points>(data, "edge_points");
+  bind_numbers<&DisplayData::edge_starts>(data, "edge_starts");
+  bind_numbers<&DisplayData::smooth_edges>(data, "smooth_edges");
+  bind_numbers<&DisplayData::vertices>(data, "vertices");
+  m.def("make_display_data", &composeui_cad::make_display_data,
+        nb::call_guard<nb::gil_scoped_release>());
+}
+
 void bind_operations(nb::module_ &m)
 {
   nb::enum_<ItemType>(m, "ItemType")
@@ -809,5 +855,6 @@ NB_MODULE(_core, m)
   bind_assembly(m);
   bind_model(m);
   bind_operations(m);
+  bind_display_data(m);
 }
 // NOLINTEND(bugprone-throw-keyword-missing,bugprone-unused-raii,clang-diagnostic-old-style-cast,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-cstyle-cast,cppcoreguidelines-pro-type-vararg,misc-include-cleaner,misc-use-anonymous-namespace,modernize-avoid-c-arrays)

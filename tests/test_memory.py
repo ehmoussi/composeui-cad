@@ -101,6 +101,7 @@ def fail(operation, *arguments, **options):
         operation(*arguments, **options)
         raise AssertionError(f"{operation} did not fail")
 
+from composeui_cad._display_data import encode_model
 from composeui_cad._labels import make_mark
 
 step_file, damaged_file, flat_file, directory, calls = sys.argv[2:]
@@ -149,6 +150,7 @@ operations = {
         make_mark(cad.Label("item", at=item))
         for item in (model.parts[0], model.faces[0], model.list_edges()[0])
     ],
+    "prepare for a browser": lambda: encode_model(cad.read_step(step_file)),
     "list": lambda: [(face, face.color, face.list_parts()) for face in model.faces],
     "edges and vertices": lambda: [
         (edge.key, edge.get_curve(), edge.list_faces(), edge.list_vertices(), edge.list_parts())

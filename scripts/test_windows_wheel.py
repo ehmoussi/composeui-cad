@@ -18,6 +18,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1] / "tests"
 # The other files need `make`, a compiler, or Weston, or have nothing that runs on Windows.
 FILES = [
+    "test_display_data.py",
     "test_docs.py",
     "test_geometry_view.py",
     "test_measures.py",
