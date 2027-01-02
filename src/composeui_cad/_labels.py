@@ -1,4 +1,7 @@
-"""Labels of the 3D view, without a toolkit: their texts, and where they go on the screen."""
+"""Labels of the 3D view, without a toolkit: their texts, and where they go on the screen.
+
+``app/static/labels.js`` chooses the same places in a browser: change both together.
+"""
 
 from __future__ import annotations
 

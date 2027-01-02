@@ -13,14 +13,13 @@ from urllib.parse import urlencode
 import composeui as cui
 import pytest
 from PIL import Image, ImageChops
-from playwright.sync_api import sync_playwright
 
 import composeui_cad as cad
 from tests.approx import approx
 from tests.web import WebMainView, look_from, open_page
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
     from playwright.sync_api import Browser, Route
 
@@ -34,15 +33,6 @@ HTMLCanvasElement.prototype.getContext = function (kind, ...others) {
   return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...others);
 };
 """
-
-
-@pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    """Give a Chromium in which the processor draws, as on the machines of the CI."""
-    with sync_playwright() as playwright:
-        chromium = playwright.chromium.launch(args=["--use-angle=swiftshader"])
-        yield chromium
-        chromium.close()
 
 
 @pytest.fixture(scope="module")
@@ -538,12 +528,15 @@ def test_server_refuses_a_place_that_the_model_lacks(
 def test_page_with_an_old_model_gets_no_data(browser: Browser, cube: cad.CadModel) -> None:
     failures: list[str] = []
     groups = {"All": cube.faces}
-    with open_page(browser, _look_at_cube(cube, groups=groups, shown_groups=["All"])) as web:
+    labels = [cad.Label("Cube", at=cube.parts[0])]
+    prepare = _look_at_cube(cube, groups=groups, shown_groups=["All"], labels=labels)
+    with open_page(browser, prepare) as web:
         web.view.failed.connect(failures.append)
         name = _get_model_name(web)
         assert _ask(web, f"/data/model?version={name}", None) == HTTPStatus.OK
         assert _ask(web, "/data/model?version=old", None) == HTTPStatus.NO_CONTENT
         assert _ask(web, "/data/groups?version=old", None) == HTTPStatus.NO_CONTENT
+        assert _ask(web, "/data/labels?version=old", None) == HTTPStatus.NO_CONTENT
         assert _ask(web, "/data/other?version=old", None) == HTTPStatus.NOT_FOUND
         # Nor does its failure count, and the one of a model counts once.
         failure = {"event": "failed", "reason": "data"}

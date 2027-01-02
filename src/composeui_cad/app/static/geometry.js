@@ -1,10 +1,11 @@
 /* Draws the model of each `GeometryView` of the page, with the 3D scenes of ComposeUI.
 
    The server renders an element with the style and the camera as JSON (`WebGeometryRenderer`), and
-   gives the data of the model (`_display_data.py`) and of the groups at addresses of their own.
+   gives the data of the model (`_display_data.py`), of the groups, and of the labels at addresses
+   of their own. `labels.js` draws the labels.
    Each answer of the server can replace the element: the scene then moves into the new one. */
 (() => {
-  const { ComposeUI, htmx } = window;
+  const { ComposeUI, ComposeUICad, htmx } = window;
 
   /* how near an edge or a vertex is to the pointer when it wins over the face, in pixels */
   const REACH = 5;
@@ -75,11 +76,18 @@
   }
   const NO_GROUPS = { colorsFaces: false, faces: new Map(), edges: new Map(), vertices: new Map() };
 
+  /* reads the JSON of `_encode_labels` */
+  function readLabels(buffer) {
+    return JSON.parse(new TextDecoder().decode(buffer));
+  }
+
   /* a list that one address gives. `name` is the one of the JSON, `value` what came for it */
   class Load {
-    constructor(view, route, read) {
+    /* without a value to use after a failure, `fallback`, the view fails */
+    constructor(view, route, read, fallback = null) {
       Object.assign(this, {
-        view, route, read, name: null, value: null, retries: 0, timer: 0, hasFailed: false,
+        view, route, read, fallback,
+        name: null, value: null, retries: 0, timer: 0, hasFailed: false,
       });
     }
 
@@ -123,6 +131,12 @@
 
     retry(request, again) {
       if (this.request !== request) return;
+      if (this.retries === MAX_RETRIES && this.fallback !== null) {
+        console.error(`The page has no ${this.route}: the server did not give them`);
+        this.value = this.fallback;
+        this.view.show();
+        return;
+      }
       if (this.retries === MAX_RETRIES) {
         this.hasFailed = true;
         this.view.fail("data");
@@ -286,6 +300,8 @@
       this.scenes = scenes;
       this.model = new Load(this, "model", readModel);
       this.groups = new Load(this, "groups", readGroups);
+      this.labels = new Load(this, "labels", readLabels, []); // without them, the model still shows
+      this.layer = new ComposeUICad.Labels(this);
       this.shapes = [];
       this.drawn = null; // the data and the JSON of the image
       this.middle = [0, 0, 0];
@@ -306,6 +322,8 @@
         pivotAt: (x, y) => this.findPivot(x, y),
         resized: () => { if (this.isFitted) this.placeCamera(); },
         themed: () => { this.dress(); this.scene.draw(); },
+        // it also draws while `create` runs, before the scene is there
+        drawn: () => { if (this.scene !== undefined) this.layer.draw(); },
       });
       this.dress(); // the background alone, until the data comes
       this.take(element);
@@ -334,6 +352,7 @@
       }
       this.model.want(spec.model);
       this.groups.want(spec.groups);
+      this.labels.want(spec.labels);
       if (this.model.hasFailed || this.groups.hasFailed) this.fail("data");
       this.show();
       scene.restAgain(); // its text can have changed
@@ -342,6 +361,8 @@
     remove() {
       this.model.stop();
       this.groups.stop();
+      this.labels.stop();
+      this.layer.remove();
       this.scene.remove(); // before the timer: the end of a drag starts it
       clearTimeout(this.timer);
       views.delete(this.id);
@@ -352,6 +373,9 @@
       if (!this.model.isReady || !this.groups.isReady) return;
       const { spec } = this;
       const model = this.model.value;
+      const isOther = this.drawn === null || this.drawn.model !== model;
+      // the last labels stay until the new ones come, but not on another model
+      if (!this.labels.isReady && isOther) return;
       const groups = this.groups.value ?? NO_GROUPS;
       const look = JSON.stringify([
         spec.group_colors, spec.model_colors, spec.other_colors, spec.other_opacity,
@@ -361,11 +385,12 @@
       let isNew = false;
       if (drawn === null || drawn.model !== model || drawn.groups !== groups ||
           drawn.look !== look) {
-        const isOther = drawn === null || drawn.model !== model;
-        this.drawn = { model, groups, look, name: spec.model };
+        this.drawn = { model, groups, look, name: spec.model, labels: drawn?.labels ?? null };
         this.rebuild(isOther);
         isNew = true;
       }
+      const labels = this.labels.isReady ? this.labels.value : this.drawn.labels;
+      if (isNew || this.drawn.labels !== labels) this.showLabels(labels, isOther);
       if (model === null) {
         this.camera = null; // the next model gets its own, also if it is the same one again
         this.isFitted = false;
@@ -385,6 +410,28 @@
     askAgain() {
       const figure = this.element.closest("figure");
       htmx.ajax("get", this.address, { source: figure, target: figure, swap: "outerHTML" });
+    }
+
+    showLabels(labels, isOther) {
+      const { drawn } = this;
+      const isSame = labels === drawn.labels && !isOther;
+      drawn.labels = labels;
+      if (!isSame) {
+        this.layer.setMarks((labels ?? []).map((mark) => ({
+          ...mark, points: mark.points.map((point) => this.scenes.along(point, -1, this.middle)),
+        })));
+      }
+      if (drawn.model === null) return;
+      if (drawn.faces === undefined) {
+        // as in Qt, a transparent part hides nothing
+        const isClear = drawn.groups.colorsFaces && this.spec.other_opacity < 1;
+        const inGroups = () => [...drawn.groups.faces.keys()].sort((a, b) => a - b);
+        drawn.faces = {
+          points: drawn.model.points, seen: drawn.wall,
+          opaque: isClear ? gather(drawn.model, inGroups()) : drawn.wall,
+        };
+      }
+      this.layer.setFaces(drawn.faces);
     }
 
     /* ---- the shapes ---- */
@@ -512,6 +559,7 @@
     /* the colors on this background, or on the one of the page */
     dress(background = this.scenes.backgroundOf(this.element)) {
       const isDark = this.scenes.isDark(background);
+      this.background = background;
       this.scene.setBackground(background.map((value) => value / 255));
       this.shapes.forEach(({ shape, colors, opacity }) => {
         shape.setColor(colors[isDark ? 1 : 0], opacity);
@@ -522,7 +570,7 @@
       if (this.drawn === null || this.drawn.model === null) return;
       this.scene.saveImage({
         title: this.spec.title, name: "model", dress: (background) => this.dress(background),
-        under: null,
+        over: (context) => this.layer.drawOver(context), under: null,
       });
     }
 

@@ -107,10 +107,10 @@ model. A test that starts a child process checks its output itself.
 pytest-xdist runs each suite on four processes. To run a test on one process, for example to debug
 it, use `make test PYTEST_ARGS="-n 0"`.
 
-`tests/test_web.py` opens the web view in Chromium, which Playwright controls and the processor
-draws. Install it once with `make install-browser`. If system libraries are missing, use `make
-install-browser BROWSER_ARGS=--with-deps`, which needs `sudo`. These tests do not check Firefox,
-Safari, or a graphics card.
+`tests/test_web.py` and `tests/test_web_labels.py` open the web view in Chromium, which Playwright
+controls and the processor draws. Install it once with `make install-browser`. If system libraries
+are missing, use `make install-browser BROWSER_ARGS=--with-deps`, which needs `sudo`. These tests do
+not check Firefox, Safari, or a graphics card.
 
 `make test` requires `xvfb-run`, Xauth, Weston, and X11, GLX, and EGL support. Some tests check that
 the widget rejects a GLX context. On Ubuntu, install the display servers with `sudo apt install xvfb
@@ -134,7 +134,7 @@ the tests on X11:
 
 The first error stops the process, and the test fails. The output gives the error, the line of the
 code, and its callers. The command builds the extensions in `build/test-memory-errors`, and leaves
-out `tests/test_memory.py` and `tests/test_web.py`. The CI of a pull request runs it too.
+out `tests/test_memory.py` and the tests in a browser. The CI of a pull request runs it too.
 
 A test that preloads a shim uses `add_shim` of `tests/preload.py`: the libraries of these tools must
 stay the first.

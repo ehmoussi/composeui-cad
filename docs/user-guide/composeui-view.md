@@ -30,8 +30,8 @@ cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 
 The user turns the model with the left button, moves it with the middle button, and zooms with the
 wheel. The model stays upright when it turns. In a browser, the arrow keys also turn it, and `+` and
-`-` zoom. The save button writes a PNG image, with the title, on a white background and at twice the
-size of the view. With Qt, if this fails, the reason is in the Python log.
+`-` zoom. The save button writes a PNG image, with the title and the labels, on a white background
+and at twice the size of the view. With Qt, if this fails, the reason is in the Python log.
 
 > **The view needs a version of ComposeUI after 0.7.0,** which is not released yet. In this
 > repository, `uv sync --group dev` installs it from Git. In another project, give the same Git
@@ -54,7 +54,6 @@ needs neither OpenGL nor a display. A move of the camera or a new color does not
 again. Each user has an `AppView` of their own, so this example reads the file for each one. To share
 a model between users, read it once, outside `AppView`.
 
-- **[Labels and distances](#write-names-and-distances) do not show yet** in a browser.
 - If the browser cannot draw in 3D, or cannot load the model, it shows a message and your
   `description` instead of the model, and `failed` emits the reason.
 - The browser receives the whole geometry, as triangles and lines. Do not show a model to a user who
@@ -95,7 +94,6 @@ vertices. Enter clicks at the center of the view.
 ## Write names and distances
 
 `labels` writes texts on the model, each with a line to what it names, and the lines of distances.
-For now, they show only with Qt.
 A text made with `cui.T` follows the language of the app:
 
 ```python

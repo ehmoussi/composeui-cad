@@ -265,6 +265,7 @@ def run_sanitized_tests(pytest_args: list[str], env: dict[str, str]) -> None:
         # The browser would load AddressSanitizer too. tests/test_display_data.py checks the C++
         # code that the web view uses.
         "--ignore=tests/test_web.py",
+        "--ignore=tests/test_web_labels.py",
         *pytest_args,
     ]
     run_tests(["tests"], arguments, {**env, **SANITIZER_ENV})

@@ -31,7 +31,7 @@ make typecheck            # mypy, Pyright, and Pyrefly
 make test-memory-errors   # run the tests on X11 with C++ code that finds its memory errors
 make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
-make install-browser      # Chromium, for tests/test_web.py
+make install-browser      # Chromium, for the web tests
 make docs                 # build the documentation site in docs/_build/html
 make screenshots          # make the images of the documentation again
 uv run ruff check         # lint without modifying files

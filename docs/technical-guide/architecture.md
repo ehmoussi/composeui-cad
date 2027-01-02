@@ -53,21 +53,26 @@ number of a face.
 
 ## The web view
 
-`app/web.py` runs on the server, and `app/static/geometry.js` in the browser. ComposeUI gives the 3D
-scene, which uses three.js: the camera, the mouse, the axes, and the saved image. The script adds
-the model, its colors, and what the user points at.
+`app/web.py` runs on the server, and the scripts of `app/static/` in the browser. ComposeUI gives
+the 3D scene, which uses three.js: the camera, the mouse, the axes, and the saved image.
+`geometry.js` adds the model, its colors, and what the user points at. `labels.js` draws the labels.
 
-- **The page receives three things.** The element has the style and the camera as JSON. The model and
-  the groups have an address each, which changes with them, so the browser asks for the model again
-  only when it changes.
+- **The page receives four things.** The element has the style and the camera as JSON. The model,
+  the groups, and the labels have an address each, which changes with them, so the browser asks for
+  the model again only when it changes.
 - **An address never names two models.** The browser keeps what it receives, also after the server
   starts again. Thus the name of a model is random: see `name_model`.
 - **The old image stays until all the new data is there.** Each answer of the server can replace the
   element, so the script keeps the scene and moves it into the new element.
-- **The browser finds the vertex, the edge, or the face under the mouse,** as `near_items.h` does for
-  Qt. The server receives its number and the point. `_read_place` refuses an item that the model does
-  not have, or that `pickable` does not allow, and a point that is not three finite numbers. It does
-  not check that the point is on the item.
+- **The browser finds the vertex, the edge, or the face under the mouse,** as `near_items.h` does
+  for Qt. The server receives its number and the point. `_read_place` refuses an item that the model
+  does not have, or that `pickable` does not allow, and a point that is not three finite numbers. It
+  does not check that the point is on the item.
+- **The places of the labels are computed twice:** in `_labels.py` for Qt, and in `labels.js`,
+  because the texts must move with each image of a drag, without the server. Change both together,
+  and the sizes of `_label_layer.py` too. `tests/test_web_labels.py` compares the places.
+- **The labels do not stop a drag.** To find what hides them, `labels.js` has a few milliseconds for
+  each image, and continues in the next one. A label keeps its last state until then.
 - **The user's camera wins,** except after a new model. The page numbers its moves. An answer with
   an older number does not move the camera back.
 
@@ -93,7 +98,7 @@ src/composeui_cad/_up_axis.py        # turns the sides of a model that has anoth
 src/composeui_cad/_qt_platform.py    # selects EGL on X11, and explains a missing context
 src/composeui_cad/app/view.py        # GeometryView, the view for ComposeUI, without a toolkit
 src/composeui_cad/app/web.py         # its web renderer: the page, the data, and the events
-src/composeui_cad/app/static/        # script and style of the web view
+src/composeui_cad/app/static/        # scripts and style of the web view
 src/composeui_cad/app/_qgeometry.py  # Qt widget of the view: title, buttons, and QtCadWidget
 src/composeui_cad/app/qt.py          # its Qt renderer, which a `composeui.renderers` entry gives
 src/composeui_cad/py.typed           # marks the package as typed
