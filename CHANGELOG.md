@@ -30,7 +30,8 @@ until version 1.0.
   takes parts, faces, edges, and vertices.
 - **Write** a model in a STEP or BREP file, with `write_step` and `write_brep`.
 - **Show a model in a Qt window** with `QtCadWidget`: rotate, pan, zoom, click a face, an
-  edge, or a vertex, and show groups of them in colors. The model stays upright when it turns.
+  edge, or a vertex, and show groups of them in colors. The model stays upright when it turns,
+  around its center until the user zooms in.
 - **Labels in the 3D view**: `Label` names a part, a face, an edge, a vertex, or a point, and
   `DistanceLabel` draws a measured distance beside the model.
 - **Show a model in a ComposeUI app** with `GeometryView`, on Qt and in a browser. The

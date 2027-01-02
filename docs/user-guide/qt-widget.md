@@ -28,6 +28,10 @@ The model stays upright. A drag to the side turns it around its vertical axis. A
 moves the camera, which stops directly below or above the model. The z axis is the vertical one,
 unless you [choose another](#choose-the-side). If the model leans, the first drag straightens it.
 
+If the view shows the whole model, the model turns around its center of gravity. It keeps this
+center until the user zooms in on a detail, or moves the center out of the view. It then turns
+around the point under the mouse, or around the center of gravity if the mouse is beside the model.
+
 The widget works on Linux, on Wayland and on X11, and on Windows. If it stays empty, see [When the
 3D view stays empty](opengl.md).
 

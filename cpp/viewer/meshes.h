@@ -59,6 +59,8 @@ struct CameraFrame
 
 CameraFrame find_frame(const Graphic3d_Camera &camera);
 
+bool is_in_view(const gp_Pnt &point, const Graphic3d_Camera &camera);
+
 // Whether the view shows all the triangles.
 bool is_whole(const std::vector<Mesh> &meshes, const Graphic3d_Camera &camera);
 

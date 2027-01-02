@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import io
+import itertools
 import struct
 import weakref
 from http import HTTPStatus
@@ -369,6 +370,58 @@ def test_whole_model_turns_around_its_center_of_gravity(
     with open_page(browser, _look_at_cube(cube)) as web:
         _drag(web, web.project((1, 0, 1)), (60, 40))
         assert web.project((5, 5, 5)) == approx((0, 0), abs=1)
+
+
+def test_turns_keep_the_center_until_the_user_zooms(browser: Browser, cube: cad.CadModel) -> None:
+    # The view just shows the whole face in front.
+    camera = look_from((0, -1, 0), (5, 5, 5), 24)
+    with open_page(browser, _look_at_cube(cube, camera=camera)) as web:
+        box = web.read_box()
+
+        def is_cut() -> bool:
+            corners = itertools.product((0, 10), (0, 10), (0, 10))
+            places = [web.project(corner) for corner in corners]
+            return any(abs(x) > box["width"] / 2 or abs(y) > box["height"] / 2 for x, y in places)
+
+        assert not is_cut()
+        _drag(web, (0, 0), (60, box["height"] / 5))
+        assert is_cut()  # A corner left the view, without any zoom.
+        # A click colors a face: the image is a new one, with the same center.
+        web.change(groups={"top": [cube.faces[0]]}, shown_groups=["top"])
+        for end in ((120, 90), (-100, 20)):
+            _drag(web, (30, 60), end)
+            assert web.project((5, 5, 5)) == approx((0, 0), abs=1)
+
+        web.page.mouse.move(*web.place())
+        turned = web.view.camera
+        web.page.mouse.wheel(0, -500)
+        web.wait_until(lambda: web.view.camera != turned)
+        pick = web.click_model(40, 50)
+        start = web.project(pick.point)
+        assert start == approx((40, 50), abs=1)
+        _drag(web, start, (start[0] + 60, start[1] + 40))
+        assert web.project(pick.point) == approx(start, abs=1)
+        assert web.project((5, 5, 5)) != approx((0, 0), abs=5)
+
+
+def test_zoom_counts_from_the_last_fitted_view(browser: Browser) -> None:
+    long = cad.read_step(STEP_FILES / "antenna.step")
+    with open_page(browser, _look_at_cube(long, camera=cui.CameraPreset.TOP)) as web:
+        _drag(web, (0, 0), (0, 20))  # The antenna points to the eye, which is near the center.
+        web.page.mouse.move(0, 0)  # The text at the mouse would change the image.
+        web.page.locator("[data-geometry]").get_by_text("Face:").wait_for(state="hidden")
+        before = web.read_image().tobytes()
+        web.change(camera=cui.CameraPreset.FRONT)
+        web.wait_until(lambda: web.read_image().tobytes() != before)
+        web.page.mouse.move(*web.place())
+        web.page.mouse.wheel(0, -500)
+        web.wait_until(lambda: isinstance(web.view.camera, cui.MeshCamera))
+        end = web.project((0, 0, 200))
+        assert end[1] < -web.read_box()["height"] / 2
+        pick = web.click_model(0, -100)
+        start = web.project(pick.point)
+        _drag(web, start, (start[0] + 60, start[1] + 40))
+        assert web.project(pick.point) == approx(start, abs=1)
 
 
 def test_cut_model_turns_around_the_point_under_the_mouse(

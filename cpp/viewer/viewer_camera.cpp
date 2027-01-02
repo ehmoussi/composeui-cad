@@ -15,6 +15,7 @@
 #include <Standard_Handle.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
+#include <gp.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
@@ -36,6 +37,8 @@ constexpr double PARALLEL = 1e-6;
 constexpr double VIEW_ANGLE = 30.0;
 constexpr double RADIAN = 57.29577951308232; // in degrees
 constexpr double HALF_TURN = 180.0 / RADIAN;
+// How much nearer a camera can be that did not zoom: each turn rounds its place.
+constexpr double SAME_DEPTH = 1e-3;
 
 void check_directions(const gp_Vec &sight, const gp_Vec &view_up)
 {
@@ -203,6 +206,7 @@ void Viewer::fit_shown()
     }
   }
   look(center->Translated(gp_Vec(frame.forward) * -distance.get()), *center, gp_Vec(frame.upward));
+  _scene.whole_view.reset(); // A zoom now counts from this view.
   _view->AutoZFit();
 }
 
@@ -215,17 +219,36 @@ std::optional<gp_Pnt> Viewer::find_center(const std::vector<Mesh> &meshes)
   return _scene.gravity_center;
 }
 
+// Whether the model turns around its center, which the view shows. A turn can move a corner of the
+// model out of the view: the center stays the same until the camera comes nearer.
+bool Viewer::turns_around(const gp_Pnt &center, const std::vector<Mesh> &meshes)
+{
+  const Graphic3d_Camera &camera = *_view->Camera();
+  const double depth = gp_Vec(camera.Eye(), center).Dot(camera.Direction());
+  if (is_whole(meshes, camera))
+  {
+    _scene.whole_view = WholeView{center, depth};
+    return true;
+  }
+  const std::optional<WholeView> &last = _scene.whole_view;
+  return last && last->center.IsEqual(center, gp::Resolution()) &&
+         depth >= last->depth * (1.0 - SAME_DEPTH) && is_in_view(center, camera);
+}
+
 gp_Pnt Viewer::find_pivot(int x, int y)
 {
   const std::vector<Mesh> meshes = find_shown_meshes(*_scene.faces, _style);
-  if (!is_whole(meshes, *_view->Camera()))
+  const std::optional<gp_Pnt> center = find_center(meshes);
+  if (!center)
   {
-    if (const auto picked = find_pick(x, y))
-    {
-      return picked->point;
-    }
+    return _view->Camera()->Center();
   }
-  return find_center(meshes).value_or(_view->Camera()->Center());
+  if (turns_around(*center, meshes))
+  {
+    return *center;
+  }
+  const auto picked = find_pick(x, y);
+  return picked ? picked->point : *center;
 }
 
 void Viewer::set_view_angle()

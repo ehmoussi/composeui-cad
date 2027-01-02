@@ -190,8 +190,10 @@ the parts.
   `cad_model`, `groups`, `labels`, or `up`.
 - `hover_texts` changes the text under the mouse. `{"face": "Face {number}"}` keeps only the line of
   a face, and an empty dictionary shows nothing.
-- If the whole model is on the screen, it turns around its center of gravity. Else, it turns around
-  the point under the mouse, or around the center of gravity if the mouse is beside the model.
+- If the view shows the whole model, the model turns around its center of gravity. It keeps this
+  center until the user zooms in on a detail, or moves the center out of the view. It then turns
+  around the point under the mouse, or around the center of gravity if the mouse is beside the
+  model.
 - `GeometryView` has the names of `MeshView`, the ComposeUI view for meshes, where both do the same.
   It does not show results, such as fields or deformations: use a `MeshView` for them. Both can be
   on the same page. A `MeshView` needs the `vtk` extra of ComposeUI.
