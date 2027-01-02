@@ -33,10 +33,6 @@ wheel. The model stays upright when it turns. In a browser, the arrow keys also 
 `-` zoom. The save button writes a PNG image, with the title and the labels, on a white background
 and at twice the size of the view. With Qt, if this fails, the reason is in the Python log.
 
-> **The view needs a version of ComposeUI after 0.7.0,** which is not released yet. In this
-> repository, `uv sync --group dev` installs it from Git. In another project, give the same Git
-> source as `[tool.uv.sources]` in `pyproject.toml`.
-
 ## Show it in a browser
 
 The same app runs in a browser, without a change. Save the code above in `app.py`, and start it with
@@ -48,6 +44,18 @@ uv run python app.py --backend web
 
 Then open <http://127.0.0.1:8000>. `--port` changes the port. To always use a browser, write
 `default_backend=cui.RendererType.WEB`.
+
+![The example app in a browser](../images/composeui-app-web.png)
+
+*The [example app](../examples-guide.md#a-composeui-app), which adds a list of files and the tree of
+the parts.*
+
+By default, ComposeUI shows the page as a narrow column in the middle of the window. To give the
+model the whole width, add this line to your `MainView`. It changes nothing with Qt:
+
+```python
+web = cui.WebPage(width=cui.PageWidth.FULL)
+```
 
 The browser receives the triangles of the model and draws them itself, with WebGL 2. The server
 needs neither OpenGL nor a display. A move of the camera or a new color does not send the model
@@ -183,8 +191,10 @@ the parts.
   `cad_model`, `groups`, `labels`, or `up`.
 - `hover_texts` changes the text under the mouse. `{"face": "Face {number}"}` keeps only the line of
   a face, and an empty dictionary shows nothing.
-- If the whole model is on the screen, it turns around its center of gravity. Else, it turns around
-  the point under the mouse, or around the center of gravity if the mouse is beside the model.
+- If the view shows the whole model, the model turns around its center of gravity. It keeps this
+  center until the user zooms in on a detail, or moves the center out of the view. It then turns
+  around the point under the mouse, or around the center of gravity if the mouse is beside the
+  model.
 - `GeometryView` has the names of `MeshView`, the ComposeUI view for meshes, where both do the same.
   It does not show results, such as fields or deformations: use a `MeshView` for them. Both can be
   on the same page. A `MeshView` needs the `vtk` extra of ComposeUI.

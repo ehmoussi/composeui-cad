@@ -12,6 +12,7 @@
 #include "core/label_points.h"
 #include "core/locked_operations.h"
 #include "core/model_items.h"
+#include "core/packed_rows.h"
 #include "core/part_measures.h"
 #include "core/part_operations.h"
 #include "core/shape_geometry.h"
@@ -24,7 +25,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -67,9 +70,11 @@ using composeui_cad::make_boundary_items;
 using composeui_cad::make_items;
 using composeui_cad::Measured;
 using composeui_cad::NearestPoints;
+using composeui_cad::pack_rows;
 using composeui_cad::PartGroup;
 using composeui_cad::PartItem;
 using composeui_cad::PartNumber;
+using composeui_cad::Rows;
 using composeui_cad::to_text;
 using composeui_cad::to_tuple;
 using composeui_cad::VertexItem;
@@ -796,6 +801,41 @@ template <auto LIST> void bind_numbers(nb::class_<DisplayData> &data, const char
   data.def_prop_ro(name, &view_numbers<LIST>, nb::rv_policy::reference_internal);
 }
 
+// A list of numbers, or of rows of numbers
+using NumberView = nb::ndarray<nb::ro, nb::c_contig, nb::device::cpu>;
+
+template <typename Bits> nb::bytes pack_numbers(const NumberView &view)
+{
+  Rows<Bits> rows{std::vector<Bits>(view.size()), view.ndim() == 2 ? view.shape(1) : 1};
+  if (!rows.numbers.empty())
+  {
+    std::memcpy(rows.numbers.data(), view.data(), view.nbytes());
+  }
+  std::string packed;
+  {
+    const nb::gil_scoped_release release;
+    packed = pack_rows(rows);
+  }
+  return nb::bytes(packed.data(), packed.size());
+}
+
+nb::bytes pack_view(const NumberView &view)
+{
+  if (view.ndim() != 1 && view.ndim() != 2)
+  {
+    throw std::invalid_argument("expected a list of numbers or of rows of numbers");
+  }
+  switch (view.itemsize())
+  {
+  case sizeof(std::uint16_t):
+    return pack_numbers<std::uint16_t>(view);
+  case sizeof(std::uint32_t):
+    return pack_numbers<std::uint32_t>(view);
+  default:
+    throw std::invalid_argument("expected numbers of 2 or 4 bytes");
+  }
+}
+
 void bind_display_data(nb::module_ &m)
 {
   auto data = nb::class_<DisplayData>(m, "DisplayData");
@@ -815,6 +855,7 @@ void bind_display_data(nb::module_ &m)
   bind_numbers<&DisplayData::vertex_face_starts>(data, "vertex_face_starts");
   m.def("make_display_data", &composeui_cad::make_display_data,
         nb::call_guard<nb::gil_scoped_release>());
+  m.def("pack_rows", &pack_view);
 }
 
 void bind_operations(nb::module_ &m)

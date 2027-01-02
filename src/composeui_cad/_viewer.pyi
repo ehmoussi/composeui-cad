@@ -43,10 +43,11 @@ class Viewer:
         has_file_colors: bool,
         marks: Sequence[_MarkGroup],
     ) -> None: ...
-    # Rotate around the center of gravity of the surface if the view shows the whole model, else
-    # around the point of the model under this pixel, or the same center beside the model. Hidden
-    # faces do not count. The vertical is the direction of the model that points up: the model turns
-    # around it, and the camera stops above and below the model
+    # Rotate around the center of gravity of the surface if the view shows the whole model, or if it
+    # shows this center and the camera did not come nearer since the last rotation of the whole
+    # model. Else, rotate around the point of the model under this pixel, or the same center beside
+    # the model. Hidden faces do not count. The vertical is the direction of the model that points
+    # up: the model turns around it, and the camera stops above and below the model
     def start_rotation(self, x: int, y: int, vertical: _Vector) -> None: ...
     def rotate(self, x: int, y: int) -> None: ...
     def zoom(self, factor: float) -> None: ...

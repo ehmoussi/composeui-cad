@@ -211,7 +211,9 @@ def test_labels_page_works(repository: Path) -> None:
 
 def test_composeui_page_works(repository: Path) -> None:
     text = (GUIDE / "composeui-view.md").read_text(encoding="utf-8")
-    first_app, groups, click, labels, side, filled_view, last_app = _list_blocks(text, "python")
+    first_app, width, groups, click, labels, side, filled_view, last_app = _list_blocks(
+        text, "python"
+    )
     # As the page says, these lines go at the end of the first method, after the model.
     method, run = first_app.split("\n\n\ncui.run(")
     lines = textwrap.indent(f"{groups}\n{click}\n{labels}\n{side}", " " * 8)
@@ -220,6 +222,7 @@ def test_composeui_page_works(repository: Path) -> None:
     assert output.endswith("runs: 1\n")
 
     method = method[method.index("    def ") :]
+    filled_view = f"{filled_view}\n{textwrap.indent(width, ' ' * 4)}"
     filled_app = f"{first_app.split('@cui')[0]}{filled_view}\n{method}\n\n\ncui.run({run}"
     assert _run_with_display(filled_app, repository) == "runs: 1\n"
     assert _run_with_display(last_app, repository) == "runs: 1\n"

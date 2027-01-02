@@ -12,6 +12,8 @@
   /* how much farther than a face a point still shows, as a share of its distance: the lines lie
      exactly on the triangles, but for the rounding of 32-bit numbers */
   const SAME_DEPTH = 1e-5;
+  /* how much nearer a camera can be that did not zoom: each turn rounds its place */
+  const TURN_ROUNDING = 1e-3;
   /* two places nearer than this on the screen are the same, in pixels */
   const SAME_PLACE = 0.5;
   /* an edge of a group is wider than the others, and a vertex is a larger disk */
@@ -30,8 +32,8 @@
   /* ---- the data ---- */
 
   /* reads the bytes of `encode_model`: the lists follow each other in the same order */
-  /** @param {ArrayBuffer} buffer @returns {CadModel} */
-  function readModel(buffer) {
+  /** @param {ArrayBuffer} buffer @param {Scenes} scenes @returns {CadModel} */
+  function readModel(buffer, scenes) {
     const header = new DataView(buffer);
     /** @param {number} place */
     const count = (place) => header.getUint32(24 + 4 * place, true);
@@ -39,32 +41,34 @@
     const [edges, vertices, edgeFaces, vertexFaces] = [count(4), count(5), count(6), count(7)];
     let at = 56;
     /**
-     * @template {ArrayBufferView} T
-     * @param {new (buffer: ArrayBuffer, at: number, length: number) => T} Type
-     * @param {number} length
+     * @template {Float32Array | Uint32Array | Int16Array} T
+     * @param {new (length: number) => T} Type @param {number} rows @param {number} width
      */
-    const read = (Type, length) => {
-      const list = new Type(buffer, at, length);
+    const unpack = (Type, rows, width = 1) => {
+      const list = scenes.unpackRows(Type, buffer, at, rows, width);
       at += list.byteLength;
       return list;
     };
+    /* a copy, so that nothing keeps the packed bytes of the other lists */
+    /** @param {number} length */
+    const copy = (length) => new Uint8Array(buffer.slice(at, at += length));
     return {
       middle: [header.getFloat64(0, true), header.getFloat64(8, true), header.getFloat64(16, true)],
       faceCount: faces, edgeCount: edges, vertexCount: vertices,
-      points: read(Float32Array, 3 * points),
-      triangles: read(Uint32Array, 3 * triangles),
-      faceStarts: read(Uint32Array, faces + 1),
-      edgePoints: read(Float32Array, 3 * edgePoints),
-      edgeStarts: read(Uint32Array, edges + 1),
-      edgeFaces: read(Uint32Array, edgeFaces),
-      edgeFaceStarts: read(Uint32Array, edges + 1),
-      vertices: read(Float32Array, 3 * vertices),
-      vertexFaces: read(Uint32Array, vertexFaces),
-      vertexFaceStarts: read(Uint32Array, vertices + 1),
+      points: unpack(Float32Array, points, 3),
+      triangles: unpack(Uint32Array, triangles, 3),
+      faceStarts: unpack(Uint32Array, faces + 1),
+      edgePoints: unpack(Float32Array, edgePoints, 3),
+      edgeStarts: unpack(Uint32Array, edges + 1),
+      edgeFaces: unpack(Uint32Array, edgeFaces),
+      edgeFaceStarts: unpack(Uint32Array, edges + 1),
+      vertices: unpack(Float32Array, vertices, 3),
+      vertexFaces: unpack(Uint32Array, vertexFaces),
+      vertexFaceStarts: unpack(Uint32Array, vertices + 1),
       vertexStarts: Uint32Array.from({ length: vertices + 1 }, (_, place) => place),
-      normals: read(Int16Array, 3 * points),
-      faceColors: read(Uint8Array, 4 * faces),
-      smoothEdges: read(Uint8Array, edges),
+      normals: unpack(Int16Array, points, 3),
+      faceColors: copy(4 * faces),
+      smoothEdges: copy(edges),
     };
   }
 
@@ -156,7 +160,8 @@
         if (this.request !== request) return; // another one is wanted since
         this.value = value;
         this.view.show();
-      } catch {
+      } catch (error) {
+        if (this.request === request) console.error(error); // else this data is not wanted anymore
         this.retry(request, () => this.ask());
       }
     }
@@ -363,7 +368,7 @@
       this.id = nameWidget(element);
       this.address = `/_composeui/widget/${this.id}`;
       this.scenes = scenes;
-      this.model = new Load(this, "model", readModel);
+      this.model = new Load(this, "model", (buffer) => readModel(buffer, scenes));
       this.groups = new Load(this, "groups", readGroups);
       this.labels = new Load(this, "labels", readLabels, []); // without them, the model still shows
       /** @type {number[]} */
@@ -380,6 +385,8 @@
       /** @type {string | null} */
       this.camera = null; // what names the camera shown
       this.isFitted = false;
+      /** @type {{ name: string, depth: number } | null} */
+      this.whole = null; // how far the middle was when a turn last started with the whole model
       this.isMoving = false; // the user moved the camera, and the server does not know it yet
       this.timer = 0;
       this.element = element;
@@ -723,6 +730,7 @@
           direction: camera.direction, viewUp: camera.view_up, angle,
           center: this.findMiddle() ?? undefined,
         }), angle);
+        this.whole = null; // a zoom now counts from this view
       }
     }
 
@@ -828,13 +836,40 @@
       return drawn.center;
     }
 
+    /* whether the model turns around its middle, which the view shows. A turn can move a corner of
+       the model out of the view: the center stays the same until the camera comes nearer. `ray`
+       goes through the middle of the view */
+    /**
+     * @param {SceneRay} ray @param {boolean} showsAll
+     * @param {number} width @param {number} height
+     */
+    turnsAroundMiddle(ray, showsAll, width, height) {
+      const center = this.findMiddle();
+      if (this.drawn === null || center === null) return showsAll;
+      const way = this.scenes.along(center, -1, ray.from);
+      /** @param {SceneVector} side */
+      const along = (side) => way[0] * side[0] + way[1] * side[1] + way[2] * side[2];
+      const depth = along(ray.sight);
+      // other faces shown have another center, and a new color has the same one
+      const name = JSON.stringify([this.drawn.name, center]);
+      const last = this.whole?.name === name ? this.whole.depth : null;
+      if (showsAll) {
+        this.whole = { name, depth };
+        return true;
+      }
+      const reach = ray.pixel * depth / 2;
+      return last !== null && depth >= last * (1 - TURN_ROUNDING) &&
+        Math.abs(along(ray.right)) <= width * reach && Math.abs(along(ray.up)) <= height * reach;
+    }
+
     /** @param {number} clientX @param {number} clientY @returns {SceneVector | null} */
     findPivot(clientX, clientY) {
       if (this.drawn === null || this.drawn.model === null) return null;
       const { model, wall } = this.drawn;
       const { x, y, width, height } = this.element.getBoundingClientRect();
       const middle = this.scene.rayAt(x + width / 2, y + height / 2);
-      if (isWhole(model.points, wall.triangles, middle, width, height)) return this.findMiddle();
+      const showsAll = isWhole(model.points, wall.triangles, middle, width, height);
+      if (this.turnsAroundMiddle(middle, showsAll, width, height)) return this.findMiddle();
       const ray = this.scene.rayAt(clientX, clientY);
       const hit = this.findFace(model, wall, ray);
       return hit === null ? this.findMiddle() : this.scenes.along(ray.from, hit.depth, hit.toward);

@@ -4,12 +4,6 @@ What comes next, in no fixed order. Open an
 [issue](https://github.com/ehmoussi/composeui-cad/issues) if you need one of these, or something
 else.
 
-## Before the first release on PyPI
-
-- **ComposeUI 0.8.** `GeometryView` uses a part of ComposeUI that no release has yet. Until 0.8, the
-  project uses the `main` branch of ComposeUI (`[tool.uv.sources]` in `pyproject.toml`). When 0.8 is
-  out, remove this source and set `composeui>=0.8,<0.9` in the extras and in the `dev` group.
-
 ## Planned
 
 - **Interaction:** access to the mouse events and to temporary drawings, so that an app can build

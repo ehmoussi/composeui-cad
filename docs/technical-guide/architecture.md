@@ -50,6 +50,12 @@ number of a face.
   details of a model far from the origin.
 - **`encode_model` makes the bytes once for each model,** also when several users show it. They are
   released with the model.
+- **The bytes have a form that compresses well.** `pack_rows` writes each point as its difference
+  with the one before, and puts the bytes of the same rank together. gzip, which ComposeUI uses for
+  each answer, then makes the answer 1.4 to 2.1 times smaller for the files of 5,000 to 31,000
+  triangles that were measured, and 3.7 times for one of 376,000. A small model stays about the
+  same. The browser gets the exact numbers back with `unpackRows`. ComposeUI defines this form, for
+  its own 3D scenes too.
 
 ## The web view
 
@@ -125,6 +131,7 @@ cpp/core/part_operations.h, .cpp     # changes and checks the parts of a model
 cpp/core/part_measures.h, .cpp       # measures areas, lengths, volumes, and distances
 cpp/core/label_points.h, .cpp        # finds the points of an item that a label can show
 cpp/core/display_data.h, .cpp        # triangles, lines, and colors for a viewer without OCCT
+cpp/core/packed_rows.h, .cpp         # writes these numbers in a form that compresses well
 cpp/core/model_items.h, .cpp         # the parts, faces, edges, and other items that Python sees
 cpp/core/shape_geometry.h, .cpp      # reads outlines, surfaces, and curves for Python
 cpp/core/triangles.h, .cpp           # creates the triangles that the viewer displays

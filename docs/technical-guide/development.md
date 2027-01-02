@@ -170,7 +170,7 @@ examples, the scripts, `docs/screenshots.py`, and the tests. It then runs `make 
 `make js-check` checks the types of the scripts of the web view with the compiler of TypeScript, in
 its strict mode. It changes no script: the browser reads them as they are. Write their types in
 JSDoc comments, and those of the data that the server sends in `js/composeui_cad.d.ts`. The types of
-the page and of the 3D scenes come from ComposeUI, at the commit that `uv.lock` names. The command
+the page and of the 3D scenes come from ComposeUI, at the version that `uv.lock` names. The command
 downloads the compiler and these types into `vendors/`. It works on Linux, without Node.
 
 ## Compare the performance
@@ -207,6 +207,8 @@ make docs         # into docs/_build/html; a warning fails the build
 make screenshots  # the images of docs/images, under Xvfb
 ```
 
+`make screenshots` also needs Chromium, which `make install-browser` installs.
+
 The API reference comes from the docstrings, so the build needs the installed extensions.
 
 ## Send a change
@@ -236,16 +238,14 @@ the package without OCCT on the other systems.
 
 Before the first release:
 
-1. Wait for ComposeUI 0.8, and change the extras, as [the roadmap](../../ROADMAP.md) says. Until
-   then, the install from TestPyPI fails, and the workflow stops before PyPI.
-2. On [PyPI](https://pypi.org/manage/account/publishing/) and on
+1. On [PyPI](https://pypi.org/manage/account/publishing/) and on
    [TestPyPI](https://test.pypi.org/manage/account/publishing/), add a publisher for the project
    `composeui-cad`: the owner `ehmoussi`, the repository `composeui-cad`, the workflow
    `release.yml`, and the environment `pypi` (`testpypi` on TestPyPI).
-3. In the settings of the repository, check that the two environments `pypi` and `testpypi` have a
+2. In the settings of the repository, check that the two environments `pypi` and `testpypi` have a
    reviewer. Allow only the tags `v*` in `pypi`: a tag on another branch runs the workflow of that
    branch.
-4. In `README.md` and `docs/getting-started.md`, replace the build from source with
+3. In `README.md` and `docs/getting-started.md`, replace the build from source with
    `pip install composeui-cad`.
 
 To release a version, for example 0.2.0:

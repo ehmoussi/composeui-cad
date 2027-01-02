@@ -62,6 +62,14 @@ struct ViewerResources
   Handle(MarkedShape) _shape;
 };
 
+// The last rotation that started with the whole model in the view: its center of gravity, and how
+// far this center was. Other faces shown have another center.
+struct WholeView
+{
+  gp_Pnt center;
+  double depth;
+};
+
 // What the viewer knows of the model that it displays, beside its shape
 struct Scene
 {
@@ -80,6 +88,8 @@ struct Scene
   std::optional<Bnd_Box> box;
   // Of the faces shown, once a fit or a rotation needs it
   std::optional<gp_Pnt> gravity_center;
+  // Since the last fit. A viewer that replaces this one starts without it.
+  std::optional<WholeView> whole_view;
 };
 
 // An item of the model under the pointer, and its point there
@@ -131,9 +141,10 @@ public:
 
   void set_style(Style style);
 
-  // Rotate around the center of gravity while the view shows the whole model, else around the point
-  // of the model under the pixel: neither leaves the screen. Beside the model, there is no such
-  // point: rotate around the center of gravity, even outside the view.
+  // Rotate around the center of gravity if the view shows the whole model, or if it shows this
+  // center and the camera did not come nearer since the last rotation of the whole model. Else,
+  // rotate around the point of the model under the pixel: neither leaves the screen. Beside the
+  // model, there is no such point: rotate around the center of gravity, even outside the view.
   // The model turns around the vertical, which stays up on the screen. A camera that leans
   // straightens up first.
   void start_rotation(int x, int y, const gp_Vec &vertical);
@@ -220,6 +231,7 @@ private:
   std::optional<gp_Pnt> find_center(const std::vector<Mesh> &meshes);
 
   gp_Pnt find_pivot(int x, int y);
+  bool turns_around(const gp_Pnt &center, const std::vector<Mesh> &meshes);
 
   std::optional<Pick<FaceNumber>> find_pick(int x, int y);
 

@@ -1361,6 +1361,57 @@ def test_whole_model_turns_around_its_center_of_gravity(qtbot: QtBot, *, on_mode
         assert project(widget, ANTENNA_GRAVITY_CENTER) == approx(center, abs=0.5)
 
 
+@pytest.mark.parametrize("other_opacity", [1, 0], ids=["all faces", "hidden faces"])
+def test_turns_keep_the_center_until_the_user_zooms(qtbot: QtBot, other_opacity: float) -> None:
+    widget = QtCadWidget()
+    qtbot.addWidget(widget)
+    widget.resize(800, 600)
+    widget.set_edges(is_shown=False)
+    model = read_step(ANTENNA_STEP_FILE)
+    widget.set_model(model)
+    # All but the end of the antenna in the box, too small to move the center
+    faces = [*model.faces[:6], *model.faces[7:]]
+    widget.set_groups([FaceGroup(faces, "#0000ff", "#0000ff")], other_opacity=other_opacity)
+    widget.set_side((0, 0, 1), (0, 1, 0))
+    with qtbot.wait_exposed(widget):
+        widget.show()
+    picks: list[Pick] = []
+    widget.clicked.connect(picks.append)
+
+    def turn_from_model(end: QPoint) -> tuple[Vector, tuple[float, float]]:
+        place = _find_place(widget, on_model=True)
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=place)
+        point = picks[-1].point
+        before = project(widget, point)
+        _drag(widget, Qt.MouseButton.LeftButton, place, place + end)
+        return point, before
+
+    def is_cut() -> bool:
+        x, y = project(widget, (0, 0, 200))
+        return not (0 < x < widget.width() and 0 < y < widget.height())
+
+    # Seen from its end, the antenna is short. It leaves the view when it turns, without any zoom.
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(400, 50))
+    assert is_cut()
+    # A new color, as after a click, and a saved image
+    widget.set_groups([FaceGroup(faces, "#ff0000", "#ff0000")], other_opacity=other_opacity)
+    widget.image(2)
+    for end in (QPoint(70, 20), QPoint(-90, -30)):
+        turn_from_model(end)
+        assert project(widget, ANTENNA_GRAVITY_CENTER) == approx((400, 300), abs=0.5)
+
+    # The center leaves the view, at the same distance.
+    _drag(widget, Qt.MouseButton.MiddleButton, QPoint(400, 300), QPoint(860, 300))
+    point, place = turn_from_model(QPoint(40, 20))
+    assert project(widget, point) == approx(place, abs=0.5)
+
+    _fit_with_camera(widget)
+    _drag(widget, Qt.MouseButton.LeftButton, QPoint(400, 300), QPoint(410, 300))
+    _send_wheel(widget, 600)
+    point, place = turn_from_model(QPoint(40, 20))
+    assert project(widget, point) == approx(place, abs=0.5)
+
+
 def test_hidden_faces_do_not_change_the_center_of_the_rotation(qtbot: QtBot) -> None:
     widget = QtCadWidget()
     qtbot.addWidget(widget)

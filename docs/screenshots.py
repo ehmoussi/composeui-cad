@@ -1,7 +1,7 @@
 """Make the images of the documentation (`make screenshots`).
 
-The example app gives its own images. The others show what the code of the user guide finds in the
-example assembly, with the names of the items beside them.
+The example app gives its own images, in a window and in Chromium. The others show what the code of
+the user guide finds in the example assembly, with the names of the items beside them.
 """
 
 from __future__ import annotations
@@ -9,14 +9,18 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import socket
+import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import composeui as cui
+from playwright.sync_api import sync_playwright
 from qtpy.QtCore import QPoint, QRectF, Qt, QTimer
 from qtpy.QtGui import QBitmap, QColor, QFontMetricsF, QImage, QPainter, QRegion
 from qtpy.QtTest import QTest
@@ -34,6 +38,8 @@ if TYPE_CHECKING:
 IMAGES = Path(__file__).parent / "images"
 MODEL = Path(composeui_app.__file__).with_name("shaft_support.step")
 SIZE = (1200, 720)
+#: A page has larger buttons and texts. It keeps the proportions of the window.
+PAGE_SIZE = (1500, 900)
 WAIT_MS = 10
 MAX_WAITS = 3000
 #: The assembly that the app shows as chosen
@@ -67,6 +73,12 @@ def wait_until(condition: Callable[[], bool]) -> None:
     raise TimeoutError(msg)
 
 
+def name_files() -> list[cui.TreeNode]:
+    """Give the files of the repository, without those that a developer downloaded."""
+    names = [path.stem for path in composeui_app.STEP_FILES if "vendors" not in path.parts]
+    return [cui.TreeNode(name) for name in names]
+
+
 def find_name(view: composeui_app.AppView, node: cui.TreePath) -> str | None:
     """Give the name of the assembly of a node."""
     model = view.geometry.cad_model
@@ -79,9 +91,7 @@ def take_app(view: composeui_app.AppView) -> dict[str, QPixmap]:
     view.geometry.failed.connect(failures.append)
     window: QWidget = cast("Any", view.renderer).qt_object.window()
     window.resize(*SIZE)
-    # The files of the repository, without those that a developer downloaded
-    names = [path.stem for path in composeui_app.STEP_FILES if "vendors" not in path.parts]
-    view.sidebar.files.nodes = [cui.TreeNode(name) for name in names]
+    view.sidebar.files.nodes = name_files()
     view.sidebar.files.selected = (MODEL.stem,)
     view.load_file((MODEL.stem,))
     wait_until(lambda: view.geometry.cad_model is not None and not view.loader.is_running)
@@ -116,6 +126,51 @@ def take_view(geometry: cad.GeometryView) -> QPixmap:
     wait_until(lambda: canvas.hovered_pick is not None)
     QTest.qWait(100)
     return widget.grab()
+
+
+def serve_app() -> None:
+    """Serve the example app. The command line of this process has the port."""
+
+    def build() -> composeui_app.AppView:
+        view = composeui_app.AppView()
+        view.sidebar.files.nodes = name_files()
+        return view
+
+    cui.run(build_main_view=build, default_backend=cui.RendererType.WEB)
+
+
+@contextlib.contextmanager
+def start_server() -> Generator[str]:
+    """Serve the example app in another process, and give its address."""
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    code = "from docs.screenshots import serve_app; serve_app()"
+    command = [sys.executable, "-c", code, "--backend", "web", "--port", str(port)]
+    with subprocess.Popen(command, cwd=IMAGES.parents[1]) as server:  # noqa: S603  # It only runs this file.
+        try:
+            for _ in range(MAX_WAITS):
+                with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port)):
+                    break
+                time.sleep(WAIT_MS / 1000)
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.terminate()
+
+
+def take_browser() -> QImage:
+    """Give the example app as Chromium shows it, with the same file as the window."""
+    width, height = PAGE_SIZE
+    with start_server() as address, sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(args=["--use-angle=swiftshader"])
+        page = chromium.new_page(viewport={"width": width, "height": height})
+        page.goto(address)
+        page.get_by_text(MODEL.stem, exact=True).click()
+        page.get_by_text(CHOSEN, exact=True).wait_for()
+        page.wait_for_timeout(1000)
+        content = page.screenshot()
+        chromium.close()
+    return QImage.fromData(content)
 
 
 @dataclass(frozen=True)
@@ -529,7 +584,7 @@ def take_guide() -> dict[str, QImage]:
 def main() -> None:
     """Run the example app, take the images, and write them once all of them are right."""
     views: list[composeui_app.AppView] = []
-    images: dict[str, QImage | QPixmap] = {}
+    images: dict[str, QImage | QPixmap] = {"composeui-app-web.png": take_browser()}
     errors: list[BaseException] = []
 
     def take() -> None:
@@ -560,7 +615,7 @@ def main() -> None:
         cui.run(build_main_view=build, default_backend=cui.RendererType.QT)
     if errors:
         raise errors[0]
-    if not images:
+    if len(images) == 1:
         msg = "The app ended before its images"
         raise RuntimeError(msg)
     IMAGES.mkdir(exist_ok=True)

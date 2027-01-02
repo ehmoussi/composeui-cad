@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gc
 import io
+import itertools
+import struct
 import weakref
 from http import HTTPStatus
 from pathlib import Path
@@ -15,6 +17,7 @@ import pytest
 from PIL import Image, ImageChops
 
 import composeui_cad as cad
+from composeui_cad import _core
 from tests.approx import approx
 from tests.web import WebMainView, look_from, open_page
 
@@ -36,15 +39,18 @@ HTMLCanvasElement.prototype.getContext = function (kind, ...others) {
 NO_LABELS_SCRIPT = """
 Object.defineProperty(window, "ComposeUICad", { get: () => undefined, set: () => {} });
 """
-WATCH_MODELS = """
-window.models = [];
-const { arrayBuffer } = Response.prototype;
-Response.prototype.arrayBuffer = async function () {
-  const buffer = await arrayBuffer.call(this);
-  if (this.url.includes("/data/model")) window.models.push(new WeakRef(buffer));
-  return buffer;
-};
-"""
+WATCH_LISTS = """() => {
+  window.lists = [];
+  window.answers = [];
+  const { scenes } = window.ComposeUI;
+  const unpackRows = scenes.unpackRows;
+  scenes.unpackRows = (...values) => {
+    const list = unpackRows(...values);
+    window.lists.push(new WeakRef(list));
+    window.answers.push(new WeakRef(values[1]));
+    return list;
+  };
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -366,6 +372,58 @@ def test_whole_model_turns_around_its_center_of_gravity(
         assert web.project((5, 5, 5)) == approx((0, 0), abs=1)
 
 
+def test_turns_keep_the_center_until_the_user_zooms(browser: Browser, cube: cad.CadModel) -> None:
+    # The view just shows the whole face in front.
+    camera = look_from((0, -1, 0), (5, 5, 5), 24)
+    with open_page(browser, _look_at_cube(cube, camera=camera)) as web:
+        box = web.read_box()
+
+        def is_cut() -> bool:
+            corners = itertools.product((0, 10), (0, 10), (0, 10))
+            places = [web.project(corner) for corner in corners]
+            return any(abs(x) > box["width"] / 2 or abs(y) > box["height"] / 2 for x, y in places)
+
+        assert not is_cut()
+        _drag(web, (0, 0), (60, box["height"] / 5))
+        assert is_cut()  # A corner left the view, without any zoom.
+        # A click colors a face: the image is a new one, with the same center.
+        web.change(groups={"top": [cube.faces[0]]}, shown_groups=["top"])
+        for end in ((120, 90), (-100, 20)):
+            _drag(web, (30, 60), end)
+            assert web.project((5, 5, 5)) == approx((0, 0), abs=1)
+
+        web.page.mouse.move(*web.place())
+        turned = web.view.camera
+        web.page.mouse.wheel(0, -500)
+        web.wait_until(lambda: web.view.camera != turned)
+        pick = web.click_model(40, 50)
+        start = web.project(pick.point)
+        assert start == approx((40, 50), abs=1)
+        _drag(web, start, (start[0] + 60, start[1] + 40))
+        assert web.project(pick.point) == approx(start, abs=1)
+        assert web.project((5, 5, 5)) != approx((0, 0), abs=5)
+
+
+def test_zoom_counts_from_the_last_fitted_view(browser: Browser) -> None:
+    long = cad.read_step(STEP_FILES / "antenna.step")
+    with open_page(browser, _look_at_cube(long, camera=cui.CameraPreset.TOP)) as web:
+        _drag(web, (0, 0), (0, 20))  # The antenna points to the eye, which is near the center.
+        web.page.mouse.move(0, 0)  # The text at the mouse would change the image.
+        web.page.locator("[data-geometry]").get_by_text("Face:").wait_for(state="hidden")
+        before = web.read_image().tobytes()
+        web.change(camera=cui.CameraPreset.FRONT)
+        web.wait_until(lambda: web.read_image().tobytes() != before)
+        web.page.mouse.move(*web.place())
+        web.page.mouse.wheel(0, -500)
+        web.wait_until(lambda: isinstance(web.view.camera, cui.MeshCamera))
+        end = web.project((0, 0, 200))
+        assert end[1] < -web.read_box()["height"] / 2
+        pick = web.click_model(0, -100)
+        start = web.project(pick.point)
+        _drag(web, start, (start[0] + 60, start[1] + 40))
+        assert web.project(pick.point) == approx(start, abs=1)
+
+
 def test_cut_model_turns_around_the_point_under_the_mouse(
     browser: Browser, cube: cad.CadModel
 ) -> None:
@@ -481,20 +539,54 @@ def test_browser_that_cannot_show_the_view_says_why(
     assert failures == [message]
 
 
+def test_browser_reads_the_exact_numbers_of_the_model(
+    browser: Browser, blocks: cad.CadModel
+) -> None:
+    with open_page(browser, _look_at_cube(blocks, cad_model=None)) as web:
+        web.page.evaluate(WATCH_LISTS)
+        web.change(cad_model=blocks)
+        web.wait_for_model()
+        lists = web.page.evaluate("window.lists.map((list) => Array.from(list.deref()))")
+    data = _core.make_display_data(blocks)
+    expected = (
+        data.points,
+        data.triangles,
+        data.face_starts,
+        data.edge_points,
+        data.edge_starts,
+        data.edge_faces,
+        data.edge_face_starts,
+        data.vertices,
+        data.vertex_faces,
+        data.vertex_face_starts,
+        data.normals,
+    )
+    for numbers, view in zip(lists, expected):
+        kind = f"<{view.nbytes // view.itemsize}{view.format}"
+        assert numbers == list(struct.unpack(kind, view.tobytes()))
+    assert len(lists) == len(expected)
+
+
 def test_browser_releases_a_model_that_the_view_no_longer_shows(
     browser: Browser, cube: cad.CadModel
 ) -> None:
-    with open_page(browser, _look_at_cube(cube), script=WATCH_MODELS) as web:
+    with open_page(browser, _look_at_cube(cube, cad_model=None)) as web:
+        web.page.evaluate(WATCH_LISTS)
 
-        def count_models() -> int:
+        def count_kept(name: str) -> int:
             web.page.request_gc()
-            count = web.page.evaluate("window.models.filter((model) => model.deref()).length")
+            count = web.page.evaluate(
+                "(name) => window[name].filter((it) => it.deref()).length", name
+            )
             assert isinstance(count, int)
             return count
 
-        assert count_models() == 1
+        web.change(cad_model=cube)
+        web.wait_for_model()
+        assert count_kept("lists") > 0
+        web.wait_until(lambda: count_kept("answers") == 0)  # It has the packed lists.
         web.change(cad_model=None)
-        web.wait_until(lambda: count_models() == 0)
+        web.wait_until(lambda: count_kept("lists") == 0)
 
 
 def test_page_asks_again_for_data_that_it_did_not_get(browser: Browser, cube: cad.CadModel) -> None:

@@ -25,6 +25,13 @@ bushing 4976 mm³
 
 **[Get started](getting-started.md)**: install the package, and read a first model.
 
+The same [example app](examples-guide.md) runs in two places:
+
+| A desktop window (Qt) | A browser |
+| --- | --- |
+| ![The example app in a Qt window: the list of files, the model in 3D, and the tree of its parts](images/composeui-app.png) | ![The same app in a browser](images/composeui-app-web.png) |
+| For an app on your own computer | For your team: the server needs no display |
+
 ## Where do you want to use it?
 
 - **In a script or on a server,** without a display: [read a file](user-guide/read.md),
@@ -34,7 +41,8 @@ bushing 4976 mm³
   clicks](user-guide/clicks-and-colors.md), and [write names and distances on
   it](user-guide/labels.md).
 - **In a [ComposeUI](https://github.com/ehmoussi/composeui) app:** [add the 3D
-  view](user-guide/composeui-view.md) to a page. You don't need ComposeUI for the rest.
+  view](user-guide/composeui-view.md) to a page, in a window or in a browser. You don't need
+  ComposeUI for the rest.
 
 ## See what it does
 

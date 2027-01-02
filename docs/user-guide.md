@@ -23,7 +23,7 @@ These pages need no display.
 | Add a 3D view to a Qt app | [Show a model in a Qt window](user-guide/qt-widget.md) |
 | Know what the user clicks, and color it | [React to a click, and color faces](user-guide/clicks-and-colors.md) |
 | Write names and distances on the model | [Write names and distances on the model](user-guide/labels.md) |
-| Add a 3D view to a ComposeUI app | [Show a model in a ComposeUI app](user-guide/composeui-view.md) |
+| Add a 3D view to a ComposeUI app, in a window or in a browser | [Show a model in a ComposeUI app](user-guide/composeui-view.md) |
 
 ## When something is special
 

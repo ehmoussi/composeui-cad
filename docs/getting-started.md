@@ -82,7 +82,15 @@ of its parts:
 uv run python -m examples.composeui_app
 ```
 
-![The example app: the list of files, the model, and the tree of its parts](images/composeui-app.png)
+The same app runs in a browser. Start it with the web backend, then open <http://127.0.0.1:8000>:
+
+```bash
+uv run python -m examples.composeui_app --backend web
+```
+
+| A desktop window (Qt) | A browser |
+| --- | --- |
+| ![The example app in a Qt window: the list of files, the model in 3D, and the tree of its parts](images/composeui-app.png) | ![The same app in a browser](images/composeui-app-web.png) |
 
 ## Choose what to install in your project
 
@@ -99,12 +107,12 @@ use raises an `ImportError` that names the extra:
 | `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a Qt window |
 | `web` | ComposeUI, with its web server | Show a `GeometryView` in a browser |
 
-With Qt, the 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
-[When the 3D view stays empty](user-guide/opengl.md).
+In a browser, the 3D view needs WebGL 2. With Qt, it needs OpenGL. On Windows, the driver of the
+graphics card must provide it: see [When the 3D view stays empty](user-guide/opengl.md).
 
 ## Go on
 
 - The [user guide](user-guide.md) has a page for each thing that you can do.
 - To show a model in your own app, start with [a Qt window](user-guide/qt-widget.md) or [a ComposeUI
-  app](user-guide/composeui-view.md).
+  app](user-guide/composeui-view.md), which also runs in a browser.
 - If your file is damaged, read [Damaged files](user-guide/damaged-files.md).

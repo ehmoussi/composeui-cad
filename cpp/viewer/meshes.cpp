@@ -114,6 +114,23 @@ CameraFrame find_frame(const Graphic3d_Camera &camera)
   return {forward, upward, forward.Crossed(upward), view};
 }
 
+namespace
+{
+
+bool is_in_frame(const gp_XYZ &sight, const CameraFrame &frame)
+{
+  const double depth = sight.Dot(frame.forward); // Negative behind the camera, so outside the view
+  return std::abs(sight.Dot(frame.right)) <= frame.view.X() * depth &&
+         std::abs(sight.Dot(frame.upward)) <= frame.view.Y() * depth;
+}
+
+} // namespace
+
+bool is_in_view(const gp_Pnt &point, const Graphic3d_Camera &camera)
+{
+  return is_in_frame(point.XYZ() - camera.Eye().XYZ(), find_frame(camera));
+}
+
 bool is_whole(const std::vector<Mesh> &meshes, const Graphic3d_Camera &camera)
 {
   const gp_XYZ eye = camera.Eye().XYZ();
@@ -122,11 +139,7 @@ bool is_whole(const std::vector<Mesh> &meshes, const Graphic3d_Camera &camera)
   {
     for (int number = 1; number <= count_nodes(mesh); ++number)
     {
-      const gp_XYZ sight = find_node(mesh, number) - eye;
-      // Negative behind the camera, so outside the view
-      const double depth = sight.Dot(frame.forward);
-      if (std::abs(sight.Dot(frame.right)) > frame.view.X() * depth ||
-          std::abs(sight.Dot(frame.upward)) > frame.view.Y() * depth)
+      if (!is_in_frame(find_node(mesh, number) - eye, frame))
       {
         return false;
       }

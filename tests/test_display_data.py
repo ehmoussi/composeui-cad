@@ -6,6 +6,7 @@ import gc
 import math
 import struct
 import weakref
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Event
@@ -20,7 +21,7 @@ from tests.approx import approx
 from tests.curves import INFINITE_LINE, add_curve
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from typing_extensions import TypeAlias
 
@@ -290,34 +291,79 @@ def test_triangle_of_a_missing_point_is_left_out(tmp_path: Path, in_file: str, a
     assert all(drawing.faces[other.index] for other in model.parts[0].faces)
 
 
-def test_bytes_have_each_list_at_a_multiple_of_its_size(ring: cad.CadModel) -> None:
+@pytest.mark.parametrize(
+    ("kind", "width", "numbers", "expected"),
+    [
+        # The values that ComposeUI gives in its guide and in its tests
+        ("H", 2, (258, 2, 1, 5), "02 ff 02 03 01 fe 00 00"),
+        ("h", 2, (-1, 2, 1, -5), "ff 02 02 f9 ff 00 00 ff"),
+        ("I", 1, (1, 0, 0x01020304), "01 ff 04 00 ff 03 00 ff 02 00 ff 01"),
+        ("f", 1, (1.0, 1.0, -1.0), "00 00 00 00 00 00 80 00 00 3f 00 80"),
+        ("I", 3, (), ""),
+    ],
+    ids=["2 bytes", "negative", "4 bytes", "floats", "empty"],
+)
+def test_packed_rows_have_the_bytes_that_composeui_reads(
+    kind: str, width: int, numbers: tuple[float, ...], expected: str
+) -> None:
+    rows = memoryview(array(kind, numbers))
+    if numbers:
+        cast_bytes = cast("Callable[..., memoryview]", rows.cast("B").cast)
+        rows = cast_bytes(kind, [len(numbers) // width, width])
+    assert _core.pack_rows(rows) == bytes.fromhex(expected)
+
+
+@pytest.mark.parametrize("shape", [(), (1, 2, 2)], ids=["number", "blocks"])
+def test_only_lists_and_rows_are_packed(shape: tuple[int, ...]) -> None:
+    content = memoryview(bytes(4 * math.prod(shape)))
+    with pytest.raises(ValueError, match="a list of numbers or of rows"):
+        _core.pack_rows(content.cast("I", shape))
+
+
+@pytest.mark.parametrize("kind", ["b", "d"])
+def test_numbers_of_another_size_are_refused(kind: str) -> None:
+    with pytest.raises(ValueError, match="2 or 4 bytes"):
+        _core.pack_rows(memoryview(array(kind, [1, 2])))
+
+
+def _unpack(content: bytes, count: int, width: int, size: int) -> bytes:
+    """Return the bytes of the numbers before `pack_rows`, row after row."""
+    length = count * width
+    rows = [[0] * width for _ in range(count)]
+    for column in range(width):
+        value = 0
+        for row in range(count):
+            place = column * count + row
+            step = bytes(content[byte * length + place] for byte in range(size))
+            value = (value + int.from_bytes(step, "little")) % 256**size
+            rows[row][column] = value
+    return b"".join(value.to_bytes(size, "little") for row in rows for value in row)
+
+
+def test_bytes_give_back_each_number(ring: cad.CadModel) -> None:
     content = encode_model(ring)
     data = _core.make_display_data(ring)
     middle, counts = struct.unpack_from("<3d", content), struct.unpack_from("<8I", content, 24)
     points, triangles, faces, edge_points, edges, vertices, edge_faces, vertex_faces = counts
     assert list(middle) == list(data.middle)
     offset = struct.calcsize("<3d8I")
-    for view, count, kind in (
-        (data.points, 3 * points, "f"),
-        (data.triangles, 3 * triangles, "I"),
-        (data.face_starts, faces + 1, "I"),
-        (data.edge_points, 3 * edge_points, "f"),
-        (data.edge_starts, edges + 1, "I"),
-        (data.edge_faces, edge_faces, "I"),
-        (data.edge_face_starts, edges + 1, "I"),
-        (data.vertices, 3 * vertices, "f"),
-        (data.vertex_faces, vertex_faces, "I"),
-        (data.vertex_face_starts, vertices + 1, "I"),
-        (data.normals, 3 * points, "h"),
-        (data.face_colors, 4 * faces, "B"),
-        (data.smooth_edges, edges, "B"),
+    for view, count, width, size in (
+        (data.points, points, 3, 4),
+        (data.triangles, triangles, 3, 4),
+        (data.face_starts, faces + 1, 1, 4),
+        (data.edge_points, edge_points, 3, 4),
+        (data.edge_starts, edges + 1, 1, 4),
+        (data.edge_faces, edge_faces, 1, 4),
+        (data.edge_face_starts, edges + 1, 1, 4),
+        (data.vertices, vertices, 3, 4),
+        (data.vertex_faces, vertex_faces, 1, 4),
+        (data.vertex_face_starts, vertices + 1, 1, 4),
+        (data.normals, points, 3, 2),
     ):
-        size = struct.calcsize(kind)
-        assert offset % size == 0
-        numbers = struct.unpack_from(f"<{count}{kind}", content, offset)
-        assert numbers == struct.unpack(f"<{count}{kind}", view.tobytes())
-        offset += count * size
-    assert offset == len(content)
+        length = count * width * size
+        assert _unpack(content[offset : offset + length], count, width, size) == view.tobytes()
+        offset += length
+    assert content[offset:] == data.face_colors.tobytes() + data.smooth_edges.tobytes()
 
 
 def test_users_of_a_model_share_its_bytes(
