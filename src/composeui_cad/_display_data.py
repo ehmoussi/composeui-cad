@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 import struct
 from array import array
+from io import BytesIO
 from threading import Lock
 from typing import TYPE_CHECKING, Optional
 from weakref import WeakKeyDictionary
@@ -50,9 +51,9 @@ def name_model(model: CadModel) -> str:
 def encode_model(model: CadModel) -> bytes:
     """Return the triangles, the edges, the vertices, and the file colors of a model.
 
-    After the header, the lists follow each other without a gap, in the order of ``_join``: those of
-    4 bytes for each number come first, then those of 2, then those of 1, as a browser reads a
-    number only at a multiple of its size. The numbers are little-endian. ``_core.DisplayData``
+    After the header, the lists follow each other without a gap, in the order of ``_join``. Those of
+    more than one byte for each number have the form of ``_core.pack_rows``: gzip, which the server
+    uses for each answer, then makes those of a large model much smaller. ``_core.DisplayData``
     describes each list.
     """
     encoded = _get_encoded(model)
@@ -74,24 +75,27 @@ def _join(data: _core.DisplayData) -> bytes:
         len(data.edge_faces),
         len(data.vertex_faces),
     )
-    return b"".join(
-        (
-            header,
-            data.points,
-            data.triangles,
-            data.face_starts,
-            data.edge_points,
-            data.edge_starts,
-            data.edge_faces,
-            data.edge_face_starts,
-            data.vertices,
-            data.vertex_faces,
-            data.vertex_face_starts,
-            data.normals,
-            data.face_colors,
-            data.smooth_edges,
-        )
+    rows = (
+        data.points,
+        data.triangles,
+        data.face_starts,
+        data.edge_points,
+        data.edge_starts,
+        data.edge_faces,
+        data.edge_face_starts,
+        data.vertices,
+        data.vertex_faces,
+        data.vertex_face_starts,
+        data.normals,
     )
+    # Each packed list goes as soon as it is written: together, they are as large as the result.
+    content = BytesIO()
+    content.write(header)
+    for numbers in rows:
+        content.write(_core.pack_rows(numbers))
+    content.write(data.face_colors)
+    content.write(data.smooth_edges)
+    return content.getvalue()
 
 
 def encode_groups(model: CadModel, groups: Sequence[Collection[Face | Edge | Vertex]]) -> bytes:

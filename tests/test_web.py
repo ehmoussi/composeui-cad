@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import io
+import struct
 import weakref
 from http import HTTPStatus
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 from PIL import Image, ImageChops
 
 import composeui_cad as cad
+from composeui_cad import _core
 from tests.approx import approx
 from tests.web import WebMainView, look_from, open_page
 
@@ -36,15 +38,18 @@ HTMLCanvasElement.prototype.getContext = function (kind, ...others) {
 NO_LABELS_SCRIPT = """
 Object.defineProperty(window, "ComposeUICad", { get: () => undefined, set: () => {} });
 """
-WATCH_MODELS = """
-window.models = [];
-const { arrayBuffer } = Response.prototype;
-Response.prototype.arrayBuffer = async function () {
-  const buffer = await arrayBuffer.call(this);
-  if (this.url.includes("/data/model")) window.models.push(new WeakRef(buffer));
-  return buffer;
-};
-"""
+WATCH_LISTS = """() => {
+  window.lists = [];
+  window.answers = [];
+  const { scenes } = window.ComposeUI;
+  const unpackRows = scenes.unpackRows;
+  scenes.unpackRows = (...values) => {
+    const list = unpackRows(...values);
+    window.lists.push(new WeakRef(list));
+    window.answers.push(new WeakRef(values[1]));
+    return list;
+  };
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -481,20 +486,54 @@ def test_browser_that_cannot_show_the_view_says_why(
     assert failures == [message]
 
 
+def test_browser_reads_the_exact_numbers_of_the_model(
+    browser: Browser, blocks: cad.CadModel
+) -> None:
+    with open_page(browser, _look_at_cube(blocks, cad_model=None)) as web:
+        web.page.evaluate(WATCH_LISTS)
+        web.change(cad_model=blocks)
+        web.wait_for_model()
+        lists = web.page.evaluate("window.lists.map((list) => Array.from(list.deref()))")
+    data = _core.make_display_data(blocks)
+    expected = (
+        data.points,
+        data.triangles,
+        data.face_starts,
+        data.edge_points,
+        data.edge_starts,
+        data.edge_faces,
+        data.edge_face_starts,
+        data.vertices,
+        data.vertex_faces,
+        data.vertex_face_starts,
+        data.normals,
+    )
+    for numbers, view in zip(lists, expected):
+        kind = f"<{view.nbytes // view.itemsize}{view.format}"
+        assert numbers == list(struct.unpack(kind, view.tobytes()))
+    assert len(lists) == len(expected)
+
+
 def test_browser_releases_a_model_that_the_view_no_longer_shows(
     browser: Browser, cube: cad.CadModel
 ) -> None:
-    with open_page(browser, _look_at_cube(cube), script=WATCH_MODELS) as web:
+    with open_page(browser, _look_at_cube(cube, cad_model=None)) as web:
+        web.page.evaluate(WATCH_LISTS)
 
-        def count_models() -> int:
+        def count_kept(name: str) -> int:
             web.page.request_gc()
-            count = web.page.evaluate("window.models.filter((model) => model.deref()).length")
+            count = web.page.evaluate(
+                "(name) => window[name].filter((it) => it.deref()).length", name
+            )
             assert isinstance(count, int)
             return count
 
-        assert count_models() == 1
+        web.change(cad_model=cube)
+        web.wait_for_model()
+        assert count_kept("lists") > 0
+        web.wait_until(lambda: count_kept("answers") == 0)  # It has the packed lists.
         web.change(cad_model=None)
-        web.wait_until(lambda: count_models() == 0)
+        web.wait_until(lambda: count_kept("lists") == 0)
 
 
 def test_page_asks_again_for_data_that_it_did_not_get(browser: Browser, cube: cad.CadModel) -> None:

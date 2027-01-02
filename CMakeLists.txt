@@ -44,6 +44,7 @@ nanobind_add_module(_core
     cpp/core/missing_shapes.cpp
     cpp/core/model_items.cpp
     cpp/core/occt_threads.cpp
+    cpp/core/packed_rows.cpp
     cpp/core/part_measures.cpp
     cpp/core/part_operations.cpp
     cpp/core/part_reader.cpp

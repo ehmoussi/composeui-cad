@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import composeui_cad as cad
-from composeui_cad import _core
+from composeui_cad._display_data import encode_model
 from scripts.measured_operations import Operation, main
 
 if TYPE_CHECKING:
@@ -36,9 +36,10 @@ def copy_parts(text: str, copies: int) -> str:
 
 def prepare_display() -> Callable[[], object]:
     """Return an operation that prepares a model with curved faces for a browser."""
+    # A model keeps its bytes, so each call needs a new model.
     model = cad.read_step(STEP_FILES / "screw.step")
     model.list_edges()
-    return lambda: _core.make_display_data(model)
+    return lambda: encode_model(model)
 
 
 def list_operations(directory: Path) -> dict[str, Operation]:

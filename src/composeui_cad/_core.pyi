@@ -221,6 +221,10 @@ class DisplayData:
 # It only reads the model.
 def make_display_data(model: CadModel) -> DisplayData: ...
 
+# The same numbers in an order that compresses well, as `pack_rows` of ComposeUI writes them. The
+# numbers have 2 or 4 bytes, in a list or in rows: others raise `ValueError`.
+def pack_rows(rows: memoryview) -> bytes: ...
+
 # These functions do not check the numbers of the parts, faces, edges, and vertices, nor protect the
 # file that they replace.
 def fuse_parts(model: CadModel, groups: list[tuple[str, list[PartNumber]]]) -> CadModel: ...

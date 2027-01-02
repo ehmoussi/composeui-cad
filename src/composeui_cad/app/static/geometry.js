@@ -30,8 +30,8 @@
   /* ---- the data ---- */
 
   /* reads the bytes of `encode_model`: the lists follow each other in the same order */
-  /** @param {ArrayBuffer} buffer @returns {CadModel} */
-  function readModel(buffer) {
+  /** @param {ArrayBuffer} buffer @param {Scenes} scenes @returns {CadModel} */
+  function readModel(buffer, scenes) {
     const header = new DataView(buffer);
     /** @param {number} place */
     const count = (place) => header.getUint32(24 + 4 * place, true);
@@ -39,32 +39,34 @@
     const [edges, vertices, edgeFaces, vertexFaces] = [count(4), count(5), count(6), count(7)];
     let at = 56;
     /**
-     * @template {ArrayBufferView} T
-     * @param {new (buffer: ArrayBuffer, at: number, length: number) => T} Type
-     * @param {number} length
+     * @template {Float32Array | Uint32Array | Int16Array} T
+     * @param {new (length: number) => T} Type @param {number} rows @param {number} width
      */
-    const read = (Type, length) => {
-      const list = new Type(buffer, at, length);
+    const unpack = (Type, rows, width = 1) => {
+      const list = scenes.unpackRows(Type, buffer, at, rows, width);
       at += list.byteLength;
       return list;
     };
+    /* a copy, so that nothing keeps the packed bytes of the other lists */
+    /** @param {number} length */
+    const copy = (length) => new Uint8Array(buffer.slice(at, at += length));
     return {
       middle: [header.getFloat64(0, true), header.getFloat64(8, true), header.getFloat64(16, true)],
       faceCount: faces, edgeCount: edges, vertexCount: vertices,
-      points: read(Float32Array, 3 * points),
-      triangles: read(Uint32Array, 3 * triangles),
-      faceStarts: read(Uint32Array, faces + 1),
-      edgePoints: read(Float32Array, 3 * edgePoints),
-      edgeStarts: read(Uint32Array, edges + 1),
-      edgeFaces: read(Uint32Array, edgeFaces),
-      edgeFaceStarts: read(Uint32Array, edges + 1),
-      vertices: read(Float32Array, 3 * vertices),
-      vertexFaces: read(Uint32Array, vertexFaces),
-      vertexFaceStarts: read(Uint32Array, vertices + 1),
+      points: unpack(Float32Array, points, 3),
+      triangles: unpack(Uint32Array, triangles, 3),
+      faceStarts: unpack(Uint32Array, faces + 1),
+      edgePoints: unpack(Float32Array, edgePoints, 3),
+      edgeStarts: unpack(Uint32Array, edges + 1),
+      edgeFaces: unpack(Uint32Array, edgeFaces),
+      edgeFaceStarts: unpack(Uint32Array, edges + 1),
+      vertices: unpack(Float32Array, vertices, 3),
+      vertexFaces: unpack(Uint32Array, vertexFaces),
+      vertexFaceStarts: unpack(Uint32Array, vertices + 1),
       vertexStarts: Uint32Array.from({ length: vertices + 1 }, (_, place) => place),
-      normals: read(Int16Array, 3 * points),
-      faceColors: read(Uint8Array, 4 * faces),
-      smoothEdges: read(Uint8Array, edges),
+      normals: unpack(Int16Array, points, 3),
+      faceColors: copy(4 * faces),
+      smoothEdges: copy(edges),
     };
   }
 
@@ -156,7 +158,8 @@
         if (this.request !== request) return; // another one is wanted since
         this.value = value;
         this.view.show();
-      } catch {
+      } catch (error) {
+        if (this.request === request) console.error(error); // else this data is not wanted anymore
         this.retry(request, () => this.ask());
       }
     }
@@ -363,7 +366,7 @@
       this.id = nameWidget(element);
       this.address = `/_composeui/widget/${this.id}`;
       this.scenes = scenes;
-      this.model = new Load(this, "model", readModel);
+      this.model = new Load(this, "model", (buffer) => readModel(buffer, scenes));
       this.groups = new Load(this, "groups", readGroups);
       this.labels = new Load(this, "labels", readLabels, []); // without them, the model still shows
       /** @type {number[]} */
