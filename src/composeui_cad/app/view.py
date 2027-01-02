@@ -143,7 +143,7 @@ class GeometryView(EnlargeMixin, View):
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
     #: texts over the model, each with a line to what it names, and the lines of distances. A label
     #: on an item of another model than ``cad_model`` is ignored, but keeps its model in memory: set
-    #: the labels again with a new model. The web backend does not show them yet
+    #: the labels again with a new model
     labels: list[Union[Label, DistanceLabel]] = attrs.field(
         factory=list[Union[Label, DistanceLabel]], metadata={OMIT: True}
     )

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from composeui_cad._labels import Dimension, Mark, PlacedLabel, Shape
     from composeui_cad.viewer import Camera
 
+# `app/static/labels.js` has the same values for a browser: change both together.
 _MARGIN_X, _MARGIN_Y = 7, 3
 _LINE_WIDTH = 1.5
 _EXTENSION_WIDTH = 1.0

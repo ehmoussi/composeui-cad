@@ -68,7 +68,7 @@ widget.set_labels([cad.DistanceLabel(gap, text=f"Gap: {gap.value:.1f} mm")])
 ## In a ComposeUI app
 
 `GeometryView` has the same labels in its `labels` field: see [Write names and distances in a
-ComposeUI app](composeui-view.md#write-names-and-distances). They do not show in a browser yet.
+ComposeUI app](composeui-view.md#write-names-and-distances).
 
 ## Good to know
 

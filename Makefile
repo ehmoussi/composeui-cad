@@ -61,7 +61,7 @@ pyrefly:
 hooks:
 	git config core.hooksPath .githooks
 
-# Chromium, which tests/test_web.py uses. BROWSER_ARGS=--with-deps also installs its system packages
+# Chromium, for the tests of the web view. BROWSER_ARGS=--with-deps also installs its system packages
 BROWSER_ARGS ?=
 
 .PHONY: install-browser

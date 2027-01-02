@@ -1,4 +1,4 @@
-"""Web renderer of the view. Its script, ``static/geometry.js``, draws the model in the browser."""
+"""Web renderer of the view. Its scripts, in ``static``, draw in the browser."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import secrets
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Optional, Union, cast
 
@@ -23,7 +24,9 @@ from composeui.webcore.webrenderer import (
 )
 from typing_extensions import override
 
+from composeui_cad import DistanceLabel
 from composeui_cad._display_data import encode_groups, encode_model, name_model
+from composeui_cad._labels import make_mark
 from composeui_cad._up_axis import turn_up
 from composeui_cad.app.view import make_pick, write_hover_text
 
@@ -32,7 +35,7 @@ if TYPE_CHECKING:
 
     from markupsafe import Markup
 
-    from composeui_cad import CadModel, Edge, Face, Vertex
+    from composeui_cad import CadModel, Edge, Face, Label, Vertex
     from composeui_cad.app.view import GeometryView
 
 # Of a light and of a dark background, as in the Qt widget
@@ -66,15 +69,15 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
     is_labelable = False
     page_files: ClassVar[Optional[WebFiles]] = WebFiles(
         folder=Path(__file__).parent / "static",
-        scripts=("geometry.js",),
+        scripts=("labels.js", "geometry.js"),
         stylesheets=("geometry.css",),
     )
 
     def __init__(self, view: GeometryView) -> None:
         """Draw the fragment again when an attribute of ``view`` that it shows changes."""
         super().__init__(view)
-        # The name of the groups that the page shows, or nothing until it needs them
-        self._groups_name: str | None = None
+        # The names of the groups and of the labels that the page shows, once it needs them
+        self._names: dict[str, str] = {}
         # The page's last move of the camera that the view has, by the page's number
         self._move = 0
         # The model that the page could not show, by its name, and why
@@ -84,6 +87,7 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
                 "cad_model": self._change_model,
                 "groups": self._change_groups,
                 "shown_groups": self._change_groups,
+                "labels": self._change_labels,
             }
         )
         self._refresh_dispatcher.update(
@@ -110,18 +114,23 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
 
     def _change_model(self, view: GeometryView, rendered_object: str, value: object) -> None:
         self._failure = None  # The page tries again, also with the same model.
-        self._change_groups(view, rendered_object, value)
-
-    def _change_groups(self, view: GeometryView, rendered_object: str, value: object) -> None:
-        self._groups_name = None
+        self._names.clear()  # The page shows only the items of this model.
         self._mark_dirty(view, rendered_object, value)
 
-    def _name_groups(self) -> str | None:
-        if self._view.cad_model is None or not self._view.shown_groups:
+    def _change_groups(self, view: GeometryView, rendered_object: str, value: object) -> None:
+        self._names.pop("groups", None)
+        self._mark_dirty(view, rendered_object, value)
+
+    def _change_labels(self, view: GeometryView, rendered_object: str, value: object) -> None:
+        self._names.pop("labels", None)
+        self._mark_dirty(view, rendered_object, value)
+
+    def _name_data(self, name: str) -> str | None:
+        """Return the name of the groups or of the labels, or nothing if the page needs none."""
+        view = self._view
+        if view.cad_model is None or not (view.shown_groups if name == "groups" else view.labels):
             return None
-        if self._groups_name is None:
-            self._groups_name = secrets.token_hex(8)
-        return self._groups_name
+        return self._names.setdefault(name, secrets.token_hex(8))
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -158,7 +167,8 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
         model = view.cad_model
         return {
             "model": None if model is None else name_model(model),
-            "groups": self._name_groups(),
+            "groups": self._name_data("groups"),
+            "labels": self._name_data("labels"),
             "group_colors": [
                 (series_color(place, is_dark=False), series_color(place, is_dark=True))
                 for place in range(len(view.shown_groups))
@@ -203,10 +213,12 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
         view = self._view
         if name == "model":
             return functools.partial(encode_model, self._get_model(version))
-        if name != "groups":
+        if name not in {"groups", "labels"}:
             return None
-        if view.cad_model is None or self._name_groups() != version:
+        if view.cad_model is None or self._name_data(name) != version:
             raise OutdatedDataError
+        if name == "labels":
+            return functools.partial(_encode_labels, view.cad_model, tuple(view.labels))
         groups = [tuple(view.groups.get(group, ())) for group in view.shown_groups]
         return functools.partial(encode_groups, view.cad_model, groups)
 
@@ -286,6 +298,31 @@ class WebGeometryRenderer(WebRenderer["GeometryView"]):
         self._failure = failure
         _LOGGER.warning("The view cannot show the CAD model: %s", _FAILURES[reason])
         self._view.failed.emit(_FAILURES[reason])
+
+
+def _encode_labels(model: CadModel, labels: Sequence[Label | DistanceLabel]) -> bytes:
+    """Return the texts with their points, without those on an item of another model."""
+    marks = [
+        mark
+        for label in labels
+        if isinstance(label, DistanceLabel)
+        or isinstance(label.at, tuple)
+        or label.at.model is model
+        if (mark := make_mark(label)) is not None
+    ]
+    return json.dumps(
+        [
+            {
+                "text": mark.text,
+                "points": mark.points,
+                "color": mark.color,
+                "isDistance": mark.is_distance,
+            }
+            for mark in marks
+            # JSON has no number for the others, which no camera sees.
+            if all(map(math.isfinite, chain.from_iterable(mark.points)))
+        ]
+    ).encode()
 
 
 def _read_vector(form: Mapping[str, str], name: str) -> _Vector:
