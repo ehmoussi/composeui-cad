@@ -95,10 +95,11 @@ use raises an `ImportError` that names the extra:
 | --- | --- | --- |
 | none | nothing more | Read, measure, change, and write models |
 | `qt` | QtPy, PySide6 | `QtCadWidget`, in a Qt app |
-| `ui` | ComposeUI | Define a `GeometryView`, without Qt |
-| `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a ComposeUI app |
+| `ui` | ComposeUI | Define a `GeometryView`, without showing it |
+| `pyside6` | ComposeUI, with PySide6 | Show a `GeometryView` in a Qt window |
+| `web` | ComposeUI, with its web server | Show a `GeometryView` in a browser |
 
-The 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
+With Qt, the 3D view needs OpenGL. On Windows, the driver of the graphics card must provide it: see
 [When the 3D view stays empty](user-guide/opengl.md).
 
 ## Go on

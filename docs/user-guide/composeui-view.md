@@ -1,7 +1,7 @@
 # Show a model in a ComposeUI app
 
-`GeometryView` is a view for [ComposeUI](https://github.com/ehmoussi/composeui) apps. It needs the
-`pyside6` extra:
+`GeometryView` is a view for [ComposeUI](https://github.com/ehmoussi/composeui) apps, in a Qt window
+or in a browser. It needs the `pyside6` extra for Qt, and the `web` extra for a browser:
 
 ```python
 import composeui as cui
@@ -29,13 +29,36 @@ cui.run(build_main_view=AppView, default_backend=cui.RendererType.QT)
 *The view with two [groups](#color-groups-of-faces), and the mouse on a part.*
 
 The user turns the model with the left button, moves it with the middle button, and zooms with the
-wheel. The model stays upright when it turns. The save button writes a PNG image, with the title,
-on a white background and at twice the size of the view. If this fails, the reason is in the Python
-log.
+wheel. The model stays upright when it turns. In a browser, the arrow keys also turn it, and `+` and
+`-` zoom. The save button writes a PNG image, with the title, on a white background and at twice the
+size of the view. With Qt, if this fails, the reason is in the Python log.
 
-> **For now, only the Qt backend shows the view.** It also needs a version of ComposeUI after 0.7.0,
-> which is not released yet. In this repository, `uv sync --group dev` installs it from Git. In
-> another project, give the same Git source as `[tool.uv.sources]` in `pyproject.toml`.
+> **The view needs a version of ComposeUI after 0.7.0,** which is not released yet. In this
+> repository, `uv sync --group dev` installs it from Git. In another project, give the same Git
+> source as `[tool.uv.sources]` in `pyproject.toml`.
+
+## Show it in a browser
+
+The same app runs in a browser, without a change. Save the code above in `app.py`, and start it with
+the web backend:
+
+```bash
+uv run python app.py --backend web
+```
+
+Then open <http://127.0.0.1:8000>. `--port` changes the port. To always use a browser, write
+`default_backend=cui.RendererType.WEB`.
+
+The browser receives the triangles of the model and draws them itself, with WebGL 2. The server
+needs neither OpenGL nor a display. A move of the camera or a new color does not send the model
+again. Each user has an `AppView` of their own, so this example reads the file for each one. To share
+a model between users, read it once, outside `AppView`.
+
+- **[Labels and distances](#write-names-and-distances) do not show yet** in a browser.
+- If the browser cannot draw in 3D, or cannot load the model, it shows a message and your
+  `description` instead of the model, and `failed` emits the reason.
+- The browser receives the whole geometry, as triangles and lines. Do not show a model to a user who
+  must not have it, even if `other_faces` hides a part of it.
 
 The next four examples are lines to add at the end of `__attrs_post_init__`, where `self.geometry`
 is the view.
@@ -72,6 +95,7 @@ vertices. Enter clicks at the center of the view.
 ## Write names and distances
 
 `labels` writes texts on the model, each with a line to what it names, and the lines of distances.
+For now, they show only with Qt.
 A text made with `cui.T` follows the language of the app:
 
 ```python
@@ -152,7 +176,7 @@ the parts.
 ## Good to know
 
 - `failed` emits the reason when the view cannot show the model. The reason is also in the
-  Python log. The view is then empty, and tries
+  Python log. The view is then empty, or shows a message in a browser. It tries
   again when `cad_model` changes. To set the same model again, set `None` first. See [When the 3D
   view stays empty](opengl.md).
 - The view shows an incomplete model without a warning: check
@@ -166,6 +190,6 @@ the parts.
 - `GeometryView` has the names of `MeshView`, the ComposeUI view for meshes, where both do the same.
   It does not show results, such as fields or deformations: use a `MeshView` for them. Both can be
   on the same page. A `MeshView` needs the `vtk` extra of ComposeUI.
-- The `ui` extra installs ComposeUI without Qt: a program can then define the view, but not show it.
+- The `ui` extra installs ComposeUI alone: a program can then define the view, but not show it.
 
 The [API reference](../api/display.md) describes each attribute, such as `edges` or `file_colors`.

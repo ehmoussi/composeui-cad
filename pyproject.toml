@@ -44,9 +44,12 @@ qt = ["qtpy>=2.4.3", "pyside6>=6.10.3"]
 ui = ["composeui>=0.7.1.dev0,<0.8"]
 # The view and its Qt renderer, under the name of ComposeUI's own extra
 pyside6 = ["composeui[pyside6]>=0.7.1.dev0,<0.8"]
+# The view and its web renderer, in the same way
+web = ["composeui[web]>=0.7.1.dev0,<0.8"]
 
 [project.entry-points."composeui.renderers"]
 qt = "composeui_cad.app.qt:RENDERERS"
+web = "composeui_cad.app.web:RENDERERS"
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
@@ -97,7 +100,7 @@ cache-keys = [
 constraint-dependencies = ["certifi>=2026.10.19"]
 
 [tool.uv.sources]
-# Until a release after 0.7.0 has `needs_opengl`.
+# Until a release after 0.7.0 has `needs_opengl` and the 3D scenes of the web.
 composeui = { git = "https://github.com/ehmoussi/composeui", branch = "main" }
 
 [build-system]
@@ -112,9 +115,11 @@ build-backend = "scikit_build_core.build"
 dev = [
     "clang-format>=23.1.8",
     "clang-tidy>=23.1.8",
-    "composeui[pyside6,vtk]>=0.7.1.dev0,<0.8",
+    "composeui[pyside6,vtk,web]>=0.7.1.dev0,<0.8",
     "mypy>=1.19.1",
     "nanobind>=2.15.0",
+    "pillow>=11",
+    "playwright>=1.60.0",
     "pyrefly>=1.5.2",
     "pyright>=1.1.414",
     "pyside6>=6.10.3",

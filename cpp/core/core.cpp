@@ -808,7 +808,11 @@ void bind_display_data(nb::module_ &m)
   bind_numbers<&DisplayData::edge_points>(data, "edge_points");
   bind_numbers<&DisplayData::edge_starts>(data, "edge_starts");
   bind_numbers<&DisplayData::smooth_edges>(data, "smooth_edges");
+  bind_numbers<&DisplayData::edge_faces>(data, "edge_faces");
+  bind_numbers<&DisplayData::edge_face_starts>(data, "edge_face_starts");
   bind_numbers<&DisplayData::vertices>(data, "vertices");
+  bind_numbers<&DisplayData::vertex_faces>(data, "vertex_faces");
+  bind_numbers<&DisplayData::vertex_face_starts>(data, "vertex_face_starts");
   m.def("make_display_data", &composeui_cad::make_display_data,
         nb::call_guard<nb::gil_scoped_release>());
 }

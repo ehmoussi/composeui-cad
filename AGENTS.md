@@ -3,7 +3,7 @@
 `composeui-cad` aims to provide CAD widgets for ComposeUI. The Qt widgets can load and display STEP
 files with their colors, give the face, edge, or vertex that the user clicks, and color groups of
 them. The package also changes, measures, and writes the parts of a model. `GeometryView`
-shows a model in a ComposeUI application with Qt. The web view is not implemented yet.
+shows a model in a ComposeUI application, with Qt or in a browser.
 
 The project is currently an early-stage Python package with two native C++ extensions built with
 nanobind. Both link Open CASCADE Technology (OCCT): `_core` reads, changes, and writes models, and
@@ -31,6 +31,7 @@ make typecheck            # mypy, Pyright, and Pyrefly
 make test-memory-errors   # run the tests on X11 with C++ code that finds its memory errors
 make measure              # compare the work of the main operations with the start of the branch
 make hooks                # check each commit's branch and message
+make install-browser      # Chromium, for tests/test_web.py
 make docs                 # build the documentation site in docs/_build/html
 make screenshots          # make the images of the documentation again
 uv run ruff check         # lint without modifying files
@@ -55,7 +56,7 @@ it.
 
 ```text
 src/composeui_cad/          # Python API: models, operations, measures, and the Qt widget
-src/composeui_cad/app/      # GeometryView, the view for ComposeUI, and its Qt renderer
+src/composeui_cad/app/      # GeometryView, the view for ComposeUI, and its Qt and web renderers
 src/composeui_cad/*.pyi     # type stubs of the two extensions
 cpp/model/                  # the model that _core creates and _viewer displays
 cpp/core/                   # _core extension: reads, changes, measures, and writes, without OpenGL
@@ -87,8 +88,8 @@ CMakeLists.txt, occt.mk     # build of the extensions, and of OCCT
   libraries: it then loads on its first use.
 - **`import composeui_cad` does not import Qt.** The optional `qt` and `pyside6` extras install it.
   Only the widget module and `app/qt.py` import it.
-- **Only `composeui_cad.app` imports ComposeUI,** the optional `ui` and `pyside6` extras. The widget
-  and the geometry work without it. `app/view.py` imports no toolkit.
+- **Only `composeui_cad.app` imports ComposeUI,** the optional `ui`, `pyside6`, and `web` extras. The
+  widget and the geometry work without it. `app/view.py` imports no toolkit.
 - **ComposeUI imports `app/qt.py` at the start of a Qt application that contains a `GeometryView`,**
   before the first widget, also for a page that the user never opens. On X11, this module selects
   EGL. Its renderer imports the widget and the viewer's libraries only when the view first shows.

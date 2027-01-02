@@ -56,6 +56,15 @@ class GeometryPick:
     part: Optional[Part] = None
 
 
+def make_pick(
+    view: GeometryView, item: Face | Edge | Vertex, point: tuple[float, float, float]
+) -> GeometryPick:
+    """Find the groups and the part of an item that the user clicked."""
+    groups = tuple(name for name, items in view.groups.items() if item in items)
+    group = next((name for name in reversed(view.shown_groups) if name in groups), None)
+    return GeometryPick(item, point, group, groups, next(iter(item.list_parts()), None))
+
+
 def write_hover_text(
     texts: Mapping[str, str],
     item: tuple[str, int],
@@ -100,14 +109,15 @@ def _check_hover_texts(
 class GeometryView(EnlargeMixin, View):
     """An interactive 3D view of a CAD model.
 
-    Only the Qt backend shows it, with the ``pyside6`` extra. The user rotates the model with the
-    left button, moves it with the middle button, and zooms with the wheel. ``clicked`` emits the
-    face that the user clicks, or the edge or the vertex if ``pickable`` has them. A saved study
-    contains ``camera``, ``shown_groups``, and ``other_faces``, not the model,
-    ``groups``, nor ``labels``.
+    The Qt backend shows it, with the ``pyside6`` extra, and the web backend, with the ``web``
+    extra. The user rotates the model with the left button, moves it with the middle button, and
+    zooms with the wheel. ``clicked`` emits the face that the user clicks, or the edge or the vertex
+    if ``pickable`` has them. A saved study contains ``camera``, ``shown_groups``, and
+    ``other_faces``, not the model, ``groups``, nor ``labels``.
 
-    The view works on Linux, on Wayland and on X11, and on Windows with the driver of the graphics
-    card. ``failed`` tells when the view cannot show the model.
+    With Qt, the view works on Linux, on Wayland and on X11, and on Windows with the driver of the
+    graphics card. On the web, the browser draws the model, and needs WebGL 2. ``failed`` tells when
+    the view cannot show the model.
     """
 
     can_fill = True
@@ -133,7 +143,7 @@ class GeometryView(EnlargeMixin, View):
     other_faces: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
     #: texts over the model, each with a line to what it names, and the lines of distances. A label
     #: on an item of another model than ``cad_model`` is ignored, but keeps its model in memory: set
-    #: the labels again with a new model
+    #: the labels again with a new model. The web backend does not show them yet
     labels: list[Union[Label, DistanceLabel]] = attrs.field(
         factory=list[Union[Label, DistanceLabel]], metadata={OMIT: True}
     )
@@ -193,8 +203,8 @@ class GeometryView(EnlargeMixin, View):
     #: the user clicked an item of ``pickable`` without a drag, or pressed Enter, which picks at the
     #: center
     clicked: Signal[GeometryPick] = attrs.Factory(Signal[GeometryPick])
-    #: the view cannot show the model; it emits the reason. The view is then empty. A new
-    #: ``cad_model`` tries again.
+    #: the view cannot show the model; it emits the reason. With Qt, the view is then empty. In a
+    #: browser, it shows a message and ``description``. A new ``cad_model`` tries again.
     #: It does not emit for a model that is already replaced
     failed: Signal[str] = attrs.Factory(Signal[str])
 

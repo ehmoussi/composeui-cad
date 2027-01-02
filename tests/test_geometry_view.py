@@ -611,20 +611,35 @@ def test_view_does_not_draw_a_model_that_it_could_not_remove(
     assert len(messages) == 1
 
 
-def test_view_can_be_declared_with_a_model(qtbot: QtBot) -> None:
-    cad_model = read_step(SCREW_STEP_FILE)
+def test_view_can_be_declared_with_a_model() -> None:
+    # ComposeUI keeps each class of views, so this model lives until the process ends. In the
+    # process of the tests, nanobind would sometimes report it as a leak.
+    script = """
+import composeui as cui
+from qtpy.QtWidgets import QApplication
+from composeui_cad import QtCadWidget, read_step
+from composeui_cad.app import GeometryView
 
-    @cui.define_view
-    class MainView(cui.MainView):
-        # ComposeUI copies the arguments of `child`.
-        geometry: GeometryView = cui.child(GeometryView, cad_model=cad_model)
+cad_model = read_step(sys.argv[2])
 
-    main_view = MainView()
-    assert main_view.geometry.cad_model is cad_model
-    _window, widget = _show(qtbot, main_view)
-    shown = widget.grabFramebuffer()
-    main_view.geometry.cad_model = None
-    assert widget.grabFramebuffer() != shown
+@cui.define_view
+class MainView(cui.MainView):
+    # ComposeUI copies the arguments of `child`.
+    geometry: GeometryView = cui.child(GeometryView, cad_model=cad_model)
+
+app = QApplication([])
+main_view = MainView()
+assert main_view.geometry.cad_model is cad_model
+main_view.render(cui.RendererType.QT)
+window = main_view.renderer.qt_object
+window.show()
+assert QTest.qWaitForWindowExposed(window, 5000)
+widget = window.findChild(QtCadWidget)
+shown = widget.grabFramebuffer()
+main_view.geometry.cad_model = None
+assert widget.grabFramebuffer() != shown
+"""
+    _run_child(WAIT_FOR + script, str(SCREW_STEP_FILE))
 
 
 def test_saved_study_omits_the_view_state(tmp_path: Path) -> None:

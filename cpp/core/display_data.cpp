@@ -8,9 +8,11 @@
 #include "model/occt_handle.h"
 #include "model/part_faces.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -156,6 +158,12 @@ void add_faces(DisplayData &data, const CadModel &model, const gp_XYZ &middle)
   data.face_starts.push_back(static_cast<std::uint32_t>(data.triangles.size()));
 }
 
+void add_numbers(std::vector<std::uint32_t> &list, const std::vector<FaceNumber> &faces)
+{
+  std::transform(faces.begin(), faces.end(), std::back_inserter(list),
+                 [](FaceNumber face) { return static_cast<std::uint32_t>(face.value()); });
+}
+
 void add_edges(DisplayData &data, const EdgeIndex &edges, const gp_XYZ &middle)
 {
   for (const TopoDS_Shape &shape : edges.shapes())
@@ -171,6 +179,31 @@ void add_edges(DisplayData &data, const EdgeIndex &edges, const gp_XYZ &middle)
   data.edge_starts.push_back(static_cast<std::uint32_t>(data.edge_points.size()));
 }
 
+void add_vertices(DisplayData &data, const VertexIndex &vertices, const gp_XYZ &middle)
+{
+  for (const TopoDS_Shape &vertex : vertices.shapes())
+  {
+    data.vertices.push_back(to_float(BRep_Tool::Pnt(TopoDS::Vertex(vertex)).XYZ() - middle));
+  }
+}
+
+// Which faces have each edge and each vertex: an edge shows with its faces.
+void add_neighbors(DisplayData &data, const Boundaries &boundaries)
+{
+  for (EdgeNumber edge; boundaries.edges().has(edge); ++edge)
+  {
+    data.edge_face_starts.push_back(static_cast<std::uint32_t>(data.edge_faces.size()));
+    add_numbers(data.edge_faces, boundaries.faces_of_edge(edge));
+  }
+  data.edge_face_starts.push_back(static_cast<std::uint32_t>(data.edge_faces.size()));
+  for (VertexNumber vertex; boundaries.vertices().has(vertex); ++vertex)
+  {
+    data.vertex_face_starts.push_back(static_cast<std::uint32_t>(data.vertex_faces.size()));
+    add_numbers(data.vertex_faces, boundaries.faces_of_vertex(vertex));
+  }
+  data.vertex_face_starts.push_back(static_cast<std::uint32_t>(data.vertex_faces.size()));
+}
+
 } // namespace
 
 DisplayData make_display_data(const CadModel &model)
@@ -180,10 +213,8 @@ DisplayData make_display_data(const CadModel &model)
   data.middle = {middle.X(), middle.Y(), middle.Z()};
   add_faces(data, model, middle);
   add_edges(data, model.boundaries().edges(), middle);
-  for (const TopoDS_Shape &vertex : model.boundaries().vertices().shapes())
-  {
-    data.vertices.push_back(to_float(BRep_Tool::Pnt(TopoDS::Vertex(vertex)).XYZ() - middle));
-  }
+  add_vertices(data, model.boundaries().vertices(), middle);
+  add_neighbors(data, model.boundaries());
   return data;
 }
 

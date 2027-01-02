@@ -36,8 +36,14 @@ struct DisplayData
   std::vector<std::uint32_t> edge_starts;
   // 1 for an edge where the surface continues smoothly, which a viewer does not draw, else 0
   std::vector<std::uint8_t> smooth_edges;
+  // The faces of each edge, one edge after the other, and the place of the first one of each
+  std::vector<std::uint32_t> edge_faces;
+  std::vector<std::uint32_t> edge_face_starts;
   // The points of the vertices
   std::vector<FloatPoint> vertices;
+  // The faces of each vertex, in the same way
+  std::vector<std::uint32_t> vertex_faces;
+  std::vector<std::uint32_t> vertex_face_starts;
 };
 
 // It only reads the model, also its triangles: other threads can use them at the same time.

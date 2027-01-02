@@ -33,6 +33,9 @@ code before the fix, for the intended reason.
   public attributes.
 - **Native behavior:** the Python API. Check return values, types, errors, and edge cases with
   expected results that do not come from the code under test.
+- **Web view:** a page in Chromium, with `open_page` of `tests/web.py`. Act with the mouse of the
+  page. Assert on its pixels, and on the signals of the view. Requests that a page never sends, such
+  as a false number, go to the server directly.
 - **Qt platform or OpenGL integration:** a child process for each case. Qt reads
   `QT_QPA_PLATFORM` when the application starts, and `QT_XCB_GL_INTEGRATION` when it first needs
   OpenGL. Set or remove them explicitly: a child process inherits `xcb` or `wayland` from its

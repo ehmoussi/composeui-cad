@@ -1,6 +1,8 @@
 # When the 3D view stays empty
 
-The 3D view needs OpenGL. If it cannot start, `QtCadWidget` emits `initialization_failed`, and
+With Qt, the 3D view needs OpenGL. [In a browser](#in-a-browser), it needs WebGL 2.
+
+If the view cannot start with Qt, `QtCadWidget` emits `initialization_failed`, and
 `GeometryView` emits `failed`. On X11 and on Windows, the message says what to check. If Qt
 gives no context that the view can use, a retry cannot fix it: correct the cause, then restart the
 app.
@@ -38,6 +40,12 @@ On X11, this import sets the environment variable `QT_XCB_GL_INTEGRATION` to `xc
 already has a value. The choice also applies to the other OpenGL widgets of the app, and to the
 programs that it starts. With `import composeui_cad as cad`, it happens at the first use of
 `cad.QtCadWidget`.
+
+## In a browser
+
+The browser draws the model, so the server needs no OpenGL. If the browser has no WebGL 2, or cannot
+load the model, the page shows a message, and `GeometryView` emits `failed`. Use a browser that has
+WebGL 2, or turn on its graphics acceleration.
 
 ## After an error
 

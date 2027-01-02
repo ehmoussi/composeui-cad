@@ -12,7 +12,8 @@ else.
 
 ## Planned
 
-- **The web:** `GeometryView` in a ComposeUI app that runs in a browser.
+- **The web:** the labels and the distances of `GeometryView` in a browser. It shows the rest
+  already.
 - **Interaction:** access to the mouse events and to temporary drawings, so that an app can build
   its own tools.
 
