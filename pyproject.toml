@@ -41,11 +41,11 @@ Changelog = "https://github.com/ehmoussi/composeui-cad/blob/main/CHANGELOG.md"
 qt = ["qtpy>=2.4.3", "pyside6>=6.10.3"]
 # The view for ComposeUI. Below 0.8: a minor version can change the classes that the renderer uses.
 # After 0.7.0, which does not prepare OpenGL for the views of other packages.
-ui = ["composeui>=0.7.1.dev213,<0.8"]
+ui = ["composeui>=0.8,<0.9"]
 # The view and its Qt renderer, under the name of ComposeUI's own extra
-pyside6 = ["composeui[pyside6]>=0.7.1.dev213,<0.8"]
+pyside6 = ["composeui[pyside6]>=0.8,<0.9"]
 # The view and its web renderer, in the same way
-web = ["composeui[web]>=0.7.1.dev213,<0.8"]
+web = ["composeui[web]>=0.8,<0.9"]
 
 [project.entry-points."composeui.renderers"]
 qt = "composeui_cad.app.qt:RENDERERS"
@@ -74,7 +74,7 @@ before-build = "pip install delvewheel"
 repair-wheel-command = "delvewheel repair --add-path vendors/occt-egl-install/bin -w {dest_dir} {wheel}"
 # `make test` needs Linux: here, the tests use the wheel.
 test-requires = [
-    "composeui[pyside6,vtk] @ git+https://github.com/ehmoussi/composeui@main",
+    "composeui[pyside6,vtk]>=0.8,<0.9",
     "pytest",
     "pytest-cov",
     "pytest-qt",
@@ -99,10 +99,6 @@ cache-keys = [
 ]
 constraint-dependencies = ["certifi>=2026.10.19"]
 
-[tool.uv.sources]
-# Until a release after 0.7.0 has `needs_opengl` and the 3D scenes of the web.
-composeui = { git = "https://github.com/ehmoussi/composeui", branch = "main" }
-
 [build-system]
 requires = [
     "scikit-build-core>=0.12",
@@ -115,7 +111,7 @@ build-backend = "scikit_build_core.build"
 dev = [
     "clang-format>=23.1.8",
     "clang-tidy>=23.1.8",
-    "composeui[pyside6,vtk,web]>=0.7.1.dev213,<0.8",
+    "composeui[pyside6,vtk,web]>=0.8,<0.9",
     "mypy>=1.19.1",
     "nanobind>=2.15.0",
     "pillow>=11",

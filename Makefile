@@ -73,11 +73,11 @@ $(TSC_DIR)/lib/tsc:
 # a command that fails leaves no file that the next run would take as complete
 .DELETE_ON_ERROR:
 
-# The types that ComposeUI gives to its scripts, at the commit that uv.lock names. Each commit has
+# The types that ComposeUI gives to its scripts, at the version that uv.lock names. Each version has
 # its folder, and the link of js/tsconfig.json goes to the last one.
-COMPOSEUI_COMMIT := $(shell sed -n 's/^source = .*composeui?.*\#\([0-9a-f]*\)".*/\1/p' uv.lock)
-COMPOSEUI_URL := https://raw.githubusercontent.com/ehmoussi/composeui/$(COMPOSEUI_COMMIT)/js
-COMPOSEUI_TYPES := vendors/composeui-types-$(COMPOSEUI_COMMIT)
+COMPOSEUI_VERSION := $(shell sed -n '/^name = "composeui"$$/{n;s/^version = "\(.*\)"/\1/p;}' uv.lock)
+COMPOSEUI_URL := https://raw.githubusercontent.com/ehmoussi/composeui/v$(COMPOSEUI_VERSION)/js
+COMPOSEUI_TYPES := vendors/composeui-types-$(COMPOSEUI_VERSION)
 
 $(COMPOSEUI_TYPES)/%.d.ts:
 	curl -fsSL --retry 3 --create-dirs -o $@.$$$$ $(COMPOSEUI_URL)/$*.d.ts && mv $@.$$$$ $@

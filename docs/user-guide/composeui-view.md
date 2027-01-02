@@ -33,10 +33,6 @@ wheel. The model stays upright when it turns. In a browser, the arrow keys also 
 `-` zoom. The save button writes a PNG image, with the title and the labels, on a white background
 and at twice the size of the view. With Qt, if this fails, the reason is in the Python log.
 
-> **The view needs a version of ComposeUI after 0.7.0,** which is not released yet. In this
-> repository, `uv sync --group dev` installs it from Git. In another project, give the same Git
-> source as `[tool.uv.sources]` in `pyproject.toml`.
-
 ## Show it in a browser
 
 The same app runs in a browser, without a change. Save the code above in `app.py`, and start it with

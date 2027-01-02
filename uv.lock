@@ -522,8 +522,8 @@ wheels = [
 
 [[package]]
 name = "composeui"
-version = "0.7.1.dev213+gdeb236842"
-source = { git = "https://github.com/ehmoussi/composeui?branch=main#deb2368424d948ec94d897ac61d15401b82d9f24" }
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
     { name = "cattrs", version = "25.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
@@ -532,6 +532,10 @@ dependencies = [
     { name = "narwhals", version = "2.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "narwhals", version = "2.31.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/79/05/f00037cc847b45e5c83d9aeb5116f52f628879a44404dee9ec28fbad7348/composeui-0.8.0.tar.gz", hash = "sha256:1de126ee5382deb68a24bb66cd41502a975f6833def48de495ba65552a76fa1d", size = 5994620, upload-time = "2027-01-02T18:29:45.756Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3f/d1/69bc466885b6ca5082afbe8fcab60c61e46a71a3c66ddbe2cdc84cd035d8/composeui-0.8.0-py3-none-any.whl", hash = "sha256:15832a96c18200776ae3df1ed265c15dc6c995131c1ed99ebb887680e1f83cda", size = 2365905, upload-time = "2027-01-02T18:29:44.112Z" },
 ]
 
 [package.optional-dependencies]
@@ -633,9 +637,9 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "composeui", marker = "extra == 'ui'", git = "https://github.com/ehmoussi/composeui?branch=main" },
-    { name = "composeui", extras = ["pyside6"], marker = "extra == 'pyside6'", git = "https://github.com/ehmoussi/composeui?branch=main" },
-    { name = "composeui", extras = ["web"], marker = "extra == 'web'", git = "https://github.com/ehmoussi/composeui?branch=main" },
+    { name = "composeui", marker = "extra == 'ui'", specifier = ">=0.8,<0.9" },
+    { name = "composeui", extras = ["pyside6"], marker = "extra == 'pyside6'", specifier = ">=0.8,<0.9" },
+    { name = "composeui", extras = ["web"], marker = "extra == 'web'", specifier = ">=0.8,<0.9" },
     { name = "pyside6", marker = "extra == 'qt'", specifier = ">=6.10.3" },
     { name = "qtpy", marker = "extra == 'qt'", specifier = ">=2.4.3" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
@@ -646,7 +650,7 @@ provides-extras = ["qt", "ui", "pyside6", "web"]
 dev = [
     { name = "clang-format", specifier = ">=23.1.8" },
     { name = "clang-tidy", specifier = ">=23.1.8" },
-    { name = "composeui", extras = ["pyside6", "vtk", "web"], git = "https://github.com/ehmoussi/composeui?branch=main" },
+    { name = "composeui", extras = ["pyside6", "vtk", "web"], specifier = ">=0.8,<0.9" },
     { name = "mypy", specifier = ">=1.19.1" },
     { name = "nanobind", specifier = ">=2.15.0" },
     { name = "pillow", specifier = ">=11" },
