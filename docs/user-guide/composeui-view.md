@@ -45,6 +45,11 @@ uv run python app.py --backend web
 Then open <http://127.0.0.1:8000>. `--port` changes the port. To always use a browser, write
 `default_backend=cui.RendererType.WEB`.
 
+![The example app in a browser](../images/composeui-app-web.png)
+
+*The [example app](../examples-guide.md#a-composeui-app), which adds a list of files and the tree of
+the parts.*
+
 By default, ComposeUI shows the page as a narrow column in the middle of the window. To give the
 model the whole width, add this line to your `MainView`. It changes nothing with Qt:
 

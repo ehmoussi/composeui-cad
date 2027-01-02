@@ -207,6 +207,8 @@ make docs         # into docs/_build/html; a warning fails the build
 make screenshots  # the images of docs/images, under Xvfb
 ```
 
+`make screenshots` also needs Chromium, which `make install-browser` installs.
+
 The API reference comes from the docstrings, so the build needs the installed extensions.
 
 ## Send a change

@@ -27,6 +27,10 @@ uv run python -m examples.composeui_app --backend web
 
 Then open <http://127.0.0.1:8000>.
 
+| A desktop window (Qt) | A browser |
+| --- | --- |
+| ![The example app in a Qt window: the list of files, the model in 3D, and the tree of its parts](images/composeui-app.png) | ![The same app in a browser](images/composeui-app-web.png) |
+
 ## A Qt window
 
 `qt_window.py` uses `QtCadWidget` without ComposeUI, and reads the files on a thread. Press Space

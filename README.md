@@ -14,7 +14,12 @@ library behind it.
 > **Status:** pre-alpha. It works on Linux and Windows. The API can change in any release. The next
 > steps are on [the roadmap][roadmap].
 
-![An app made with ComposeUI CAD: the list of files, the model in 3D, and the tree of its parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/composeui-app.png)
+The same app runs in two places:
+
+| A desktop window (Qt) | A browser |
+| --- | --- |
+| ![The example app in a Qt window: the list of files, the model in 3D, and the tree of its parts](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/composeui-app.png) | ![The same app in a browser](https://raw.githubusercontent.com/ehmoussi/composeui-cad/main/docs/images/composeui-app-web.png) |
+| For an app on your own computer | For your team: the server needs no display |
 
 *The [example app][examples]. It shows the model, measures the part that you choose, and fuses
 parts.*
@@ -78,8 +83,14 @@ uv sync --group dev
 uv run python -m examples.composeui_app
 ```
 
-The last command opens the app of the picture: choose `shaft_support` in its list. [Getting
-started][start] goes on from there.
+The last command opens the app of the pictures: choose `shaft_support` in its list. To see it in a
+browser, start it with the web backend, then open <http://127.0.0.1:8000>:
+
+```bash
+uv run python -m examples.composeui_app --backend web
+```
+
+[Getting started][start] goes on from there.
 
 ## Documentation
 

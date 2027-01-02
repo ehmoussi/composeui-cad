@@ -25,6 +25,13 @@ bushing 4976 mm³
 
 **[Get started](getting-started.md)**: install the package, and read a first model.
 
+The same [example app](examples-guide.md) runs in two places:
+
+| A desktop window (Qt) | A browser |
+| --- | --- |
+| ![The example app in a Qt window: the list of files, the model in 3D, and the tree of its parts](images/composeui-app.png) | ![The same app in a browser](images/composeui-app-web.png) |
+| For an app on your own computer | For your team: the server needs no display |
+
 ## Where do you want to use it?
 
 - **In a script or on a server,** without a display: [read a file](user-guide/read.md),
