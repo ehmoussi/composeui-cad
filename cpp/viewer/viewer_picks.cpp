@@ -1,5 +1,6 @@
 #include "viewer/native_viewer.h"
 
+#include "model/edge_lines.h"
 #include "model/model_edges.h"
 #include "model/number.h"
 #include "viewer/face_wall.h"

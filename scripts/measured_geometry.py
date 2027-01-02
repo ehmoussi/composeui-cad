@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import composeui_cad as cad
+from composeui_cad import _core
 from scripts.measured_operations import Operation, main
 
 if TYPE_CHECKING:
@@ -31,6 +32,13 @@ def copy_parts(text: str, copies: int) -> str:
 
     parts = "".join(shift(copy) for copy in range(copies))
     return text[:start] + parts + text[end:]
+
+
+def prepare_display() -> Callable[[], object]:
+    """Return an operation that prepares a model with curved faces for a browser."""
+    model = cad.read_step(STEP_FILES / "screw.step")
+    model.list_edges()
+    return lambda: _core.make_display_data(model)
 
 
 def list_operations(directory: Path) -> dict[str, Operation]:
@@ -84,6 +92,7 @@ def list_operations(directory: Path) -> dict[str, Operation]:
         "cut parts": Operation(cut_parts, calls=2),
         "move parts": Operation(move_parts, calls=4),
         "move parts again": Operation(move_parts_again, calls=4),
+        "prepare for a browser": Operation(prepare_display, calls=4),
         "measure an area and a volume": Operation(measure, calls=2),
     }
 

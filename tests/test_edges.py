@@ -11,6 +11,7 @@ import pytest
 
 import composeui_cad as cad
 from tests.approx import approx
+from tests.curves import INFINITE_LINE, add_curve
 
 if TYPE_CHECKING:
     from typing_extensions import TypeAlias
@@ -225,20 +226,8 @@ def test_types_of_the_values_can_be_read() -> None:
     assert cad.Curve == Union[cad.Line, cad.Circle, cad.Ellipse, cad.OtherCurve]
 
 
-def _add_curve(tmp_path: Path, entities: str) -> cad.CadModel:
-    """Add a curve, whose entity is ``#9002``, beside the large cube of a file."""
-    content = (STEP_FILES / "nested.step").read_text(encoding="utf-8")
-    end = "ENDSEC;\nEND-ISO"
-    assert (content.count("(#11,#37)"), content.count(end)) == (1, 1)
-    content = content.replace("(#11,#37)", "(#11,#37,#9001)")
-    entities = "#9001 = GEOMETRIC_CURVE_SET('',(#9002));\n" + entities
-    path = tmp_path / "curve.step"
-    path.write_text(content.replace(end, entities + end), encoding="utf-8")
-    return cad.read_step(path)
-
-
 def test_ellipse_beside_a_solid(tmp_path: Path) -> None:
-    model = _add_curve(
+    model = add_curve(
         tmp_path,
         """#9002 = ELLIPSE('',#9003,5.,3.);
 #9003 = AXIS2_PLACEMENT_3D('',#9004,#9005,#9006);
@@ -259,14 +248,7 @@ def test_ellipse_beside_a_solid(tmp_path: Path) -> None:
 
 
 def test_line_without_an_end_has_no_length(tmp_path: Path) -> None:
-    model = _add_curve(
-        tmp_path,
-        """#9002 = LINE('',#9003,#9004);
-#9003 = CARTESIAN_POINT('',(1.,2.,30.));
-#9004 = VECTOR('',#9005,1.);
-#9005 = DIRECTION('',(0.,0.,1.));
-""",
-    )
+    model = add_curve(tmp_path, INFINITE_LINE)
     (edge,) = [edge for edge in model.list_edges() if not edge.list_faces()]
     assert edge.list_vertices() == ()
     with pytest.raises(RuntimeError, match="no end"):

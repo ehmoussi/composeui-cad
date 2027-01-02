@@ -1,12 +1,12 @@
 #include "viewer/style.h"
 
+#include "model/edge_lines.h"
 #include "model/model.h"
 #include "model/model_edges.h"
 #include "model/number.h"
 #include "model/occt_handle.h"
 #include "model/part_faces.h"
 #include "viewer/marked_shape.h"
-#include "viewer/near_items.h"
 
 #include <algorithm>
 #include <array>

@@ -6,27 +6,13 @@
 #include <tuple>
 #include <vector>
 
-#include <BRep_Tool.hxx>
-#include <GeomAbs_Shape.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Standard_Handle.hxx>
-#include <TopoDS_Edge.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_XYZ.hxx>
 
 namespace composeui_cad
 {
-
-// The points of the line that the viewer draws for an edge. They are corners of the triangles of
-// its faces, so the line lies exactly on them.
-std::vector<gp_Pnt> list_points(const TopoDS_Edge &edge);
-
-// Whether the surface continues smoothly there: between the two halves of a cylinder, or where the
-// side of a full cylinder closes. The viewer does not draw this edge inside a color.
-inline bool is_smooth(const TopoDS_Edge &edge)
-{
-  return BRep_Tool::MaxContinuity(edge) > GeomAbs_C0;
-}
 
 // A point of the model near a place of the screen
 struct NearPoint

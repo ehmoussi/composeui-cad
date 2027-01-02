@@ -52,9 +52,10 @@ Check that both suites report a new widget test as passed. A case that needs X11
 X11 suite. The Wayland suite runs only the files in `WAYLAND_TESTS` of `scripts/test_backends.py`:
 add a new file that creates a widget.
 
-Keep `src/composeui_cad/_core.pyi` consistent with `core.cpp`, `item_bindings.h`, and
-`locked_operations.h` in `cpp/core/`, and `_viewer.pyi` with `viewer.cpp` and `native_viewer.h` in
-`cpp/viewer/`. Static checks complement runtime tests; neither proves the other.
+Keep `src/composeui_cad/_core.pyi` consistent with `core.cpp`, `item_bindings.h`,
+`locked_operations.h`, and `display_data.h` in `cpp/core/`, and `_viewer.pyi` with `viewer.cpp` and
+`native_viewer.h` in `cpp/viewer/`. Static checks complement runtime tests; neither proves the
+other.
 
 ## Wait for the result, not for time
 

@@ -771,14 +771,15 @@ with ThreadPoolExecutor(1) as executor:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Reads the libraries of the process in /proc")
-def test_read_loads_no_display_library() -> None:
+def test_server_loads_no_display_library() -> None:
     # A server without a display can have no EGL, OpenGL, or X11 library, and no Qt.
     script = """
 import sys
 from pathlib import Path
 from composeui_cad import read_step
+from composeui_cad._display_data import encode_model
 
-read_step(sys.argv[1])
+encode_model(read_step(sys.argv[1]))
 loaded = {Path(line.split()[-1]).name for line in Path("/proc/self/maps").open()}
 assert any(name.startswith("libTKDESTEP") for name in loaded), loaded
 display = ("libEGL", "libGL", "libOpenGL", "libX11", "libTKOpenGl", "_viewer")

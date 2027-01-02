@@ -20,6 +20,7 @@ endif()
 
 # The model that `_core` creates and `_viewer` displays
 add_library(model STATIC
+    cpp/model/edge_lines.cpp
     cpp/model/model.cpp
     cpp/model/model_edges.cpp
     cpp/model/model_history.cpp
@@ -36,6 +37,7 @@ target_link_libraries(model PRIVATE TKernel TKBRep)
 # `_core` must not link OpenGL or EGL: it also works on a system without them.
 nanobind_add_module(_core
     cpp/core/core.cpp
+    cpp/core/display_data.cpp
     cpp/core/item_bindings.cpp
     cpp/core/label_points.cpp
     cpp/core/locked_operations.cpp
@@ -48,6 +50,7 @@ nanobind_add_module(_core
     cpp/core/part_writer.cpp
     cpp/core/segfault_guard.cpp
     cpp/core/shape_geometry.cpp
+    cpp/core/triangles.cpp
 )
 target_link_libraries(_core PRIVATE
     model
